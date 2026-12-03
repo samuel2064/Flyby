@@ -104,7 +104,7 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
           type="button"
           onClick={onReportWaitTime}
           data-testid="detail-report-button"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Report a wait time
         </button>

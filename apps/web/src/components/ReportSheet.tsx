@@ -203,11 +203,17 @@ export function ReportSheet({
       aria-labelledby="report-sheet-title"
       className="fixed inset-0 z-40 flex items-end justify-center sm:items-center"
     >
+      {/* TIR-1672 G5: the dismiss overlay is a tab stop, so it needs one.
+          tabIndex={-1} would remove it from the order, but then a keyboard
+          user could no longer reach it at all - the visible "Close" button
+          only helps if focus has already landed inside. Keep it focusable and
+          give it a visible ring; inset keeps it inside the full-surface
+          element. */}
       <button
         type="button"
         aria-label="Close report dialog"
         onClick={onClose}
-        className="absolute inset-0 bg-slate-900/50"
+        className="absolute inset-0 bg-slate-900/50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
       />
       <div className="relative w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-3xl">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
@@ -296,10 +302,14 @@ export function ReportSheet({
                       setCustomError(null)
                     }}
                     aria-pressed={minutes === option && customMinutes === ''}
-                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
+                    // TIR-1672 G5: the ring colour must differ from the
+                    // control's own fill. The selected preset fills with
+                    // brand-500, so it rings white; the unselected preset
+                    // fills with white, so it rings the brand shade.
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
                       minutes === option && customMinutes === ''
-                        ? 'border-brand-500 bg-brand-500 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        ? 'border-brand-500 bg-brand-500 text-white focus:ring-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
                     }`}
                   >
                     {option}
@@ -354,7 +364,7 @@ export function ReportSheet({
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !canSubmit || rateLimited}
-              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60"
+              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:opacity-60"
             >
               {submitting
                 ? 'Submitting…'
