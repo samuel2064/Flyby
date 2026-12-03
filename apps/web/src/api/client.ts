@@ -32,18 +32,62 @@ export class NetworkError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+// Client-side budget for a single API call (TIR-1663): a held-open edge
+// connection never settles, which used to strand API-backed routes on an
+// infinite loading state. Every apiFetch call aborts after this budget.
+export const DEFAULT_API_TIMEOUT_MS = 30_000
+
+// A request that never settled within the budget. Extends NetworkError so the
+// cold-start retry loop (fetchWithColdStartRetry) treats it as a retryable
+// network-level failure rather than an API response.
+export class RequestTimeoutError extends NetworkError {
+  readonly timeoutMs: number
+
+  constructor(timeoutMs: number) {
+    super(`API request timed out after ${timeoutMs} ms`)
+    this.name = 'RequestTimeoutError'
+    this.timeoutMs = timeoutMs
+  }
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs: number = DEFAULT_API_TIMEOUT_MS,
+): Promise<T> {
+  // A held-open connection must never strand a route: abort after the budget.
+  // A caller-supplied signal still aborts normally and is not masked as a
+  // timeout.
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, Math.max(1, timeoutMs))
+
+  const callerSignal = init?.signal
+  const forwardAbort = () => controller.abort()
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort()
+    else callerSignal.addEventListener('abort', forwardAbort)
+  }
+
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(init?.headers ?? {}),
       },
     })
   } catch (err) {
+    if (timedOut) throw new RequestTimeoutError(timeoutMs)
     throw new NetworkError('Network request failed', err)
+  } finally {
+    clearTimeout(timer)
+    if (callerSignal) callerSignal.removeEventListener('abort', forwardAbort)
   }
   if (!response.ok) {
     let body: unknown = null

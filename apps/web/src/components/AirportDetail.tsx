@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getAirportWaitStats } from '../api/summary'
+import { ApiError, RequestTimeoutError } from '../api/client'
 import type { AirportStats, AirportSummary, StatsBucket } from '../api/summary'
+import { fetchWithColdStartRetry } from '../lib/coldStart'
+import { phaseAfterNetworkFailure } from '../lib/connectivity'
+import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { formatAge, formatAverage, isStale } from '../lib/dashboard'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 
@@ -12,6 +16,34 @@ interface AirportDetailProps {
   onReportWaitTime: () => void
 }
 
+// Same load lifecycle as the dashboard (TIR-1663): the cold-start gate must
+// exist on every API-backed route, not just the landing view.
+type LoadState = 'loading' | 'waking' | 'offline' | 'ready' | 'error'
+
+interface LoadFailure {
+  // 'http' = the API answered non-2xx; 'timeout' = the request never settled
+  // (aborted at the client-side budget, including after the retry cap);
+  // 'network' = fetch rejected at the network level.
+  kind: 'http' | 'timeout' | 'network'
+  status?: number
+}
+
+function describeFailure(err: unknown): LoadFailure {
+  if (err instanceof ApiError) return { kind: 'http', status: err.status }
+  if (err instanceof RequestTimeoutError) return { kind: 'timeout' }
+  return { kind: 'network' }
+}
+
+function failureDetail(failure: LoadFailure): string {
+  if (failure.kind === 'http') {
+    return `The API responded with an error (HTTP ${failure.status}). Try again in a moment.`
+  }
+  if (failure.kind === 'timeout') {
+    return 'The request timed out. The API may be waking up. Try again in a moment.'
+  }
+  return 'The API may be waking up. Try again in a moment.'
+}
+
 // Per-airport drill (TIR-317): Avg / Median / P90 strip plus busiest-hours and
 // day-of-week CSS bar charts. Bars are divs, not a chart lib, per the
 // WaitHistoryChart no-dependency convention; color is never the sole signal
@@ -19,23 +51,37 @@ interface AirportDetailProps {
 export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDetailProps) {
   const code = summary.airport
   const [stats, setStats] = useState<AirportStats | null>(null)
-  const [error, setError] = useState(false)
+  const [state, setState] = useState<LoadState>('loading')
+  const [failure, setFailure] = useState<LoadFailure | null>(null)
+  const online = useOnlineStatus()
+
+  // Initial load: retry with backoff on network-level failures (cold start),
+  // showing the "waking up" state instead of an error. A device without a
+  // connection is never a cold start - it gets its own offline state.
+  const loadWithRetry = useCallback(async () => {
+    if (!online) {
+      setStats(null)
+      setFailure(null)
+      setState('offline')
+      return
+    }
+    setFailure(null)
+    setStats(null)
+    setState('waking')
+    try {
+      const s = await fetchWithColdStartRetry(() => getAirportWaitStats(code))
+      setStats(s)
+      setState('ready')
+    } catch (err) {
+      setStats(null)
+      setFailure(describeFailure(err))
+      setState(phaseAfterNetworkFailure(online))
+    }
+  }, [code, online])
 
   useEffect(() => {
-    let cancelled = false
-    setError(false)
-    setStats(null)
-    getAirportWaitStats(code)
-      .then((s) => {
-        if (!cancelled) setStats(s)
-      })
-      .catch(() => {
-        if (!cancelled) setError(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [code])
+    void loadWithRetry()
+  }, [loadWithRetry])
 
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
   useLiveRefresh(() => {
@@ -64,16 +110,49 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
         </button>
       </div>
 
-      {error && (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+      {state === 'error' && failure && (
+        <div
+          className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm"
+          role="alert"
+        >
           <p className="text-sm font-semibold text-slate-900">Could not load stats for {code}.</p>
-          <p className="mt-1 text-xs text-slate-500">The API may be waking up. Try again in a moment.</p>
+          <p className="mt-1 text-xs text-slate-500">{failureDetail(failure)}</p>
+          <button
+            type="button"
+            onClick={() => void loadWithRetry()}
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            Retry
+          </button>
         </div>
       )}
 
-      {!error && !stats && <p className="mt-6 text-sm text-slate-500">Loading {code} stats…</p>}
+      {state === 'offline' && (
+        <div
+          className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm"
+          role="alert"
+        >
+          <p className="text-sm font-semibold text-slate-900">You appear to be offline.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Reconnect to load {code} stats, then try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadWithRetry()}
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
-      {stats && (
+      {(state === 'loading' || state === 'waking') && (
+        <p className="mt-6 text-sm text-slate-500" role="status" aria-live="polite">
+          Waking up the service — this can take a few seconds on first load. Loading {code} stats…
+        </p>
+      )}
+
+      {state === 'ready' && stats && (
         <>
           <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             {stats.airport} · {stats.airportName}
