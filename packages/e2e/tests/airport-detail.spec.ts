@@ -54,7 +54,9 @@ test.describe("Airport detail stats page", () => {
     // The stats drill error state includes a Retry control (TIR-363 UX
     // follow-up, now closed — mirrors the PublicDashboard error card).
     await expect(page.getByText(/Could not load stats for ZZZ/)).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("The API may be waking up. Try again in a moment.")).toBeVisible();
+    // TIR-1663: a non-2xx answer is an explicit HTTP error branch, distinct
+    // from the cold-start copy used for network-level failures and timeouts.
+    await expect(page.getByText(/^The API responded with an error \(HTTP \d+\)\. Try again in a moment\.$/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   });
 });
