@@ -59,10 +59,13 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
       expect(onReported).toHaveBeenCalled()
     })
 
+    // TIR-1663: every apiFetch call now carries an AbortSignal so a held-open
+    // connection cannot strand the request forever.
     expect(fetch).toHaveBeenCalledWith('/api/wait-times/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 15 }),
+      signal: expect.any(AbortSignal),
     })
   })
 

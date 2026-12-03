@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ApiError, RequestTimeoutError } from '../api/client'
 import { getAirportWaitStats, getAirportCheckpoints } from '../api/summary'
 import type {
   AirportStats,
@@ -26,6 +27,38 @@ interface AirportDetailProps {
   onBack: () => void
 }
 
+// API-failure gate (TIR-1663): every request now settles one way or the other
+// (apiFetch aborts on a client-side timeout), and any failure - non-2xx
+// (ApiError), timeout, or network rejection - lands in the recoverable error
+// card with a Retry control instead of leaving "Loading {code} stats…" up
+// forever on a held-open edge connection.
+interface LoadFailure {
+  // 'http' = API answered non-2xx; 'timeout' = request never settled;
+  // 'network' = fetch rejected (DNS/offline/connection reset).
+  kind: 'http' | 'timeout' | 'network'
+  status?: number
+}
+
+function describeFailure(err: unknown): LoadFailure {
+  if (err instanceof ApiError) {
+    return { kind: 'http', status: err.status }
+  }
+  if (err instanceof RequestTimeoutError) {
+    return { kind: 'timeout' }
+  }
+  return { kind: 'network' }
+}
+
+function failureDetail(failure: LoadFailure): string {
+  if (failure.kind === 'http') {
+    return `The API responded with an error (HTTP ${failure.status}). Try again in a moment.`
+  }
+  if (failure.kind === 'timeout') {
+    return 'The request timed out. The API may be waking up. Try again in a moment.'
+  }
+  return 'The API may be waking up. Try again in a moment.'
+}
+
 // Per-airport drill (TIR-317): Avg / Median / P90 strip plus busiest-hours and
 // day-of-week CSS bar charts. Bars are divs, not a chart lib; color is never
 // the sole signal (values are printed next to every bar).
@@ -33,27 +66,38 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
   const { openReportSheet } = useReportSheet()
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
-  const [error, setError] = useState(false)
+  const [failure, setFailure] = useState<LoadFailure | null>(null)
 
   const load = useCallback(() => {
-    setError(false)
+    // In-flight requests must not set state after a retry/unmount swap.
+    let cancelled = false
+    setFailure(null)
     setStats(null)
     setCheckpoints(null)
     getAirportWaitStats(code)
-      .then((s) => setStats(s))
-      .catch(() => setError(true))
+      .then((s) => {
+        if (!cancelled) setStats(s)
+      })
+      .catch((err) => {
+        if (!cancelled) setFailure(describeFailure(err))
+      })
     // Checkpoint list is auxiliary navigation (links into /checkpoint/:id,
     // the per-checkpoint drill/report surface). Failure hides the section
     // instead of blocking the stats drill - same no-fabrication rule as the
     // forecast chips.
     getAirportCheckpoints(code)
-      .then((c) => setCheckpoints(c))
-      .catch(() => setCheckpoints(null))
+      .then((c) => {
+        if (!cancelled) setCheckpoints(c)
+      })
+      .catch(() => {
+        if (!cancelled) setCheckpoints(null)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [code])
 
-  useEffect(() => {
-    void load()
-  }, [load])
+  useEffect(() => load(), [load])
 
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
   useRefreshInterval(() => {
@@ -82,10 +126,10 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
         Report wait time
       </button>
 
-      {error && (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+      {failure && (
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm" role="alert">
           <p className="text-sm font-semibold text-slate-900">Could not load stats for {code}.</p>
-          <p className="mt-1 text-xs text-slate-500">The API may be waking up. Try again in a moment.</p>
+          <p className="mt-1 text-xs text-slate-500">{failureDetail(failure)}</p>
           <button
             type="button"
             onClick={() => void load()}
@@ -96,7 +140,11 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
         </div>
       )}
 
-      {!error && !stats && <p className="mt-6 text-sm text-slate-500">Loading {code} stats…</p>}
+      {!failure && !stats && (
+        <p className="mt-6 text-sm text-slate-500" role="status" aria-live="polite">
+          Waking up the service — this can take a few seconds on first load. Loading {code} stats…
+        </p>
+      )}
 
       {stats && (
         <>

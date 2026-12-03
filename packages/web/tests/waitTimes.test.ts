@@ -23,10 +23,13 @@ describe('submitWaitTimeReport', () => {
 
     const result = await submitWaitTimeReport({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 10 })
 
+    // TIR-1663: every apiFetch call now carries an AbortSignal so a held-open
+    // connection cannot strand the request forever.
     expect(fetch).toHaveBeenCalledWith('/api/wait-times/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 10 }),
+      signal: expect.any(AbortSignal),
     })
     expect(result).toEqual({ id: 'rep-1', airport: 'JFK', checkpoint: 'Main', waitMinutes: 10, receivedAt: '2026-09-23T12:00:00Z' })
   })
