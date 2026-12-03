@@ -1719,6 +1719,134 @@ test('report writes recover with 201 once the database is available again (TIR-3
   assert.equal(body.waitMinutes, 22);
 });
 
+// --- TIR-1675: hardening ported from the TIR-1389 security review -------------
+
+test('oversized JSON bodies answer 413 with a JSON error (TIR-1675)', async () => {
+  await ready;
+  const res = await fetch(`${BASE}/api/wait-times`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ airport: 'JFK', waitMinutes: 5, pad: 'x'.repeat(40 * 1024) }),
+  });
+  assert.equal(res.status, 413, 'a body over the 32 KB cap must be rejected before any handler runs');
+  const body = await res.json();
+  assert.equal(body.error, 'payload_too_large');
+  assert.ok(body.message.includes('32 KB'));
+});
+
+test('push subscription endpoints must use HTTPS (TIR-1675)', async () => {
+  await ready;
+  const res = await fetch(`${BASE}/api/subscriptions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      endpoint: 'http://fcm.googleapis.com/fcm/send/insecure-tir1675',
+      p256dh: 'BK_insecure',
+      auth: 'auth_insecure',
+      airportId: 'apt-jfk',
+    }),
+  });
+  assert.equal(res.status, 400, 'a plain-HTTP push endpoint is a leaked bearer credential in transit');
+  const body = await res.json();
+  assert.ok(body.errors.some((e) => e.field === 'endpoint' && /HTTPS/.test(e.message)));
+});
+
+test('subscription fields are type-checked and length-bounded (TIR-1675)', async () => {
+  await ready;
+  const post = (body) =>
+    fetch(`${BASE}/api/subscriptions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const longKey = 'x'.repeat(600);
+  const longUserId = 'x'.repeat(200);
+  const base = { p256dh: 'BK_bounded', auth: 'auth_bounded', airportId: 'apt-jfk' };
+
+  const nonString = await post({ ...base, endpoint: 123 });
+  assert.equal(nonString.status, 400, 'endpoint must be a string');
+
+  const oversizedEndpoint = await post({
+    ...base,
+    endpoint: `https://fcm.googleapis.com/fcm/send/${'x'.repeat(3000)}`,
+  });
+  assert.equal(oversizedEndpoint.status, 400, 'endpoint is bounded');
+
+  const oversizedKey = await post({
+    ...base,
+    endpoint: 'https://fcm.googleapis.com/fcm/send/bounded-key',
+    p256dh: longKey,
+  });
+  assert.equal(oversizedKey.status, 400, 'push keys are bounded');
+
+  const emptyUserId = await post({
+    ...base,
+    endpoint: 'https://fcm.googleapis.com/fcm/send/bounded-user',
+    userId: '',
+  });
+  assert.equal(emptyUserId.status, 400, 'userId must be a non-empty string when present');
+
+  const oversizedUserId = await post({
+    ...base,
+    endpoint: 'https://fcm.googleapis.com/fcm/send/bounded-user2',
+    userId: longUserId,
+  });
+  assert.equal(oversizedUserId.status, 400, 'userId is bounded');
+
+  // A bounded, well-formed subscription still succeeds.
+  const ok = await post({ ...base, endpoint: 'https://fcm.googleapis.com/fcm/send/bounded-ok' });
+  assert.equal(ok.status, 201);
+});
+
+test('DB-path subscription deletion is atomic: a capability that no longer matches fails closed (TIR-1675)', async () => {
+  await ready;
+  __testHooks.setDb({
+    notificationSubscription: {
+      findUnique: async () => ({ id: 'sub-stub-race', auth: 'auth_stub_cap', userId: 'stub-user' }),
+      findFirst: async () => null,
+      // Simulates the row being re-registered with new push keys (or removed)
+      // between the ownership check and the delete: the predicated statement
+      // matches nothing.
+      deleteMany: async () => ({ count: 0 }),
+    },
+  });
+  try {
+    const res = await fetch(`${BASE}/api/subscriptions/sub-stub-race`, {
+      method: 'DELETE',
+      headers: { 'X-Subscription-Auth': 'auth_stub_cap' },
+    });
+    assert.equal(res.status, 401, 'a zero-count predicated delete must answer 401, never a fabricated 200');
+    assert.equal((await res.json()).error, 'unauthorized');
+  } finally {
+    __testHooks.setDb(null);
+  }
+});
+
+test('DB-path subscription deletion carries id AND capability in one predicate (TIR-1675)', async () => {
+  await ready;
+  let seenWhere = null;
+  __testHooks.setDb({
+    notificationSubscription: {
+      findUnique: async ({ where }) => ({ id: where.id, auth: 'auth_stub_ok', userId: 'stub-user-2' }),
+      findFirst: async () => null,
+      deleteMany: async ({ where }) => {
+        seenWhere = where;
+        return { count: 1 };
+      },
+    },
+  });
+  try {
+    const res = await fetch(`${BASE}/api/subscriptions/sub-stub-atomic`, {
+      method: 'DELETE',
+      headers: { 'X-Subscription-Auth': 'auth_stub_ok' },
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(seenWhere, { id: 'sub-stub-atomic', auth: 'auth_stub_ok' });
+  } finally {
+    __testHooks.setDb(null);
+  }
+});
+
 // --- TIR-391: per-IP abuse ceiling (identity rotation no longer scales) -------
 // NOTE: this test intentionally saturates the 127.0.0.1 per-IP window and MUST
 // stay last in the file - every earlier report POST shares the same window.
