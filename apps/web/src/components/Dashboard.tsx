@@ -96,7 +96,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           type="button"
           data-testid="dashboard-report-button"
           onClick={() => onReportWaitTime('')}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Report a wait time
         </button>
@@ -125,7 +125,9 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search airports (e.g. JFK, Denver, LAX)…"
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:text-base sm:px-5 sm:py-3.5"
+          // TIR-1672: placeholder text is text, so WCAG 1.4.3 applies (>= 4.5:1).
+          // slate-400 measured 2.56:1; slate-600 is 7.58:1 on white.
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-600 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:text-base sm:px-5 sm:py-3.5"
         />
       </div>
 

@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { contrastRatio } from './contrast'
+
+// TIR-1672 G5 static tripwires. The UX acceptance greps run against the
+// served JS bundle of the deploy tree; this keeps the same patterns (and the
+// placeholder / touch-target classes) pinned in CI so the class of defect
+// cannot silently come back. These are the same regexes the runbook uses,
+// applied to the source of the shipped components via Vite raw imports, so
+// the assertions run in the same DOM-style test environment as every other
+// suite in this package.
+
+import appSource from '../App.tsx?raw'
+import airportDetailSource from '../components/AirportDetail.tsx?raw'
+import airportSearchSource from '../components/AirportSearch.tsx?raw'
+import checkPointCardSource from '../components/CheckpointCard.tsx?raw'
+import checkPointHistorySource from '../components/CheckpointHistory.tsx?raw'
+import dashboardSource from '../components/Dashboard.tsx?raw'
+import installPromptSource from '../components/InstallPrompt.tsx?raw'
+import reportSheetSource from '../components/ReportSheet.tsx?raw'
+import waitBadgeSource from '../components/WaitBadge.tsx?raw'
+import bestTimeChipSource from '../components/BestTimeChip.tsx?raw'
+import skeletonCardSource from '../components/SkeletonCard.tsx?raw'
+import waitHistoryChartSource from '../components/WaitHistoryChart.tsx?raw'
+
+const SOURCES: Array<[string, string]> = [
+  ['App.tsx', appSource],
+  ['components/AirportDetail.tsx', airportDetailSource],
+  ['components/AirportSearch.tsx', airportSearchSource],
+  ['components/CheckpointCard.tsx', checkPointCardSource],
+  ['components/CheckpointHistory.tsx', checkPointHistorySource],
+  ['components/Dashboard.tsx', dashboardSource],
+  ['components/InstallPrompt.tsx', installPromptSource],
+  ['components/ReportSheet.tsx', reportSheetSource],
+  ['components/WaitBadge.tsx', waitBadgeSource],
+  ['components/BestTimeChip.tsx', bestTimeChipSource],
+  ['components/SkeletonCard.tsx', skeletonCardSource],
+  ['components/WaitHistoryChart.tsx', waitHistoryChartSource],
+]
+
+// Ring colour == the control's own fill paints an invisible 1:1 indicator.
+// A brand-500 filled control must ring white (4.75:1 against #0b72d9).
+const RING_SAME_AS_FILL = /bg-brand-500[^"]{0,110}focus:ring-brand-500/
+// The active nav pill fills with white and sits on the brand-900 header.
+const WHITE_RING_OVER_WHITE_PILL = /focus:ring-white\/40[^"]{0,140}bg-white/
+
+describe('focus ring tokens (TIR-1672 G5)', () => {
+  it('no brand-500 filled control rings brand-500', () => {
+    for (const [name, source] of SOURCES) {
+      expect(source, `${name}: ring colour == fill colour`).not.toMatch(
+        RING_SAME_AS_FILL,
+      )
+    }
+  })
+
+  it('the active nav pill does not ring white/40 over a white fill', () => {
+    for (const [name, source] of SOURCES) {
+      expect(source, `${name}: white/40 ring on white fill`).not.toMatch(
+        WHITE_RING_OVER_WHITE_PILL,
+      )
+    }
+  })
+
+  it('every focus:outline-none control also declares a focus:ring', () => {
+    for (const [name, source] of SOURCES) {
+      // The lookahead walks to the end of the className string (across a
+      // multi-line template literal) looking for a ring colour. Bare
+      // focus:outline-none = no visible indicator on a Tab stop.
+      const bareOutline = /focus:outline-none(?![^'"`]*focus:ring)/g
+      expect(source, `${name}: outline removed, no ring`).not.toMatch(bareOutline)
+    }
+  })
+
+  it('brand-500 filled controls ring white, which clears 3:1', () => {
+    // #ffffff vs #0b72d9 = 4.75:1. brand-900 (2.43:1) and brand-700 (1.62:1)
+    // both fail the 3:1 non-text floor, so white is the only admissible ring.
+    expect(contrastRatio('#ffffff', '#0b72d9')).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio('#0f3a66', '#0b72d9')).toBeLessThan(3)
+    expect(contrastRatio('#1a5a9e', '#0b72d9')).toBeLessThan(3)
+  })
+})
+
+describe('placeholder text contrast (TIR-1672)', () => {
+  it('no input uses a sub-4.5:1 placeholder shade', () => {
+    for (const [name, source] of SOURCES) {
+      expect(source, `${name}: placeholder below 4.5:1`).not.toMatch(
+        /placeholder:text-slate-[45]00/,
+      )
+    }
+  })
+
+  it('slate-600 placeholders clear 4.5:1 on every surface they land on', () => {
+    // slate-400 (#94a3b8) measured 2.56:1 in the browser - the defect.
+    // slate-500 (#64748b) clears 4.5:1 on pure white but is 4.34:1 on the
+    // slate-100 chip surface, i.e. marginal; slate-600 is 7.58:1 on white
+    // and 6.92:1 on slate-100, so it clears everywhere.
+    expect(contrastRatio('#94a3b8', '#ffffff')).toBeLessThan(4.5)
+    expect(contrastRatio('#64748b', '#f1f5f9')).toBeLessThan(4.5)
+    expect(contrastRatio('#475569', '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#475569', '#f1f5f9')).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('touch targets (TIR-1672 residual + G3/G6)', () => {
+  it('no interactive control is shorter than 44px', () => {
+    // Interactive = a tappable element (button/input/select/textarea/a).
+    // SkeletonCard's h-10 is a non-interactive placeholder shape.
+    for (const [name, source] of SOURCES) {
+      for (const tag of source.match(/<(?:button|input|select|textarea|a)\b[^>]*>/g) ?? []) {
+        expect(tag, `${name}: control under 44px tall`).not.toMatch(/\bh-10\b/)
+      }
+    }
+  })
+})

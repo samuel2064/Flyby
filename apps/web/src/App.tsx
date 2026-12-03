@@ -152,8 +152,14 @@ export default function App() {
                   }
                   setDetailAirport(null)
                 }}
-                className={`min-h-11 rounded-full px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-white/40 sm:px-4 ${
-                  tab === value ? 'bg-white text-brand-900' : 'text-white/80 hover:text-white'
+                // TIR-1672 G5: the active pill's own fill is white, so its ring
+                // must be the brand shade; ring colour == fill colour paints an
+                // invisible 1:1 indicator. The inactive pill is transparent on
+                // the brand-900 header, so white/60 (5.21:1) there.
+                className={`min-h-11 rounded-full px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 sm:px-4 ${
+                  tab === value
+                    ? 'bg-white text-brand-900 focus:ring-brand-500'
+                    : 'text-white/80 hover:text-white focus:ring-white/60'
                 }`}
               >
                 {label}
@@ -304,7 +310,7 @@ function SearchReportView({
                 <button
                   type="button"
                   onClick={refresh}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="mt-4 inline-flex h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   Try again
                 </button>
@@ -325,7 +331,7 @@ function SearchReportView({
                 <button
                   type="button"
                   onClick={refresh}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="mt-4 inline-flex h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   Retry
                 </button>
@@ -357,7 +363,7 @@ function SearchReportView({
                   type="button"
                   data-testid="empty-report-button"
                   onClick={() => onReportWaitTime(airport.code)}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="mt-4 inline-flex h-11 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
                 >
                   Report a wait time
                 </button>
