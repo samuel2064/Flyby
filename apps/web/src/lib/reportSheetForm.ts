@@ -1,6 +1,9 @@
 export const DEFAULT_PRESET_MINUTES = 15
 
 export interface ReportSheetFormState {
+  // Picker mode only: '' resolves to the fallback default airport, and must
+  // reset with the rest of the form so a pick never leaks across opens.
+  pickedAirport: string
   pickedCheckpoint: string
   minutes: number
   customMinutes: string
@@ -13,6 +16,7 @@ export interface ReportSheetFormState {
 
 export function freshReportSheetFormState(): ReportSheetFormState {
   return {
+    pickedAirport: '',
     pickedCheckpoint: '',
     minutes: DEFAULT_PRESET_MINUTES,
     customMinutes: '',

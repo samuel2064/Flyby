@@ -175,14 +175,20 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
             const stale = isStale(a.latestReportedAt)
             const age = formatAge(a.latestReportedAt)
             return (
-              <li key={a.airport}>
-                <button
-                  type="button"
-                  onClick={() => onSelectAirport(a)}
-                  aria-label={`${a.airport}: ${spec.label}, latest wait ${formatMinutes(a.latestWaitMinutes)} reported ${age}${stale && a.latestReportedAt ? ' (stale)' : ''}, ${a.sampleSize} reports. View details.`}
-                  className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                >
-                  <div className="min-w-0">
+              // TIR-1630: the card root is a div, not a button - the per-card
+              // "Report" control must be a sibling of the select control, not
+              // a nested <button> (invalid HTML, broken a11y semantics). The
+              // select control is a transparent overlay across the card; card
+              // content opts out of pointer events so clicks reach it.
+              <li key={a.airport} className="relative">
+                <div className="relative flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow">
+                  <button
+                    type="button"
+                    onClick={() => onSelectAirport(a)}
+                    aria-label={`${a.airport}: ${spec.label}, latest wait ${formatMinutes(a.latestWaitMinutes)} reported ${age}${stale && a.latestReportedAt ? ' (stale)' : ''}, ${a.sampleSize} reports. View details.`}
+                    className="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  />
+                  <div className="pointer-events-none min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{a.airport}</span>
                       <span
@@ -202,7 +208,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className="pointer-events-none shrink-0 text-right">
                     <p className={`text-lg font-bold ${stale ? 'text-slate-400' : 'text-slate-900'}`}>
                       {formatMinutes(a.latestWaitMinutes)}
                     </p>
@@ -215,16 +221,13 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                   </div>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onReportWaitTime(a.airport)
-                    }}
+                    onClick={() => onReportWaitTime(a.airport)}
                     aria-label={`Report wait time at ${a.airport} (${a.airportName})`}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-50 px-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="pointer-events-auto relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-50 px-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
                   >
                     Report
                   </button>
-                </button>
+                </div>
               </li>
             )
           })}
