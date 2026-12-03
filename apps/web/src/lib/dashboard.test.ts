@@ -8,8 +8,11 @@ import {
   newestReportedAt,
   severityFor,
   sortBySeverity,
+  SEVERITY_SPECS,
   STALE_AFTER_MS,
+  type Severity,
 } from './dashboard'
+import { contrastRatio } from './contrast'
 import type { AirportSummary } from '../api/summary'
 
 function summary(partial: Partial<AirportSummary>): AirportSummary {
@@ -100,6 +103,34 @@ describe('formatters', () => {
     expect(formatAverage(null)).toBe('—')
     expect(formatAverage(28.5)).toBe('28.5 min')
     expect(formatAverage(15)).toBe('15 min')
+  })
+})
+
+// Tailwind default palette hexes for the shades the severity specs reference.
+const BAND_HEX: Record<Severity, string> = {
+  short: '#065f46', // emerald-800
+  moderate: '#92400e', // amber-800
+  long: '#9a3412', // orange-800
+  'very-long': '#991b1b', // red-800
+  'no-data': '#475569', // slate-600
+}
+
+describe('SEVERITY_SPECS (TIR-1660 G2/G4)', () => {
+  it('paints every wait value in a >=4.5:1 severity band shade', () => {
+    expect(SEVERITY_SPECS.short.valueClass).toBe('text-emerald-800')
+    expect(SEVERITY_SPECS.moderate.valueClass).toBe('text-amber-800')
+    expect(SEVERITY_SPECS.long.valueClass).toBe('text-orange-800')
+    expect(SEVERITY_SPECS['very-long'].valueClass).toBe('text-red-800')
+    expect(SEVERITY_SPECS['no-data'].valueClass).toBe('text-slate-600')
+
+    for (const hex of Object.values(BAND_HEX)) {
+      expect(contrastRatio(hex, '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('keeps the no-data chip at >=4.5:1 on its slate-100 surface', () => {
+    expect(SEVERITY_SPECS['no-data'].chipClass).toBe('bg-slate-100 text-slate-600')
+    expect(contrastRatio('#475569', '#f1f5f9')).toBeGreaterThanOrEqual(4.5)
   })
 })
 

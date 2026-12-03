@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
-import { checkpointOptions } from '../data/airports'
-import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
+import { AIRPORTS, DEFAULT_AIRPORT, checkpointOptions } from '../data/airports'
+import {
+  canSubmitReport,
+  effectiveCheckpointPick,
+  effectiveReportAirport,
+} from '../lib/reportCheckpoint'
 import {
   freshReportSheetFormState,
   shouldResetReportSheetForm,
@@ -36,7 +40,20 @@ export function ReportSheet({
   onClose,
   onReported,
 }: ReportSheetProps) {
-  const options = checkpointOptions(airportCode)
+  // Picker mode (TIR-1630): opened with no airport (e.g. the dashboard
+  // header button), the sheet shows an airport selector above the checkpoint
+  // selector instead of a dead, unusable form. The selector defaults to the
+  // app's default airport so the report stays one tap away; the choice stays
+  // visible and explicit, and submit remains fail-closed until a checkpoint
+  // is resolvable for the resolved airport.
+  const pickerMode = airportCode.trim().length === 0
+  const [pickedAirport, setPickedAirport] = useState<string>('')
+  const effectiveAirportCode = effectiveReportAirport(
+    pickedAirport,
+    airportCode,
+    DEFAULT_AIRPORT.code,
+  )
+  const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
   const [minutes, setMinutes] = useState<number>(15)
   const [customMinutes, setCustomMinutes] = useState<string>('')
@@ -68,6 +85,7 @@ export function ReportSheet({
     setPrevOpen(open)
     if (shouldResetReportSheetForm(open, prevOpen)) {
       const fresh = freshReportSheetFormState()
+      setPickedAirport(fresh.pickedAirport)
       setPickedCheckpoint(fresh.pickedCheckpoint)
       setMinutes(fresh.minutes)
       setCustomMinutes(fresh.customMinutes)
@@ -152,7 +170,7 @@ export function ReportSheet({
     setError(null)
     try {
       await submitWaitTimeReport({
-        airport: airportCode,
+        airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
         waitMinutes: activeMinutes,
       })
@@ -199,14 +217,14 @@ export function ReportSheet({
               Report wait time
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              {airportCode} · {activeCheckpoint}
+              {effectiveAirportCode} · {activeCheckpoint}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             <svg
               aria-hidden="true"
@@ -227,6 +245,23 @@ export function ReportSheet({
           </p>
         ) : (
           <>
+            {pickerMode && (
+              <label className="mt-5 block">
+                <span className="text-sm font-semibold text-slate-700">Airport</span>
+                <select
+                  data-testid="airport-picker"
+                  value={effectiveAirportCode}
+                  onChange={(e) => setPickedAirport(e.target.value)}
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {AIRPORTS.map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} · {a.city}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {!checkpoint && (
               <label className="mt-5 block">
                 <span className="text-sm font-semibold text-slate-700">Checkpoint</span>
@@ -235,7 +270,7 @@ export function ReportSheet({
                   value={effectivePick}
                   onChange={(e) => setPickedCheckpoint(e.target.value)}
                   disabled={options.length === 0}
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:bg-slate-100"
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-slate-100"
                 >
                   {options.length === 0 && <option value="">No checkpoints configured</option>}
                   {options.map((name) => (
@@ -261,7 +296,7 @@ export function ReportSheet({
                       setCustomError(null)
                     }}
                     aria-pressed={minutes === option && customMinutes === ''}
-                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
                       minutes === option && customMinutes === ''
                         ? 'border-brand-500 bg-brand-500 text-white'
                         : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -285,7 +320,7 @@ export function ReportSheet({
                   value={customMinutes}
                   onChange={handleCustomChange}
                   placeholder="e.g. 75"
-                  className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
                 {customError && (
                   <p
@@ -319,7 +354,7 @@ export function ReportSheet({
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !canSubmit || rateLimited}
-              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:opacity-60"
+              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60"
             >
               {submitting
                 ? 'Submitting…'

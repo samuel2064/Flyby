@@ -42,7 +42,7 @@ export function CheckpointCard({ waitTime, onReport, best, bestLoading, consensu
         <button
           type="button"
           onClick={() => onReport(waitTime.checkpoint)}
-          className="inline-flex h-12 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="inline-flex h-12 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           Report wait time
         </button>

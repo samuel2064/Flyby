@@ -10,6 +10,7 @@ describe('freshReportSheetFormState', () => {
     const state = freshReportSheetFormState()
     expect(state.minutes).toBe(DEFAULT_PRESET_MINUTES)
     expect(state.customMinutes).toBe('')
+    expect(state.pickedAirport).toBe('')
     expect(state.pickedCheckpoint).toBe('')
   })
 

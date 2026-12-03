@@ -123,14 +123,14 @@ export function InstallPrompt({ suppressed = false }: InstallPromptProps = {}) {
             type="button"
             onClick={install}
             disabled={busy}
-            className="h-10 flex-1 rounded-xl bg-brand-500 px-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:opacity-60"
+            className="h-10 flex-1 rounded-xl bg-brand-500 px-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60"
           >
             {busy ? 'Opening…' : 'Install'}
           </button>
           <button
             type="button"
             onClick={dismiss}
-            className="h-10 rounded-xl px-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="h-10 rounded-xl px-3 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             Not now
           </button>
