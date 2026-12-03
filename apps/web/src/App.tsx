@@ -152,7 +152,7 @@ export default function App() {
                   }
                   setDetailAirport(null)
                 }}
-                className={`min-h-11 rounded-full px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-white/40 sm:min-h-0 sm:px-4 ${
+                className={`min-h-11 rounded-full px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-white/40 sm:px-4 ${
                   tab === value ? 'bg-white text-brand-900' : 'text-white/80 hover:text-white'
                 }`}
               >
@@ -267,7 +267,7 @@ function SearchReportView({
                   <button
                     type="button"
                     onClick={refresh}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center py-3 px-4 align-middle font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center py-3 px-4 align-middle font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
                     Refresh
                   </button>
@@ -278,7 +278,7 @@ function SearchReportView({
                 type="button"
                 data-testid="report-button"
                 onClick={() => onReportWaitTime(airport.code)}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center py-3 px-4 align-middle font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center py-3 px-4 align-middle font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 Report a wait time
               </button>
@@ -304,7 +304,7 @@ function SearchReportView({
                 <button
                   type="button"
                   onClick={refresh}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   Try again
                 </button>
@@ -325,7 +325,7 @@ function SearchReportView({
                 <button
                   type="button"
                   onClick={refresh}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   Retry
                 </button>
@@ -357,7 +357,7 @@ function SearchReportView({
                   type="button"
                   data-testid="empty-report-button"
                   onClick={() => onReportWaitTime(airport.code)}
-                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="mt-4 inline-flex h-10 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   Report a wait time
                 </button>

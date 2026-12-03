@@ -50,7 +50,7 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           ← All airports
         </button>
@@ -58,7 +58,7 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
           type="button"
           onClick={onReportWaitTime}
           data-testid="detail-report-button"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           Report a wait time
         </button>

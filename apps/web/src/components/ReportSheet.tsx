@@ -224,7 +224,7 @@ export function ReportSheet({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             <svg
               aria-hidden="true"
@@ -252,7 +252,7 @@ export function ReportSheet({
                   data-testid="airport-picker"
                   value={effectiveAirportCode}
                   onChange={(e) => setPickedAirport(e.target.value)}
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   {AIRPORTS.map((a) => (
                     <option key={a.code} value={a.code}>
@@ -270,7 +270,7 @@ export function ReportSheet({
                   value={effectivePick}
                   onChange={(e) => setPickedCheckpoint(e.target.value)}
                   disabled={options.length === 0}
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:bg-slate-100"
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-slate-100"
                 >
                   {options.length === 0 && <option value="">No checkpoints configured</option>}
                   {options.map((name) => (
@@ -296,7 +296,7 @@ export function ReportSheet({
                       setCustomError(null)
                     }}
                     aria-pressed={minutes === option && customMinutes === ''}
-                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
                       minutes === option && customMinutes === ''
                         ? 'border-brand-500 bg-brand-500 text-white'
                         : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -320,7 +320,7 @@ export function ReportSheet({
                   value={customMinutes}
                   onChange={handleCustomChange}
                   placeholder="e.g. 75"
-                  className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
                 {customError && (
                   <p
@@ -354,7 +354,7 @@ export function ReportSheet({
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !canSubmit || rateLimited}
-              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:opacity-60"
+              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60"
             >
               {submitting
                 ? 'Submitting…'

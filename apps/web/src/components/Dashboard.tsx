@@ -96,7 +96,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           type="button"
           data-testid="dashboard-report-button"
           onClick={() => onReportWaitTime('')}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           Report a wait time
         </button>
@@ -125,7 +125,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search airports (e.g. JFK, Denver, LAX)…"
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40 sm:text-base sm:px-5 sm:py-3.5"
+          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:text-base sm:px-5 sm:py-3.5"
         />
       </div>
 
@@ -142,7 +142,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
         <button
           type="button"
           onClick={() => void loadWithRetry()}
-          className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           Try again
         </button>
@@ -160,7 +160,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           <button
             type="button"
             onClick={() => void loadWithRetry()}
-            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             Retry
           </button>
@@ -186,7 +186,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     type="button"
                     onClick={() => onSelectAirport(a)}
                     aria-label={`${a.airport}: ${spec.label}, latest wait ${formatMinutes(a.latestWaitMinutes)} reported ${age}${stale && a.latestReportedAt ? ' (stale)' : ''}, ${a.sampleSize} reports. View details.`}
-                    className="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500"
                   />
                   <div className="pointer-events-none min-w-0">
                     <div className="flex items-center gap-2">
@@ -209,7 +209,10 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>
                   <div className="pointer-events-none shrink-0 text-right">
-                    <p className={`text-lg font-bold ${stale ? 'text-slate-400' : 'text-slate-900'}`}>
+                    {/* TIR-1660 G2: the value carries the severity band shade
+                        (>= 4.5:1 on the white card); staleness is de-emphasized
+                        by the "Stale" badge above, never by a low-contrast number. */}
+                    <p className={`text-lg font-bold ${spec.valueClass}`}>
                       {formatMinutes(a.latestWaitMinutes)}
                     </p>
                     <p className={`text-xs ${stale ? 'font-medium text-slate-500' : 'text-slate-500'}`}>
@@ -223,7 +226,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     type="button"
                     onClick={() => onReportWaitTime(a.airport)}
                     aria-label={`Report wait time at ${a.airport} (${a.airportName})`}
-                    className="pointer-events-auto relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-50 px-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="pointer-events-auto relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-50 px-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
                     Report
                   </button>
