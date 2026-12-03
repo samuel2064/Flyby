@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
-import { checkpointOptions } from '../data/airports'
-import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
+import { AIRPORTS, DEFAULT_AIRPORT, checkpointOptions } from '../data/airports'
+import {
+  canSubmitReport,
+  effectiveCheckpointPick,
+  effectiveReportAirport,
+} from '../lib/reportCheckpoint'
 import {
   freshReportSheetFormState,
   shouldResetReportSheetForm,
@@ -36,7 +40,20 @@ export function ReportSheet({
   onClose,
   onReported,
 }: ReportSheetProps) {
-  const options = checkpointOptions(airportCode)
+  // Picker mode (TIR-1630): opened with no airport (e.g. the dashboard
+  // header button), the sheet shows an airport selector above the checkpoint
+  // selector instead of a dead, unusable form. The selector defaults to the
+  // app's default airport so the report stays one tap away; the choice stays
+  // visible and explicit, and submit remains fail-closed until a checkpoint
+  // is resolvable for the resolved airport.
+  const pickerMode = airportCode.trim().length === 0
+  const [pickedAirport, setPickedAirport] = useState<string>('')
+  const effectiveAirportCode = effectiveReportAirport(
+    pickedAirport,
+    airportCode,
+    DEFAULT_AIRPORT.code,
+  )
+  const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
   const [minutes, setMinutes] = useState<number>(15)
   const [customMinutes, setCustomMinutes] = useState<string>('')
@@ -68,6 +85,7 @@ export function ReportSheet({
     setPrevOpen(open)
     if (shouldResetReportSheetForm(open, prevOpen)) {
       const fresh = freshReportSheetFormState()
+      setPickedAirport(fresh.pickedAirport)
       setPickedCheckpoint(fresh.pickedCheckpoint)
       setMinutes(fresh.minutes)
       setCustomMinutes(fresh.customMinutes)
@@ -152,7 +170,7 @@ export function ReportSheet({
     setError(null)
     try {
       await submitWaitTimeReport({
-        airport: airportCode,
+        airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
         waitMinutes: activeMinutes,
       })
@@ -199,7 +217,7 @@ export function ReportSheet({
               Report wait time
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              {airportCode} · {activeCheckpoint}
+              {effectiveAirportCode} · {activeCheckpoint}
             </p>
           </div>
           <button
@@ -227,6 +245,23 @@ export function ReportSheet({
           </p>
         ) : (
           <>
+            {pickerMode && (
+              <label className="mt-5 block">
+                <span className="text-sm font-semibold text-slate-700">Airport</span>
+                <select
+                  data-testid="airport-picker"
+                  value={effectiveAirportCode}
+                  onChange={(e) => setPickedAirport(e.target.value)}
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                >
+                  {AIRPORTS.map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} · {a.city}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {!checkpoint && (
               <label className="mt-5 block">
                 <span className="text-sm font-semibold text-slate-700">Checkpoint</span>
