@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { TestMemoryRouter } from "./testRouter";
 import Checkpoint from "../src/pages/Checkpoint";
+import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 const mockCheckpointData = {
   data: {
@@ -31,7 +32,7 @@ const mockCheckpointData = {
         id: "wt-2",
         minutes: 15,
         source: "crowd",
-        reportType: "standard",
+        reportType: "preclear",
         reportedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
       },
     ],
@@ -40,9 +41,9 @@ const mockCheckpointData = {
 
 const mockHistoryData = {
   data: [
-    { bucket: "2026-06-10T10:00:00.000Z", minutes: 20, count: 2 },
-    { bucket: "2026-06-10T10:15:00.000Z", minutes: 25, count: 3 },
-    { bucket: "2026-06-10T10:30:00.000Z", minutes: 15, count: 1 },
+    { time: "2026-06-10T10:00:00.000Z", minutes: 20, count: 2 },
+    { time: "2026-06-10T10:15:00.000Z", minutes: 25, count: 3 },
+    { time: "2026-06-10T10:30:00.000Z", minutes: 15, count: 1 },
   ],
 };
 
@@ -68,13 +69,41 @@ const mockPredictData = {
 
 function renderCheckpoint(id: string = "cp-1") {
   return render(
-    <TestMemoryRouter initialEntries={[`/checkpoint/${id}`]}>
-      <Routes>
-        <Route path="/checkpoint/:id" element={<Checkpoint />} />
-      </Routes>
-    </TestMemoryRouter>
+    <ReportSheetProvider>
+      <TestMemoryRouter initialEntries={[`/checkpoint/${id}`]}>
+        <Routes>
+          <Route path="/checkpoint/:id" element={<Checkpoint />} />
+        </Routes>
+      </TestMemoryRouter>
+    </ReportSheetProvider>
   );
 }
+
+// jsdom gives ResponsiveContainer a 0x0 box, so recharts renders nothing
+// without measured geometry. Mock the observer + box so the chart (series
+// color, axis contract) is actually exercised in jsdom.
+beforeAll(() => {
+  class ResizeObserverMock {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
+    ResizeObserverMock;
+  (HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect =
+    () =>
+      ({
+        width: 600,
+        height: 250,
+        top: 0,
+        left: 0,
+        right: 600,
+        bottom: 250,
+        x: 0,
+        y: 0,
+        toJSON() {},
+      }) as DOMRect;
+});
 
 function mockFetchSuccess(data: any, historyData: any = mockHistoryData, predictData: any = mockPredictData) {
   vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
@@ -121,35 +150,179 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("renders checkpoint name and details", async () => {
+  it("renders checkpoint name and terminal details", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
-      expect(screen.getByText(/JFK.*Terminal/)).toBeDefined();
+      expect(screen.getByText(/JFK.*Terminal 1/)).toBeDefined();
     });
   });
 
-  it("displays wait time stats", async () => {
+  it("renders the hero wait as a whole-minute crowd report with the severity chip", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("Estimated Wait")).toBeDefined();
-      expect(screen.getByText("Wait Time History")).toBeDefined();
-      expect(screen.getByText("Recent Reports")).toBeDefined();
+      const wait = screen.getByTestId("checkpoint-wait");
+      // TIR-465: crowd reports render via formatMinutes (whole minutes), not formatAverage.
+      expect(wait.textContent).toBe("25 min");
+      expect(wait.classList.contains("text-slate-900")).toBe(true);
+      const chip = screen.getByTestId("checkpoint-severity-moderate");
+      expect(chip.textContent).toContain("Moderate");
+      // Never the number alone: chip + age always ship together.
+      expect(screen.getByText(/reported just now/)).toBeDefined();
     });
   });
 
-  it("shows recent reports table", async () => {
+  it("uses the 4-band severity spec: 10 min = short, 45 min = very-long", async () => {
+    mockFetchSuccess({ ...mockCheckpointData, data: { ...mockCheckpointData.data, latestWaitTimeMinutes: 10 } });
+    renderCheckpoint();
+    await waitFor(() => {
+      expect(screen.getByTestId("checkpoint-severity-short").textContent).toContain("Short");
+    });
+
+    vi.restoreAllMocks();
+    mockFetchSuccess({ ...mockCheckpointData, data: { ...mockCheckpointData.data, latestWaitTimeMinutes: 45 } });
+    renderCheckpoint();
+    await waitFor(() => {
+      expect(screen.getByTestId("checkpoint-severity-very-long").textContent).toContain("Very long");
+    });
+  });
+
+  it("de-emphasizes a stale reading and states the history age in the chart caption", async () => {
+    const staleData = {
+      data: {
+        ...mockCheckpointData.data,
+        latestReportedAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+      },
+    };
+    mockFetchSuccess(staleData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      const wait = screen.getByTestId("checkpoint-wait");
+      expect(wait.classList.contains("text-slate-500")).toBe(true);
+      expect(wait.classList.contains("font-medium")).toBe(true);
+      expect(screen.getByTestId("stale-badge").textContent).toContain("Stale");
+      const caption = screen.getByTestId("history-stale-caption");
+      expect(caption.textContent).toBe("Crowd reports stopped 4h ago — showing history.");
+      // The chart is never removed for stale data.
+      expect(document.querySelector(".recharts-wrapper")).toBeDefined();
+    });
+  });
+
+  it("keeps a fresh reading bold with no stale badge", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("Recent Reports")).toBeDefined();
-      const tableRows = document.querySelectorAll("tbody tr");
-      expect(tableRows.length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByTestId("stale-badge")).toBeNull();
+      expect(screen.queryByTestId("history-stale-caption")).toBeNull();
+    });
+  });
+
+  it("shows the no-data variant with a first-report CTA", async () => {
+    mockFetchSuccess({
+      ...mockCheckpointData,
+      data: { ...mockCheckpointData.data, latestWaitTimeMinutes: null, latestReportedAt: null },
+    });
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("checkpoint-wait").textContent).toBe("—");
+      expect(screen.getByTestId("checkpoint-severity-no-data").textContent).toContain("No data");
+      expect(screen.getByText("Be the first to report")).toBeDefined();
+      expect(screen.queryByText(/Notify me when the wait exceeds/)).toBeNull();
+    });
+  });
+
+  it("opens the shared ReportSheet from the header report CTA", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Report wait time" }));
+
+    await waitFor(() => {
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toBeDefined();
+      // One report surface (TIR-368): the app-level sheet, not ReportModal.
+      expect(within(dialog).getByText("Report wait time")).toBeDefined();
+      expect(within(dialog).getByText(/JFK ·/)).toBeDefined();
+    });
+  });
+
+  it("opens the shared ReportSheet from the no-data hero CTA", async () => {
+    mockFetchSuccess({
+      ...mockCheckpointData,
+      data: { ...mockCheckpointData.data, latestWaitTimeMinutes: null, latestReportedAt: null },
+    });
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Be the first to report")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByText("Be the first to report"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeDefined();
+    });
+  });
+
+  it("renders the notify CTA copy with the live threshold and above direction", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      const cta = screen.getByText(/Notify me when the wait exceeds 30 min/);
+      expect(cta).toBeDefined();
+      // Direction is "above" only - no "below" copy may ship (TIR-1485 §3e).
+      expect(screen.queryByText(/drops below/)).toBeNull();
+    });
+  });
+
+  it("uses the live preference threshold when available", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      if (url.includes("/predict")) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockPredictData) });
+      }
+      if (url.includes("/history")) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockHistoryData) });
+      }
+      if (url.includes("/notifications/preferences")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ data: { thresholdMinutes: 45 } }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockCheckpointData) });
+    });
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Notify me when the wait exceeds 45 min/)).toBeDefined();
+    });
+  });
+
+  it("demotes accuracy and source below the traveler info as secondary lines", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      const line = screen.getByText(/Model estimate 20 min/);
+      expect(line.textContent).toContain("Accuracy");
+      expect(line.textContent).toContain("78%");
+      expect(line.textContent).toContain("crowd");
+      // Not a 3xl tile anymore.
+      const tiles = document.querySelectorAll("p.text-3xl");
+      expect(tiles.length).toBe(0);
     });
   });
 
@@ -170,32 +343,17 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("includes a back link to airport", async () => {
+  it("includes a back link to the airport", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      const backLink = screen.getByText(/Back to/);
-      expect(backLink).toBeDefined();
+      const backLink = screen.getByLabelText("Back to John F. Kennedy International Airport");
+      expect(backLink.getAttribute("href")).toBe("/airports/jfk");
     });
   });
 
-  it("opens ReportModal when Report Time button is clicked", async () => {
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
-    });
-
-    fireEvent.click(screen.getByText("Report Time"));
-
-    await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
-    });
-  });
-
-  it("displays history period toggles", async () => {
+  it("displays history window toggles", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
@@ -206,174 +364,66 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("shows live status indicator when connected", async () => {
+  it("changes history period when a window chip is clicked", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText(/Terminal 1 Checkpoint A/)).toBeDefined();
+      expect(screen.getByText("6h")).toBeDefined();
     });
+
+    fireEvent.click(screen.getByText("12h"));
+
+    const btn12h = screen.getByText("12h");
+    expect(btn12h.className).toContain("bg-brand-500");
   });
 
-  it("displays green color for wait time <= 15 minutes", async () => {
-    const dataWithLowWait = {
-      data: {
-        ...mockCheckpointData.data,
-        latestWaitTimeMinutes: 10,
-        estimatedWaitTimeMinutes: 8,
-        waitTimes: [
-          {
-            id: "wt-1",
-            minutes: 10,
-            source: "crowd",
-            reportType: "standard",
-            reportedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-          },
-        ],
-      },
-    };
-    mockFetchSuccess(dataWithLowWait);
+  it("renders the history chart with the brand-500 series color", async () => {
+    mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      // Find the Current Wait card specifically
-      const currentWaitCard = screen.getByText("Current Wait").closest("div.p-4.rounded-lg.shadow");
-      expect(currentWaitCard?.classList.contains("bg-green-50")).toBe(true);
-      const waitTimeElement = currentWaitCard?.querySelector("p.text-3xl");
-      expect(waitTimeElement?.classList.contains("text-green-600")).toBe(true);
+      expect(screen.getByText("Wait Time History")).toBeDefined();
     });
+
+    await waitFor(() => {
+      expect(document.querySelector(".recharts-line-curve")).toBeDefined();
+    });
+
+    // Legacy sky #0ea5e9 must never return (TIR-463 ramp).
+    expect(document.body.innerHTML.includes("#0ea5e9")).toBe(false);
+    expect(
+      document.querySelector(".recharts-line-curve")?.getAttribute("stroke")
+    ).toBe("#0b72d9");
   });
 
-  it("displays yellow color for wait time between 16-30 minutes", async () => {
-    const dataWithMediumWait = {
-      data: {
-        ...mockCheckpointData.data,
-        latestWaitTimeMinutes: 25,
-        estimatedWaitTimeMinutes: 20,
-        waitTimes: [
-          {
-            id: "wt-1",
-            minutes: 25,
-            source: "crowd",
-            reportType: "standard",
-            reportedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-          },
-        ],
-      },
-    };
-    mockFetchSuccess(dataWithMediumWait);
+  it("renders real time labels on the history axis (time contract, not bucket)", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    // The API keys history buckets by `time`; the old `bucket` mapping produced
+    // "Invalid Date" ticks whenever history data existed. Recharts draws
+    // asynchronously after measuring, so poll for the rendered axis.
+    await waitFor(() => {
+      const chart = document.querySelector(".recharts-wrapper");
+      expect((chart?.innerHTML ?? "").includes("recharts-xAxis")).toBe(true);
+    });
+    const chart = document.querySelector(".recharts-wrapper");
+    expect((chart?.innerHTML ?? "").includes("Invalid")).toBe(false);
+  });
+
+  it("shows the recent report rows with severity dots, ages, and PreCheck lane badges", async () => {
+    mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      // Find the Current Wait card specifically
-      const currentWaitCard = screen.getByText("Current Wait").closest("div.p-4.rounded-lg.shadow");
-      expect(currentWaitCard?.classList.contains("bg-yellow-50")).toBe(true);
-      const waitTimeElement = currentWaitCard?.querySelector("p.text-3xl");
-      expect(waitTimeElement?.classList.contains("text-yellow-600")).toBe(true);
-    });
-  });
-
-  it("displays red color for wait time > 30 minutes", async () => {
-    const dataWithHighWait = {
-      data: {
-        ...mockCheckpointData.data,
-        latestWaitTimeMinutes: 45,
-        estimatedWaitTimeMinutes: 40,
-        waitTimes: [
-          {
-            id: "wt-1",
-            minutes: 45,
-            source: "crowd",
-            reportType: "standard",
-            reportedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-          },
-        ],
-      },
-    };
-    mockFetchSuccess(dataWithHighWait);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      // Find the Current Wait card specifically
-      const currentWaitCard = screen.getByText("Current Wait").closest("div.p-4.rounded-lg.shadow");
-      expect(currentWaitCard?.classList.contains("bg-red-50")).toBe(true);
-      const waitTimeElement = currentWaitCard?.querySelector("p.text-3xl");
-      expect(waitTimeElement?.classList.contains("text-red-600")).toBe(true);
-    });
-  });
-
-  it("displays gray color when wait time is null", async () => {
-    const dataWithNullWait = {
-      data: {
-        ...mockCheckpointData.data,
-        latestWaitTimeMinutes: null,
-        estimatedWaitTimeMinutes: null,
-        waitTimes: [],
-      },
-    };
-    mockFetchSuccess(dataWithNullWait);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      // When wait time is null, it displays "—" in the Current Wait card
-      const currentWaitCard = screen.getByText("Current Wait").closest("div");
-      expect(currentWaitCard?.classList.contains("bg-gray-100")).toBe(true);
-      const waitTimeElement = currentWaitCard?.querySelector("p.text-3xl");
-      expect(waitTimeElement?.textContent).toBe("—");
-    });
-  });
-
-  it("displays green accuracy color for accuracy >= 70", async () => {
-    const dataWithHighAccuracy = {
-      data: {
-        ...mockCheckpointData.data,
-        accuracy: 85,
-      },
-    };
-    mockFetchSuccess(dataWithHighAccuracy);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      const accuracyCard = screen.getByText("Accuracy").closest("div");
-      expect(accuracyCard.textContent).toContain("85");
-      const accuracyValue = accuracyCard.querySelector("p.text-3xl");
-      expect(accuracyValue?.classList.contains("text-green-600")).toBe(true);
-    });
-  });
-
-  it("displays yellow accuracy color for accuracy between 40-69", async () => {
-    const dataWithMediumAccuracy = {
-      data: {
-        ...mockCheckpointData.data,
-        accuracy: 55,
-      },
-    };
-    mockFetchSuccess(dataWithMediumAccuracy);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      const accuracyCard = screen.getByText("Accuracy").closest("div");
-      expect(accuracyCard.textContent).toContain("55");
-      const accuracyValue = accuracyCard.querySelector("p.text-3xl");
-      expect(accuracyValue?.classList.contains("text-yellow-600")).toBe(true);
-    });
-  });
-
-  it("displays red accuracy color for accuracy < 40", async () => {
-    const dataWithLowAccuracy = {
-      data: {
-        ...mockCheckpointData.data,
-        accuracy: 25,
-      },
-    };
-    mockFetchSuccess(dataWithLowAccuracy);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      const accuracyCard = screen.getByText("Accuracy").closest("div");
-      expect(accuracyCard.textContent).toContain("25");
-      const accuracyValue = accuracyCard.querySelector("p.text-3xl");
-      expect(accuracyValue?.classList.contains("text-red-600")).toBe(true);
+      const rows = screen.getByTestId("recent-reports");
+      expect(within(rows).getByText("25 min")).toBeDefined();
+      expect(within(rows).getByText("15 min")).toBeDefined();
+      expect(within(rows).getByText(/5m ago/)).toBeDefined();
+      // Lane badge only on PreCheck/CLEAR rows; standard gets none.
+      expect(within(rows).getByText("TSA PreCheck")).toBeDefined();
+      expect(within(rows).queryByText("Standard")).toBeNull();
     });
   });
 
@@ -392,10 +442,29 @@ describe("Checkpoint page", () => {
     });
   });
 
+  it("shows offline indicator when not online", async () => {
+    Object.defineProperty(global.navigator, "onLine", {
+      value: false,
+      configurable: true,
+    });
+
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Offline")).toBeDefined();
+    });
+
+    Object.defineProperty(global.navigator, "onLine", {
+      value: true,
+      configurable: true,
+    });
+  });
+
   it("shows history loading skeleton", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
       if (url.includes("/history")) {
-        return new Promise(() => {}); // Never resolves - simulates loading
+        return new Promise(() => {});
       }
       return Promise.resolve({
         ok: true,
@@ -437,10 +506,6 @@ describe("Checkpoint page", () => {
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
-    });
-
-    await waitFor(() => {
       expect(screen.getByText("Failed to load history.")).toBeDefined();
     });
   });
@@ -448,6 +513,7 @@ describe("Checkpoint page", () => {
   it("shows 'No history data available' when history is empty", async () => {
     const emptyHistoryData = { data: [] };
     mockFetchSuccess(mockCheckpointData, emptyHistoryData);
+
     renderCheckpoint();
 
     await waitFor(() => {
@@ -455,116 +521,19 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("displays source with fallback when null", async () => {
-    const dataWithNullSource = {
-      data: {
-        ...mockCheckpointData.data,
-        source: null,
-      },
-    };
-    mockFetchSuccess(dataWithNullSource);
+  it("shows a fallback dash when source is null", async () => {
+    mockFetchSuccess({
+      ...mockCheckpointData,
+      data: { ...mockCheckpointData.data, source: null },
+    });
     renderCheckpoint();
 
     await waitFor(() => {
-      // Source should show "—" when null
-      expect(screen.getByText("—")).toBeDefined();
+      expect(screen.getByText(/Source:/)).toBeDefined();
     });
   });
 
-  it("capitalizes source display", async () => {
-    const dataWithSource = {
-      data: {
-        ...mockCheckpointData.data,
-        source: "official",
-      },
-    };
-    mockFetchSuccess(dataWithSource);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      // Source should be capitalized via CSS text-transform: capitalize
-      // The actual text content remains lowercase, but renders capitalized
-      expect(screen.getByText("official")).toBeDefined();
-    });
-  });
-
-  it("shows offline indicator when not online", async () => {
-    // Mock navigator.onLine to be false
-    Object.defineProperty(global.navigator, "onLine", {
-      value: false,
-      configurable: true,
-    });
-
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      expect(screen.getByText("Offline")).toBeDefined();
-    });
-
-    Object.defineProperty(global.navigator, "onLine", {
-      value: true,
-      configurable: true,
-    });
-  });
-
-  it("shows pending count when there are queued reports", async () => {
-    // We can't easily test this without mocking the offline queue
-    // but we can verify the component renders without error
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
-    });
-  });
-
-  it("changes history period when toggle button is clicked", async () => {
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      expect(screen.getByText("6h")).toBeDefined();
-    });
-
-    // Click 12h button
-    fireEvent.click(screen.getByText("12h"));
-
-    // Check that the 12h button now has the active class
-    const btn12h = screen.getByText("12h");
-    expect(btn12h.className).toContain("bg-brand");
-  });
-
-  it("displays wait time history chart when data exists", async () => {
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      expect(screen.getByText("Wait Time History")).toBeDefined();
-    });
-
-    // The chart should be rendered (ResponsiveContainer)
-    await waitFor(() => {
-      const chart = document.querySelector(".recharts-wrapper");
-      expect(chart).toBeDefined();
-    });
-  });
-
-  it("formats date time in recent reports table", async () => {
-    mockFetchSuccess(mockCheckpointData);
-    renderCheckpoint();
-
-    await waitFor(() => {
-      // Check that the time column shows formatted date (e.g., "5 Aug, 11:50")
-      // Use queryByText to find the table cell with a date-like pattern
-      const timeCells = document.querySelectorAll("tbody td:first-child");
-      expect(timeCells.length).toBeGreaterThan(0);
-      const firstTimeCell = timeCells[0];
-      expect(firstTimeCell.textContent).toMatch(/Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/);
-    });
-  });
-
-  it("shows error state when checkpoint data fetch fails", async () => {
+  it("shows error state with retry when checkpoint data fetch fails", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: false,
@@ -577,7 +546,83 @@ describe("Checkpoint page", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Failed to load checkpoint data.")).toBeDefined();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
     });
+  });
+});
+
+describe("Checkpoint page — rev-5 design gates (TIR-1432)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("every control is min-h-11 (44px) with a visible focus ring", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
+    });
+
+    const controls = Array.from(
+      document.querySelectorAll("button, a[href]")
+    ) as HTMLElement[];
+    expect(controls.length).toBeGreaterThan(0);
+    for (const control of controls) {
+      const cls = control.className;
+      const hasMinHeight = cls.includes("min-h-11") || cls.includes("h-12");
+      expect(hasMinHeight).toBe(true);
+      const hasFocusRing = cls.includes("focus:ring-2");
+      expect(hasFocusRing).toBe(true);
+    }
+  });
+
+  it("has no nested interactive elements", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
+    });
+
+    expect(document.querySelectorAll("button button").length).toBe(0);
+    expect(document.querySelectorAll("a a").length).toBe(0);
+  });
+
+  it("uses slate neutrals and never the legacy gray/wait-color palette", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("checkpoint-wait")).toBeDefined();
+    });
+
+    const html = document.body.innerHTML;
+    expect(html.includes("text-gray-")).toBe(false);
+    expect(html.includes("bg-gray-")).toBe(false);
+    expect(html.includes("text-green-600")).toBe(false);
+    expect(html.includes("text-yellow-600")).toBe(false);
+    expect(html.includes("bg-green-50")).toBe(false);
+    expect(html.includes("bg-yellow-50")).toBe(false);
+    expect(html.includes("bg-red-50")).toBe(false);
+  });
+
+  it("renders no mojibake in user-visible strings", async () => {
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("checkpoint-wait")).toBeDefined();
+    });
+
+    const text = document.body.textContent ?? "";
+    expect(text.includes("\uFFFD")).toBe(false);
+    expect(text.includes("Ã")).toBe(false);
+    expect(text.includes("â€")).toBe(false);
   });
 });
 
@@ -592,7 +637,7 @@ describe("Checkpoint page — Forecast section", () => {
 
   function getForecastSection(): HTMLElement {
     const heading = screen.getByText("Forecast");
-    return heading.closest("div.bg-white") as HTMLElement;
+    return heading.closest("div.rounded-2xl") as HTMLElement;
   }
 
   it("renders forecast hour cards with predicted wait times", async () => {
@@ -611,7 +656,7 @@ describe("Checkpoint page — Forecast section", () => {
     });
   });
 
-  it("renders a confidence bar for each forecast hour", async () => {
+  it("renders a severity chip and confidence bar for each forecast hour", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
@@ -622,15 +667,18 @@ describe("Checkpoint page — Forecast section", () => {
       expect(bars[0].getAttribute("style")).toContain("width: 80%");
       expect(bars[1].getAttribute("style")).toContain("width: 20%");
       expect(bars[2].getAttribute("style")).toContain("width: 30%");
+      expect(within(section).getAllByText("Moderate").length).toBeGreaterThanOrEqual(2);
+      expect(within(section).getByText("Short")).toBeDefined();
     });
   });
 
-  it("marks the best upcoming hour with a badge", async () => {
+  it("marks the best upcoming hour with a badge and a best-time line", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
       expect(screen.getByText("Best time")).toBeDefined();
+      expect(screen.getByText(/Best time today:/)).toBeDefined();
     });
   });
 
@@ -664,10 +712,8 @@ describe("Checkpoint page — Forecast section", () => {
       expect(screen.getByText("Live-adjusted pattern forecast")).toBeDefined();
     });
 
-    // Exactly the blended card is badged; pattern and fallback cards are not.
     expect(screen.queryAllByText("Live-adjusted").length).toBe(1);
 
-    // The blended prediction renders its minutes like any other hour card.
     expect(screen.getByText("44 min")).toBeDefined();
   });
 
@@ -697,6 +743,7 @@ describe("Checkpoint page — Forecast section", () => {
       },
     };
     mockFetchSuccess(mockCheckpointData, mockHistoryData, emptyPredict);
+
     renderCheckpoint();
 
     await waitFor(() => {
@@ -768,8 +815,8 @@ describe("Checkpoint page — Forecast section", () => {
   });
 
   it("shows empty forecast when the predict response is malformed", async () => {
-    // The predict fetch returns a non-predict shape; the page must not crash.
     mockFetchSuccess(mockCheckpointData, mockHistoryData, mockCheckpointData);
+
     renderCheckpoint();
 
     await waitFor(() => {

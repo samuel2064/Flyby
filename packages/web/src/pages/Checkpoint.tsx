@@ -14,12 +14,20 @@ import { useSse } from "../hooks/useSse";
 import { apiUrl } from "../lib/apiUrl";
 import { useOfflineQueue } from "../hooks/useOfflineQueue";
 import {
+  formatAge,
+  formatMinutes,
+  isStale,
+  severityFor,
+  SEVERITY_SPECS,
+} from "../lib/dashboard";
+import { laneBadgeClass, laneLabel } from "../lib/lane";
+import {
   SkeletonCard,
   SkeletonText,
   SkeletonHeading,
 } from "../components/Skeleton";
-import ReportModal from "../components/ReportModal";
 import NotifyToggle from "../components/NotifyToggle";
+import { useReportSheet } from "../contexts/ReportSheetContext";
 
 interface WaitTimeEntry {
   id: string;
@@ -30,7 +38,10 @@ interface WaitTimeEntry {
 }
 
 interface HistoryPoint {
-  bucket: string;
+  // Contract check (GET /api/checkpoints/:id/history): buckets arrive keyed
+  // by `time` (ISO); the page previously read `bucket`, which silently
+  // produced "Invalid Date" axis ticks whenever history data existed.
+  time: string;
   minutes: number;
   count: number;
 }
@@ -86,32 +97,14 @@ interface SseUpdate {
   reportedAt: string;
 }
 
-function getWaitColor(minutes: number | null) {
-  if (minutes === null) return "text-gray-500";
-  if (minutes <= 15) return "text-green-600";
-  if (minutes <= 30) return "text-yellow-600";
-  return "text-red-600";
+interface NotificationPrefs {
+  thresholdMinutes: number;
 }
 
-function getWaitBg(minutes: number | null) {
-  if (minutes === null) return "bg-gray-100";
-  if (minutes <= 15) return "bg-green-50";
-  if (minutes <= 30) return "bg-yellow-50";
-  return "bg-red-50";
-}
-
-function getCrowdingLevel(minutes: number | null): { label: string; color: string } {
-  if (minutes === null) return { label: "Unknown", color: "text-gray-500" };
-  if (minutes <= 15) return { label: "Low", color: "text-green-600" };
-  if (minutes <= 30) return { label: "Moderate", color: "text-yellow-600" };
-  return { label: "High", color: "text-red-600" };
-}
-
-function getAccuracyColor(accuracy: number) {
-  if (accuracy >= 70) return "text-green-600";
-  if (accuracy >= 40) return "text-yellow-600";
-  return "text-red-600";
-}
+// Matches ALERT_THRESHOLD_MINUTES on packages/api/src/notifications.ts; used
+// only as the copy fallback while the live preference loads or when the
+// traveler is anonymous (GET /api/notifications/preferences answers 401).
+const DEFAULT_NOTIFY_THRESHOLD_MINUTES = 30;
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -130,9 +123,9 @@ function formatDateTime(iso: string) {
 
 export default function Checkpoint() {
   const { id } = useParams<{ id: string }>();
-  const [reporting, setReporting] = useState(false);
   const [historyHours, setHistoryHours] = useState(6);
   const { isOnline, pendingCount, syncQueue } = useOfflineQueue();
+  const { openReportSheet, setReportedHandler } = useReportSheet();
 
   const {
     data,
@@ -157,6 +150,16 @@ export default function Checkpoint() {
     refetch: predictRefetch,
   } = useApi<PredictData>(id ? `/api/checkpoints/${id}/predict` : null, [id]);
 
+  // Live global alert threshold for the hero CTA copy (TIR-1485 §3e: the
+  // value in copy is the live preference value, default 30, direction
+  // "above" only). Anonymous travelers get the default.
+  const { data: notifyPrefs } = useApi<NotificationPrefs>(
+    "/api/notifications/preferences",
+    []
+  );
+  const notifyThreshold =
+    notifyPrefs?.thresholdMinutes ?? DEFAULT_NOTIFY_THRESHOLD_MINUTES;
+
   // SSE for real-time updates on this specific checkpoint
   const { data: sseData, status: sseStatus, isPolling } = useSse<SseUpdate>(
     id ? `/api/checkpoints/${id}/stream` : null,
@@ -177,7 +180,7 @@ export default function Checkpoint() {
   const chartData = useMemo(() => {
     if (!historyData || historyData.length === 0) return [];
     return historyData.map((point) => ({
-      time: formatTime(point.bucket),
+      time: formatTime(point.time),
       minutes: point.minutes,
       count: point.count,
     }));
@@ -204,138 +207,202 @@ export default function Checkpoint() {
     }
   }, [isOnline, syncQueue, submitReport]);
 
+  // Refresh this checkpoint after a cross-view report is submitted.
+  useEffect(() => {
+    setReportedHandler(() => {
+      refetch();
+      predictRefetch();
+    });
+  }, [refetch, predictRefetch, setReportedHandler]);
+
   if (loading) {
     return (
       <div className="space-y-6">
         <SkeletonHeading className="w-64" />
         <SkeletonText className="w-48" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
-            <SkeletonCard key={i} className="h-24" />
-          ))}
-        </div>
+        <SkeletonCard className="h-48" />
         <SkeletonCard className="h-64" />
-        <SkeletonCard className="h-80" />
+        <SkeletonCard className="h-24" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="text-center py-8 text-red-600">
-        Failed to load checkpoint data.
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <p className="text-sm font-semibold text-slate-900">Failed to load checkpoint data.</p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+        >
+          Retry
+        </button>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="text-center py-8">
-        Checkpoint not found.
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <p className="text-sm font-semibold text-slate-900">Checkpoint not found.</p>
       </div>
     );
   }
 
+  const hasWait = data.latestWaitTimeMinutes !== null;
   const latest = data.latestWaitTimeMinutes;
-  const waitTimeDisplay = latest !== null ? `${latest} min` : "—";
-  const estimatedDisplay =
-    data.estimatedWaitTimeMinutes !== null
-      ? `${data.estimatedWaitTimeMinutes} min`
-      : "—";
+  const severity = severityFor(latest);
+  const spec = SEVERITY_SPECS[severity];
+  // Staleness (TIR-343): readings older than 3h are crowd history, not live
+  // signal - de-emphasized with a badge, never removed.
+  const stale = hasWait && isStale(data.latestReportedAt);
+  const age = formatAge(data.latestReportedAt);
+  const bestHour = predictData?.bestHours?.[0];
+
+  const statusBadge =
+    sseStatus === "open" && !isPolling ? (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse inline-block" /> Live
+      </span>
+    ) : sseStatus === "connecting" ? (
+      <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Connecting…</span>
+    ) : sseStatus === "error" && !isPolling ? (
+      <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-800">Live off</span>
+    ) : isPolling ? (
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+        <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" /> Polling
+      </span>
+    ) : null;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-2xl font-bold">{data.name}</h2>
-            {sseStatus === "open" && !isPolling && (
-              <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse inline-block" /> Live
-              </span>
-            )}
-            {sseStatus === "connecting" && (
-              <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">Connecting…</span>
-            )}
-            {sseStatus === "error" && !isPolling && (
-              <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">Live off</span>
-            )}
-            {isPolling && (
-              <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Polling
-              </span>
-            )}
-          </div>
-          <p className="text-gray-500 text-sm">
-            {data.airportName} ({data.airportCode}) — Terminal {data.terminal || "N/A"}
-          </p>
-          {data.latestWaitTimeMinutes !== null && (
-            <p className="text-xs text-gray-500 mt-1">
-              Crowding: <span className={`font-medium ${getCrowdingLevel(data.latestWaitTimeMinutes).color}`}>{getCrowdingLevel(data.latestWaitTimeMinutes).label}</span>
-            </p>
-          )}
-        </div>
+    <div data-testid="checkpoint-view" className="space-y-6">
+      {/* Header: back, notify, report - every control min-h-11 + focus ring */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to={`/airports/${data.airportCode.toLowerCase()}`}
+          aria-label={`Back to ${data.airportName}`}
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40 rounded-lg"
+        >
+          ← {data.airportCode}
+        </Link>
         <div className="flex items-center gap-2">
           <NotifyToggle airportId={data.airportId} airportCode={data.airportCode} />
-          {!isOnline && (
-            <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">Offline</span>
+          {isOnline ? null : (
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+              Offline
+            </span>
           )}
           {pendingCount > 0 && (
-            <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">
+            <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
               {pendingCount} pending
             </span>
           )}
           <button
-            onClick={() => setReporting(true)}
-            className="text-sm bg-brand text-white px-4 py-2 rounded-lg hover:bg-brandDark transition font-semibold min-h-[44px]"
+            type="button"
+            onClick={() => openReportSheet(data.airportCode)}
+            className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
           >
-            Report Time
+            Report wait time
           </button>
         </div>
       </div>
 
-      {/* Stats grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className={`p-4 rounded-lg shadow ${getWaitBg(latest)}`}>
-          <p className="text-sm text-gray-500">Current Wait</p>
-          <p className={`text-3xl font-bold ${getWaitColor(latest)}`}>
-            {waitTimeDisplay}
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">{data.name}</h1>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span>
+            {data.airportCode} · {data.airportName} — Terminal {data.terminal || "N/A"}
+          </span>
+          {/* Badge and age always ship together - a status dot without an age
+              implies freshness the data may not have. */}
+          {statusBadge && (
+            <span className="flex items-center gap-1.5">
+              {statusBadge}
+              {data.latestReportedAt && <span>· {age}</span>}
+            </span>
+          )}
+        </p>
+      </div>
+
+      {/* Traveler info hero: current wait as a crowd report (whole minutes,
+          severity chip + text label, stale de-emphasis). */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="text-center">
+          <p
+            data-testid="checkpoint-wait"
+            className={`text-4xl font-bold ${stale ? "font-medium text-slate-500" : "text-slate-900"}`}
+          >
+            {formatMinutes(latest)}
+          </p>
+          <p className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <span
+              data-testid={`checkpoint-severity-${severity}`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
+            >
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
+              {spec.label}
+            </span>
+            {stale && (
+              <span
+                data-testid="stale-badge"
+                className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
+              >
+                Stale
+              </span>
+            )}
+            <span className="text-xs text-slate-500">
+              {hasWait ? `reported ${age}` : "No reports yet"}
+            </span>
           </p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow">
-          <p className="text-sm text-gray-500">Estimated Wait</p>
-          <p className="text-3xl font-bold text-brand">
-            {estimatedDisplay}
-          </p>
+
+        {/* Alert CTA: copy states the live threshold and the "above" direction
+            the shipped evaluator actually supports (TIR-1485 §3e). No-data
+            variant flips to a first-report CTA. */}
+        <div className="mt-5 flex justify-center">
+          {hasWait ? (
+            <Link
+              to="/profile"
+              className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            >
+              Notify me when the wait exceeds {notifyThreshold} min
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openReportSheet(data.airportCode)}
+              className="inline-flex h-12 min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            >
+              Be the first to report
+            </button>
+          )}
         </div>
-        <div className="bg-white p-4 rounded-lg shadow">
-          <p className="text-sm text-gray-500">Accuracy</p>
-          <p className={`text-3xl font-bold ${getAccuracyColor(data.accuracy)}`}>
-            {data.accuracy}%
-          </p>
-        </div>
-        <div className="bg-white p-4 rounded-lg shadow">
-          <p className="text-sm text-gray-500">Source</p>
-          <p className="text-3xl font-bold text-gray-700 capitalize">
-            {data.source || "—"}
-          </p>
-        </div>
+
+        {/* Internal metrics demoted below the traveler info (TIR-1431 B-1 #6):
+            accuracy and source are secondary lines, not 3xl tiles. */}
+        <p className="mt-4 text-center text-xs text-slate-500">
+          Model estimate {formatMinutes(data.estimatedWaitTimeMinutes)} · Accuracy{" "}
+          {data.accuracy}% · Source:{" "}
+          <span className="capitalize">{data.source || "—"}</span>
+        </p>
       </div>
 
       {/* History chart */}
-      <div className="bg-white rounded-lg shadow p-4">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold">Wait Time History</h3>
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold text-slate-900">Wait Time History</h3>
           <div className="flex gap-2">
             {[6, 12, 24].map((h) => (
               <button
                 key={h}
+                type="button"
                 onClick={() => setHistoryHours(h)}
-                className={`min-h-[44px] min-w-[44px] text-xs px-2 py-1 rounded ${
+                aria-pressed={historyHours === h}
+                className={`inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
                   historyHours === h
-                    ? "bg-brand text-white"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                    ? "bg-brand-500 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                 }`}
               >
                 {h}h
@@ -344,154 +411,151 @@ export default function Checkpoint() {
           </div>
         </div>
         {historyLoading ? (
-          <SkeletonCard className="h-64" />
+          <SkeletonCard className="mt-4 h-64" />
         ) : historyError ? (
-          <p className="text-red-600 text-sm">Failed to load history.</p>
+          <p className="mt-4 text-sm text-red-600">Failed to load history.</p>
         ) : chartData.length === 0 ? (
-          <p className="text-gray-500 text-sm">No history data available.</p>
+          <p className="mt-4 text-sm text-slate-500">No history data available.</p>
         ) : (
-          <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="time" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} />
-              <Tooltip
-                formatter={(value: unknown) => {
-                  if (typeof value === 'number') return [`${value} min`, "Wait Time"];
-                  return ["", "Wait Time"];
-                }}
-                labelFormatter={(label) => `Time: ${label}`}
-              />
-              <Line
-                type="monotone"
-                dataKey="minutes"
-                stroke="#0ea5e9"
-                strokeWidth={2}
-                dot={{ fill: "#0ea5e9" }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          <>
+            <div className="mt-4">
+              <ResponsiveContainer width="100%" height={250}>
+                <LineChart data={chartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
+                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: "#64748b" }} />
+                  <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                  <Tooltip
+                    formatter={(value: unknown) => {
+                      if (typeof value === 'number') return [`${value} min`, "Wait Time"];
+                      return ["", "Wait Time"];
+                    }}
+                    labelFormatter={(label) => `Time: ${label}`}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="minutes"
+                    stroke="#0b72d9"
+                    strokeWidth={2}
+                    dot={{ fill: "#0b72d9" }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            {/* Stale caption: the chart stays, but its age is stated so
+                history is never presented as live. */}
+            {stale && data.latestReportedAt && (
+              <p data-testid="history-stale-caption" className="mt-2 text-xs text-slate-500">
+                Crowd reports stopped {age} — showing history.
+              </p>
+            )}
+          </>
         )}
       </div>
 
       {/* Forecast */}
-      <div className="bg-white rounded-lg shadow p-4">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold">Forecast</h3>
-          <span className="text-xs text-gray-500">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold text-slate-900">Forecast</h3>
+          <span className="text-xs text-slate-500">
             {predictData?.predictions?.some((p) => p.source === "blended")
               ? "Live-adjusted pattern forecast"
               : "Pattern-based prediction from recent reports"}
           </span>
         </div>
         {predictLoading ? (
-          <SkeletonCard className="h-24" />
+          <SkeletonCard className="mt-4 h-24" />
         ) : predictError ? (
-          <p className="text-red-600 text-sm">Failed to load forecast.</p>
+          <p className="mt-4 text-sm text-red-600">Failed to load forecast.</p>
         ) : !predictData ||
           !Array.isArray(predictData.predictions) ||
           predictData.predictions.length === 0 ? (
-          <p className="text-gray-500 text-sm">
+          <p className="mt-4 text-sm text-slate-500">
             Not enough data to forecast yet. Reports from past weeks power predictions.
           </p>
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-2">
-            {predictData.predictions.map((p) => {
-              const isBest = predictData.bestHours.some(
-                (b) => b.forecastFor === p.forecastFor
-              );
-              const confidence = Math.round((p.confidence ?? 0) * 100);
-              return (
-                <div
-                  key={p.forecastFor}
-                  className={`min-w-[84px] p-3 rounded-lg border text-center shrink-0 ${
-                    isBest ? "border-green-500 bg-green-50" : "border-gray-200"
-                  }`}
-                >
-                  <p className="text-xs text-gray-500">{formatTime(p.forecastFor)}</p>
-                  {p.source === "blended" && (
-                    <p className="text-[10px] font-medium text-emerald-600">Live-adjusted</p>
-                  )}
-                  <p
-                    className={`text-xl font-bold ${getWaitColor(
-                      p.predictedMinutes
-                    )}`}
+          <>
+            {bestHour && (
+              <p className="mt-3 text-sm text-slate-700">
+                Best time today: {formatTime(bestHour.forecastFor)} ({formatMinutes(bestHour.predictedMinutes)})
+              </p>
+            )}
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-2">
+              {predictData.predictions.map((p) => {
+                const isBest = predictData.bestHours.some(
+                  (b) => b.forecastFor === p.forecastFor
+                );
+                const confidence = Math.round((p.confidence ?? 0) * 100);
+                const pSeverity = severityFor(p.predictedMinutes);
+                const pSpec = SEVERITY_SPECS[pSeverity];
+                return (
+                  <div
+                    key={p.forecastFor}
+                    className={`min-w-[84px] p-3 rounded-xl border text-center shrink-0 ${
+                      isBest ? "border-emerald-500 bg-emerald-50" : "border-slate-200"
+                    }`}
                   >
-                    {p.predictedMinutes !== null ? `${p.predictedMinutes} min` : "—"}
-                  </p>
-                  <div className="mt-1 h-1.5 w-full bg-gray-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-brand rounded-full"
-                      style={{ width: `${confidence}%` }}
-                    />
+                    <p className="text-xs text-slate-500">{formatTime(p.forecastFor)}</p>
+                    {p.source === "blended" && (
+                      <p className="text-[10px] font-medium text-emerald-700">Live-adjusted</p>
+                    )}
+                    <p className="mt-1 text-xl font-bold text-slate-900">
+                      {formatMinutes(p.predictedMinutes)}
+                    </p>
+                    <span
+                      className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${pSpec.chipClass}`}
+                    >
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${pSpec.badgeClass}`} />
+                      {pSpec.label}
+                    </span>
+                    <div className="mt-2 h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-brand rounded-full"
+                        style={{ width: `${confidence}%` }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      {isBest ? "Best time" : `${confidence}% confidence`}
+                    </p>
                   </div>
-                  <p className="text-[10px] text-gray-500 mt-1">
-                    {isBest ? "Best time" : `${confidence}% confidence`}
-                  </p>
-                </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Recent reports */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <h3 className="text-lg font-semibold text-slate-900 p-4 border-b border-slate-100">Recent Reports</h3>
+        {data.waitTimes.length === 0 ? (
+          <p className="p-4 text-sm text-slate-500">No reports yet.</p>
+        ) : (
+          <ul data-testid="recent-reports" className="divide-y divide-slate-100">
+            {data.waitTimes.slice(0, 10).map((wt) => {
+              const wtSpec = SEVERITY_SPECS[severityFor(wt.minutes)];
+              const lane = laneLabel(wt.reportType);
+              return (
+                <li key={wt.id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 rounded-full ${wtSpec.badgeClass}`}
+                  />
+                  <span className="font-semibold text-slate-900">{formatMinutes(wt.minutes)}</span>
+                  {lane && (
+                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${laneBadgeClass(wt.reportType)}`}>
+                      {lane}
+                    </span>
+                  )}
+                  <span className="text-xs text-slate-500">
+                    {formatAge(wt.reportedAt)}
+                    <span className="sr-only"> — reported {formatDateTime(wt.reportedAt)}</span>
+                  </span>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </div>
-
-      {/* Recent reports table */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <h3 className="text-lg font-semibold p-4 border-b">Recent Reports</h3>
-        {data.waitTimes.length === 0 ? (
-          <p className="p-4 text-gray-500 text-sm">No reports yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-left">
-                  <th className="p-3 font-semibold text-gray-600">Time</th>
-                  <th className="p-3 font-semibold text-gray-600">Wait Time</th>
-                  <th className="p-3 font-semibold text-gray-600">Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.waitTimes.slice(0, 10).map((wt) => (
-                  <tr key={wt.id} className="border-t hover:bg-gray-50 transition">
-                    <td className="p-3 text-gray-500">
-                      {formatDateTime(wt.reportedAt)}
-                    </td>
-                    <td className="p-3 font-semibold">
-                      <span className={getWaitColor(wt.minutes)}>
-                        {wt.minutes} min
-                      </span>
-                    </td>
-                    <td className="p-3 capitalize text-gray-500">
-                      {wt.source}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Back link */}
-      <Link
-        to={`/airports/${data.airportCode.toLowerCase()}`}
-        className="text-brandDark text-sm inline-block hover:underline"
-      >
-        ← Back to {data.airportName}
-      </Link>
-
-      {/* Report modal */}
-      {reporting && (
-        <ReportModal
-          checkpointId={data.id}
-          checkpointName={data.name}
-          onClose={() => setReporting(false)}
-          onReported={() => {
-            setReporting(false);
-            refetch();
-          }}
-        />
-      )}
     </div>
   );
 }

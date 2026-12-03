@@ -75,7 +75,7 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
   if (!isSupported) {
     return (
       <span
-        className="text-xs text-gray-500 px-3 py-2 rounded border border-gray-200 min-h-[44px] inline-flex items-center"
+        className="text-xs text-slate-500 px-3 py-2 rounded border border-slate-200 min-h-11 inline-flex items-center"
         title="Push notifications are not supported in this browser"
         aria-label={`Notifications not supported for ${airportCode}`}
       >
@@ -85,8 +85,8 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
   }
 
   const tone = enabled
-    ? "bg-brand/10 text-brand border-brand/30"
-    : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50";
+    ? "bg-brand/10 text-brand-700 border-brand/30"
+    : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50";
 
   return (
     <div className="flex flex-col items-start gap-1">
@@ -96,7 +96,7 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
         aria-checked={enabled}
         disabled={loading}
         onClick={handleToggle}
-        className={`text-xs px-3 py-2 rounded border transition font-semibold min-h-[44px] ${tone} ${loading ? "opacity-60 cursor-wait" : ""}`}
+        className={`text-xs px-3 py-2 rounded border transition font-semibold min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${tone} ${loading ? "opacity-60 cursor-wait" : ""}`}
         aria-label={`Toggle notifications for ${airportCode}`}
         data-testid="notify-toggle"
       >
