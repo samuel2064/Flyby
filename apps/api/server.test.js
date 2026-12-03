@@ -83,6 +83,18 @@ test('health endpoint still responds ok (boot sanity)', async () => {
   assert.equal(body.status, 'ok');
 });
 
+test('root /health alias returns the same payload contract as /api/health (TIR-1668)', async () => {
+  await ready;
+  const res = await fetch(`${BASE}/health`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, 'ok');
+  assert.equal(body.service, 'flyby-api');
+  assert.equal(typeof body.timestamp, 'string');
+  const root = await (await fetch(`${BASE}/`)).json();
+  assert.ok(root.endpoints.includes('/health'), 'root index advertises /health');
+});
+
 test('CORS allows only the configured production web origin', async () => {
   await ready;
   const allowed = await fetch(`${BASE}/api/health`, {
