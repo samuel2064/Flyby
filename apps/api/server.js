@@ -42,21 +42,25 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
+// Health check endpoint (TIR-1668): one shared handler serves both the
+// contract path /api/health and the root-level /health alias so platform
+// probes defaulting to GET /health (TIR-973) hit the same live payload.
+function healthHandler(req, res) {
   res.status(200).json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'flyby-api'
   });
-});
+}
+app.get('/api/health', healthHandler);
+app.get('/health', healthHandler);
 
 // Basic root endpoint
 app.get('/', (req, res) => {
   res.json({
     message: 'Flyby API is running',
     version: '1.0.0',
-    endpoints: ['/api/health']
+    endpoints: ['/api/health', '/health']
   });
 });
 
