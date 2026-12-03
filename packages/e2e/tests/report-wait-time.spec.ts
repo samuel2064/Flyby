@@ -1,19 +1,20 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * Report flow E2E (rewritten for the current reporting surface).
+ * Report flow E2E (converged to the shared report surface, TIR-1432).
  *
- * The routed report path is the checkpoint page (/checkpoint/:id, Report Time
- * button -> ReportModal). Checkpoint ids are Prisma UUIDs in the seeded E2E
- * database, so the test discovers one through the public airport-detail API
- * instead of hardcoding an id.
+ * The routed report path is the checkpoint page (/checkpoint/:id, "Report
+ * wait time" button -> the app-level ReportSheet, one report surface per
+ * TIR-368 - not the retired per-page ReportModal). Checkpoint ids are Prisma
+ * UUIDs in the seeded E2E database, so the test discovers one through the
+ * public airport-detail API instead of hardcoding an id.
  *
  * The POST is intercepted so the test is deterministic (rate limits and DB
  * contention from other workers must not flap the suite).
  */
 
 test.describe("Report wait time", () => {
-  test("opens the report modal from a checkpoint page and submits successfully", async ({ page }) => {
+  test("opens the shared report sheet from a checkpoint page and submits successfully", async ({ page }) => {
     // Discover a seeded checkpoint id for JFK through the public API.
     const detail = await page.request.get("/api/airports/JFK");
     expect(detail.ok()).toBeTruthy();
@@ -21,15 +22,22 @@ test.describe("Report wait time", () => {
     const checkpointId = payload?.data?.checkpoints?.[0]?.id;
     expect(checkpointId, "seeded JFK airport detail must expose checkpoints").toBeTruthy();
 
-    // Deterministic POST: fulfill with the 201 contract shape.
-    await page.route("**/api/checkpoints/*/wait-times", async (route) => {
+    // Deterministic POST: the shared sheet reports through the
+    // deploy-compat /api/wait-times/report endpoint. Fulfill with its 201
+    // contract shape (raw confirmation, no data envelope).
+    await page.route("**/api/wait-times/report", async (route) => {
       const request = route.request();
       if (request.method() === "POST") {
         await route.fulfill({
           status: 201,
           contentType: "application/json",
           body: JSON.stringify({
-            data: { id: "mock-wait-time-id", minutes: 20, source: "crowd" },
+            id: "mock-wait-time-id",
+            airport: "JFK",
+            checkpoint: "Main",
+            waitMinutes: 15,
+            reportType: "standard",
+            receivedAt: new Date().toISOString(),
           }),
         });
         return;
@@ -39,15 +47,19 @@ test.describe("Report wait time", () => {
 
     await page.goto(`/checkpoint/${checkpointId}`);
 
-    // Open the report modal.
-    const reportButton = page.getByRole("button", { name: /Report Time/i }).first();
+    // Open the shared report sheet.
+    const reportButton = page.getByRole("button", { name: "Report wait time", exact: true });
     await expect(reportButton).toBeVisible();
     await reportButton.click();
 
-    await expect(page.getByRole("heading", { name: "Report Wait Time" })).toBeVisible();
+    // The app-level sheet (dialog), not a per-page modal.
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Report wait time" })).toBeVisible();
 
     // Preset wait-time options with 15 selected by default.
-    await expect(page.getByRole("button", { name: "15", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "15", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "15", exact: true })).toHaveAttribute("aria-checked", "true");
 
     // Lane picker (TIR-367): three choices, Standard preselected.
     const standard = page.getByRole("radio", { name: "Standard" });
@@ -55,24 +67,25 @@ test.describe("Report wait time", () => {
     await expect(standard).toHaveAttribute("aria-checked", "true");
 
     // Submit and observe the success feedback.
-    await page.getByRole("button", { name: "Submit", exact: true }).click();
-    await expect(page.getByText(/Thanks for reporting/)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Submit report" }).click();
+    await expect(page.getByText(/Thanks! Your report is live/)).toBeVisible({ timeout: 10_000 });
 
-    // The modal auto-closes after the success flash.
-    await expect(page.getByRole("heading", { name: "Report Wait Time" })).not.toBeVisible({ timeout: 10_000 });
+    // The sheet auto-closes after the success flash.
+    await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 10_000 });
   });
 
-  test("report modal is cancellable without submitting", async ({ page }) => {
+  test("report sheet is cancellable without submitting", async ({ page }) => {
     const detail = await page.request.get("/api/airports/JFK");
     const payload = await detail.json();
     const checkpointId = payload?.data?.checkpoints?.[0]?.id;
     expect(checkpointId).toBeTruthy();
 
     await page.goto(`/checkpoint/${checkpointId}`);
-    await page.getByRole("button", { name: /Report Time/i }).first().click();
-    await expect(page.getByRole("heading", { name: "Report Wait Time" })).toBeVisible();
+    await page.getByRole("button", { name: "Report wait time", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Report wait time" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("heading", { name: "Report Wait Time" })).not.toBeVisible();
+    // The sheet closes from its labeled close control.
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Report wait time" })).not.toBeVisible();
   });
 });

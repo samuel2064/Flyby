@@ -33,7 +33,15 @@ export function ReportSheetProvider({ children }: { children: ReactNode }) {
 
   const closeReportSheet = useCallback(() => setOpen(false), [])
 
-  const setReportedHandler = useCallback(setReportedHandlerState, [])
+  // Store the handler as state VALUE. Passing setReportedHandlerState directly
+  // would make React treat the incoming handler as a state updater - it would
+  // be invoked with the previous value and discarded (onReported ended up
+  // undefined, so post-submit refresh never ran and the sheet's success
+  // auto-close never fired).
+  const setReportedHandler = useCallback(
+    (handler: () => void) => setReportedHandlerState(() => handler),
+    []
+  )
 
   const value = useMemo(
     () => ({ open, airportCode, checkpoint, openReportSheet, closeReportSheet, setReportedHandler }),
