@@ -15,8 +15,11 @@ const port = process.env.PORT || 3000;
 
 app.set('trust proxy', true);
 
-// Middleware to parse JSON
-app.use(express.json());
+// Middleware to parse JSON. TIR-1675 (ported from the TIR-1389 security
+// review): the body is capped at 32 KB - every legitimate Flyby payload
+// (reports, subscriptions, preferences) is far smaller, so the cap only
+// bounds abuse. Oversized bodies answer 413 via the terminal error handler.
+app.use(express.json({ limit: '32kb' }));
 
 const DEFAULT_CORS_ORIGINS = ['https://flyby-web.onrender.com'];
 const CORS_ORIGINS = new Set(
@@ -730,8 +733,17 @@ function airportCodeFor(airportId) {
   return null;
 }
 
-function isValidUrl(s) {
-  try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:'; } catch { return false; }
+// TIR-1675 (ported from the TIR-1389 security review): a web-push endpoint is
+// a bearer credential for the browser's push channel; sending it over plain
+// HTTP would leak it in transit. Only HTTPS endpoints are accepted, and every
+// subscription field is type-checked and length-bounded so oversized or
+// non-string junk can neither be persisted nor reach the database layer.
+const MAX_ENDPOINT_LENGTH = 2048;
+const MAX_PUSH_KEY_LENGTH = 512;
+const MAX_SUB_USER_ID_LENGTH = 128;
+
+function isValidPushEndpoint(s) {
+  try { const u = new URL(s); return u.protocol === 'https:'; } catch { return false; }
 }
 
 // FLAT response contract (TIR-294/TIR-309): subscribe ECHO responses only.
@@ -776,9 +788,30 @@ const subscribeHandler = async (req, res) => {
   if (!airportId) errors.push({ field: 'airportId', message: 'airportId is required' });
   if (errors.length) return res.status(400).json({ errors });
 
-  // Endpoint URL validation
-  if (!isValidUrl(endpoint)) {
-    return res.status(400).json({ errors: [{ field: 'endpoint', message: 'Invalid endpoint URL' }] });
+  // TIR-1675: type and length bounds before any persistence or DB access.
+  if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT_LENGTH) {
+    return res.status(400).json({ errors: [{ field: 'endpoint', message: `endpoint must be a string of at most ${MAX_ENDPOINT_LENGTH} characters` }] });
+  }
+  if (typeof p256dh !== 'string' || p256dh.length > MAX_PUSH_KEY_LENGTH) {
+    return res.status(400).json({ errors: [{ field: 'p256dh', message: `p256dh must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` }] });
+  }
+  if (typeof auth !== 'string' || auth.length > MAX_PUSH_KEY_LENGTH) {
+    return res.status(400).json({ errors: [{ field: 'auth', message: `auth must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` }] });
+  }
+  if (typeof airportId !== 'string' || airportId.length > MAX_SUB_USER_ID_LENGTH) {
+    return res.status(400).json({ errors: [{ field: 'airportId', message: `airportId must be a string of at most ${MAX_SUB_USER_ID_LENGTH} characters` }] });
+  }
+  if (
+    userId !== undefined &&
+    (typeof userId !== 'string' || userId.trim() === '' || userId.length > MAX_SUB_USER_ID_LENGTH)
+  ) {
+    return res.status(400).json({ errors: [{ field: 'userId', message: `userId must be a non-empty string of at most ${MAX_SUB_USER_ID_LENGTH} characters` }] });
+  }
+
+  // Endpoint URL validation (TIR-1675: HTTPS-only - an FCM endpoint is a
+  // bearer credential and must never transit plain HTTP)
+  if (!isValidPushEndpoint(endpoint)) {
+    return res.status(400).json({ errors: [{ field: 'endpoint', message: 'Invalid endpoint URL; push endpoints must use HTTPS' }] });
   }
 
   // Unknown airport
@@ -963,7 +996,18 @@ const deleteByIdHandler = async (req, res) => {
       if (forbidden(sub)) {
         return res.status(403).json({ error: 'forbidden', message: 'Cannot delete another user\'s subscription' });
       }
-      await db.notificationSubscription.delete({ where: { id: sub.id } });
+      // TIR-1675 (ported from the TIR-1389 security review): the deletion
+      // itself carries the ownership predicate - id AND the registering
+      // browser's auth capability - in the same atomic DB statement. The
+      // earlier find/check/delete sequence left a race in which a row
+      // re-registered (new push keys) or removed concurrently between the
+      // check and the delete could still be answered 200. A zero-count
+      // deleteMany means the capability no longer matches the stored row:
+      // fail closed with 401 instead of a fabricated success.
+      const deleted = await db.notificationSubscription.deleteMany({
+        where: { id: sub.id, auth: capability },
+      });
+      if (deleted.count !== 1) return unauthorized();
       return res.status(200).json({ success: true, id: sub.id });
     } catch (err) {
       console.warn(`delete DB fallback: ${err.message}`);
@@ -1913,12 +1957,23 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: 'not_found', path: req.originalUrl });
 });
 
-// Malformed JSON bodies: JSON 400, never HTML
+// Terminal error handler (TIR-1675, ported from the TIR-1389 security
+// review): every error surfaces as JSON, never an HTML stack page, and every
+// class gets a distinct honest status:
+//   malformed JSON body  -> 400
+//   body over 32 KB      -> 413 (the 32 KB cap in express.json above)
+//   anything unhandled   -> 500 (including async rejections Express 4 cannot
+//                           route on its own - they land here via next(err))
 app.use((err, req, res, next) => {
   if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
     return res.status(400).json({ error: 'bad_request', message: 'Malformed JSON body' });
   }
-  next(err);
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'payload_too_large', message: 'Request body exceeds the 32 KB limit' });
+  }
+  if (res.headersSent) return next(err);
+  console.error(`Unhandled API error on ${req.method} ${req.originalUrl}: ${err && err.message}`);
+  return res.status(500).json({ error: 'internal_error' });
 });
 
 // Start the server
