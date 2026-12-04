@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import type { AirportSelectorProps } from './types'
 
 const POPULAR_AIRPORTS = [
@@ -10,6 +10,8 @@ const POPULAR_AIRPORTS = [
   { code: 'DEN', name: 'Denver International', city: 'Denver' },
 ]
 
+const LISTBOX_ID = 'airport-selector-results'
+
 export default function AirportSelector({
   onSelect,
   onSkip,
@@ -17,6 +19,14 @@ export default function AirportSelector({
 }: AirportSelectorProps) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(preselected || null)
+  // TIR-1774 / design Pattern L: the keyboard highlight is carried by
+  // activeIndex and exposed to assistive tech through aria-activedescendant
+  // on the input; the input keeps DOM focus for the whole interaction, so the
+  // options themselves are never tab stops (tabIndex={-1}).
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [isOpen, setIsOpen] = useState(true)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
 
   const results = query
     ? POPULAR_AIRPORTS.filter((a) =>
@@ -26,12 +36,25 @@ export default function AirportSelector({
       )
     : POPULAR_AIRPORTS
 
+  const listVisible = isOpen && results.length > 0
+  const activeOption = activeIndex >= 0 ? results[activeIndex] : undefined
+
+  useEffect(() => {
+    if (!listVisible || activeIndex < 0 || !listRef.current) return
+    const item = listRef.current.children[activeIndex] as HTMLElement | undefined
+    if (item && typeof item.scrollIntoView === 'function') {
+      item.scrollIntoView({ block: 'nearest' })
+    }
+  }, [activeIndex, listVisible])
+
   const handleChipSelect = (code: string) => {
     setSelected(code)
   }
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value)
+    setIsOpen(true)
+    setActiveIndex(-1)
   }
 
   const handleResultSelect = (code: string) => {
@@ -44,11 +67,65 @@ export default function AirportSelector({
     }
   }
 
+  // TIR-1774 / design Pattern L-2 keyboard map: ArrowUp/ArrowDown move the
+  // highlight (wrapping at the ends), Home/End jump, Enter chooses the
+  // highlighted option, Escape closes the list and keeps focus on the input,
+  // Tab closes the list and moves on.
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const maxIndex = results.length - 1
+
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault()
+        if (maxIndex >= 0) {
+          setIsOpen(true)
+          setActiveIndex((prev) => (prev < maxIndex ? prev + 1 : 0))
+        }
+        break
+      case 'ArrowUp':
+        e.preventDefault()
+        if (maxIndex >= 0) {
+          setIsOpen(true)
+          setActiveIndex((prev) => (prev > 0 ? prev - 1 : maxIndex))
+        }
+        break
+      case 'Home':
+        if (maxIndex >= 0) {
+          e.preventDefault()
+          setIsOpen(true)
+          setActiveIndex(0)
+        }
+        break
+      case 'End':
+        if (maxIndex >= 0) {
+          e.preventDefault()
+          setIsOpen(true)
+          setActiveIndex(maxIndex)
+        }
+        break
+      case 'Enter':
+        if (activeOption) {
+          e.preventDefault()
+          handleResultSelect(activeOption.code)
+        }
+        break
+      case 'Escape':
+        setIsOpen(false)
+        setActiveIndex(-1)
+        if (inputRef.current) inputRef.current.focus()
+        break
+      case 'Tab':
+        setIsOpen(false)
+        setActiveIndex(-1)
+        break
+    }
+  }
+
   return (
     <section className="w-full max-w-xl space-y-6">
       <div className="flex items-center justify-between w-full">
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          {preselected ? 'Use {nearest airport}' : 'Pick your airport'}
+          {preselected ? 'Use your nearest airport' : 'Pick your airport'}
         </h2>
         <button
           type="button"
@@ -83,12 +160,27 @@ export default function AirportSelector({
 
       <div className="w-full">
         <input
+          ref={inputRef}
           type="text"
+          role="combobox"
           autoCapitalize="characters"
           placeholder="Search by code or city"
           value={query}
           onChange={handleSearchChange}
+          onKeyDown={handleKeyDown}
+          onFocus={() => setIsOpen(true)}
           aria-label="Search airports by code or city"
+          aria-autocomplete="list"
+          aria-controls={LISTBOX_ID}
+          aria-expanded={listVisible}
+          // TIR-1774 (design Pattern L-1): the input owns the pointer at the
+          // highlighted option; aria-selected on the options carries the
+          // committed selection, this attribute carries the keyboard highlight.
+          aria-activedescendant={
+            listVisible && activeOption
+              ? `airport-selector-option-${activeOption.code}`
+              : undefined
+          }
           className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl h-12 px-4 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent min-h-[48px]"
         />
       </div>
@@ -104,25 +196,44 @@ export default function AirportSelector({
               onClick={() => {
                 setQuery('')
                 setSelected(null)
+                setIsOpen(true)
+                setActiveIndex(-1)
               }}
               className="text-sm text-brand-600 dark:text-brand-500 underline min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
             >
               Retry
             </button>
           </div>
-        ) : (
-          <ul className="space-y-0" role="listbox">
-            {results.map((airport) => {
+        ) : listVisible ? (
+          <ul
+            ref={listRef}
+            id={LISTBOX_ID}
+            className="space-y-0"
+            role="listbox"
+            aria-label="Airport search results"
+          >
+            {results.map((airport, index) => {
               const isSelected = selected === airport.code
+              const isActive = index === activeIndex
               return (
                 <li
                   key={airport.code}
                   id={`airport-selector-option-${airport.code}`}
                   role="option"
                   aria-selected={isSelected}
-                  aria-label={`${airport.code} ${airport.name}, ${airport.city} — ${isSelected ? 'selected' : 'not selected'}`}
+                  tabIndex={-1}
+                  aria-label={`${airport.code} ${airport.name}, ${airport.city}`}
+                  // TIR-1774 (design Pattern L-2): mousedown is prevented so
+                  // the input never loses focus while picking an option.
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleResultSelect(airport.code)}
-                  className={`flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-h-[56px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${isSelected ? 'bg-brand-50 dark:bg-brand-900/20 ring-2 ring-brand-500' : ''}`}
+                  className={`flex items-center justify-between px-4 py-3 cursor-pointer transition-colors min-h-[56px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                    isSelected
+                      ? 'bg-brand-50 dark:bg-brand-900/20'
+                      : isActive
+                        ? 'bg-brand/10'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                  } ${isActive ? 'ring-2 ring-brand-500' : ''}`}
                 >
                   <div>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">{airport.code}</span>
@@ -134,14 +245,14 @@ export default function AirportSelector({
                   </div>
                   {isSelected && (
                     <svg className="w-5 h-5 text-brand-600" viewBox="0 0 20 20" fill="currentColor">
-                      <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                      <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                     </svg>
                   )}
                 </li>
-          )
-        })}  
+              )
+            })}
           </ul>
-        )}
+        ) : null}
       </div>
 
       <div className="pt-6">

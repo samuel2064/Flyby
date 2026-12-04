@@ -94,6 +94,9 @@ function contrast(a, b) {
 }
 
 // Text colours that appear on user-visible surfaces.
+// TIR-1757 design review 2026-12-04: the brand ramp was missing here, so a
+// brand-coloured label sitting on a brand-tinted fill was never collected and
+// C6b could not see it (`text-brand` on `bg-brand/10` = 4.15:1, FAIL).
 const TEXT_HEX = {
   'text-slate-900': '#0f172a',
   'text-slate-700': '#334155',
@@ -105,6 +108,16 @@ const TEXT_HEX = {
   'text-gray-600': '#4b5563',
   'text-gray-500': '#6b7280',
   'text-gray-400': '#9ca3af',
+  // Brand ramp of record (packages/web/tailwind.config.cjs). TIR-1757 design
+  // review 2026-12-04: the brand shades were missing from this table, so a
+  // brand-coloured label on a brand-tinted fill was never measured and C6b
+  // reported PASS on it. `text-brand` (DEFAULT = brand-500 = #0b72d9) on
+  // `bg-brand/10` (#e7f1fb) is 4.15:1 - below the 4.5:1 floor for normal text.
+  'text-brand': '#0b72d9',
+  'text-brand-500': '#0b72d9',
+  'text-brand-600': '#0a63bd',
+  'text-brand-700': '#0d539c',
+  'text-brand-900': '#0f3a66',
 }
 
 // Fills that are NOT plain white/slate-50 and therefore change the ratio.
@@ -243,7 +256,7 @@ const INTERACTIVE_TAGS = ['button', 'a', 'input', 'select', 'textarea', 'Link']
 // utilities (hover:, focus:, dark:, breakpoints) - those are states, not the
 // resting background.
 const FILL_RE = /(?:^|[\s'"`])(bg-[a-z]+(?:-\d+)?(?:\/\d+)?)(?=[\s'"`]|$)/g
-const TEXT_RE = /(?:^|[\s'"`])(text-(?:slate|gray)-\d{3})(?=[\s'"`]|$)/g
+const TEXT_RE = /(?:^|[\s'"`])(text-(?:(?:slate|gray)-\d{3}|brand(?:-\d{3})?))(?=[\s'"`]|$)/g
 
 function classesOf(attrs) {
   const m = attrs.match(/className\s*=\s*/)

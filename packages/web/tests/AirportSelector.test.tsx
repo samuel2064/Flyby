@@ -32,3 +32,67 @@ describe("AirportSelector", () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 });
+
+// TIR-1774 / design Pattern L: the first-run picker is the first screen every
+// new user sees, so the option list must be operable by keyboard (the previous
+// implementation had no combobox semantics, no key handling and no activedescendant).
+describe("AirportSelector option list (design Pattern L)", () => {
+  it("exposes the input as a combobox that owns the listbox", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search airports by code or city" });
+    expect(input.getAttribute("aria-controls")).toBe("airport-selector-results");
+    expect(input.getAttribute("aria-autocomplete")).toBe("list");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("listbox", { name: "Airport search results" })).toBeTruthy();
+  });
+
+  it("moves the keyboard highlight with arrows/Home/End and tracks aria-activedescendant", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search airports by code or city" });
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-LAX");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
+    fireEvent.keyDown(input, { key: "End" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-DEN");
+    fireEvent.keyDown(input, { key: "Home" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
+  });
+
+  it("selects the highlighted option with Enter and keeps the input focused", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search airports by code or city" });
+    input.focus();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" }); // LAX
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Select LAX" })).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("closes the list on Escape and reopens it when typing", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search airports by code or city" });
+    input.focus();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: "DEN" } });
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("listbox", { name: "Airport search results" })).toBeTruthy();
+  });
+
+  it("options are not tab stops and their aria-label carries no selected suffix", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const option = screen.getByRole("option", { name: "JFK John F. Kennedy International, New York" });
+    expect(option.getAttribute("tabindex")).toBe("-1");
+    expect(option.getAttribute("aria-selected")).toBe("false");
+  });
+});

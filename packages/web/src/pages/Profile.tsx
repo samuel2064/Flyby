@@ -64,7 +64,7 @@ export default function Profile() {
                     <p className="text-sm text-gray-600">{report.checkpoint.airport.city} ({report.checkpoint.airport.code})</p>
                   </div>
                   <div className="text-right">
-                    <span className="inline-block bg-brand/10 text-brand px-3 py-1 rounded-full text-sm font-semibold">
+                    <span className="inline-block bg-brand/10 text-brand-600 px-3 py-1 rounded-full text-sm font-semibold">
                       {report.minutes} min
                     </span>
                     <p className="text-xs text-gray-500 mt-1">

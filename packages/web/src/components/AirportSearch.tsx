@@ -242,7 +242,7 @@ export function AirportSearch({
                     )}
                 </div>
                 <span
-                  className="text-xs px-2 py-0.5 bg-brand/10 text-brand rounded font-mono"
+                  className="text-xs px-2 py-0.5 bg-brand/10 text-brand-600 rounded font-mono"
                 >
                   {airport.code}
                 </span>
