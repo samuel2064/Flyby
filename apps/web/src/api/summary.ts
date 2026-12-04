@@ -55,6 +55,11 @@ export function getWaitTimesSummary(): Promise<WaitTimesSummary> {
   return apiFetch<WaitTimesSummary>('/api/wait-times/summary')
 }
 
-export function getAirportWaitStats(code: string): Promise<AirportStats> {
-  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`)
+// init is forwarded to apiFetch so callers can pass an AbortSignal (TIR-1683:
+// the airport detail route cancels its in-flight request on navigation).
+export function getAirportWaitStats(
+  code: string,
+  init?: RequestInit,
+): Promise<AirportStats> {
+  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`, init)
 }
