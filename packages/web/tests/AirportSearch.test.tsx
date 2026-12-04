@@ -253,6 +253,46 @@ describe('AirportSearch component', () => {
     }
   })
 
+  it('the highlighted option row carries the ring itself, not only a focus: ring', async () => {
+    // TIR-1757 follow-up (Pattern L-3): the input keeps DOM focus for the
+    // whole interaction, so a `focus:` ring never paints on the row and the
+    // keyboard highlight was the tint alone - brand/10 on white is about
+    // 1.05:1, below the 3:1 floor for a non-text indicator. The 2px brand-500
+    // ring belongs on the highlighted row itself (the shape the onboarding
+    // picker already used).
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ data: mockAirports }),
+      })
+    )
+
+    render(
+      <TestBrowserRouter>
+        <AirportSearch />
+      </TestBrowserRouter>
+    )
+
+    fireEvent.change(screen.getByPlaceholderText(/Search airport/), {
+      target: { value: 'airport' },
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/John F. Kennedy/)).toBeInTheDocument()
+    })
+
+    const input = screen.getByPlaceholderText(/Search airport/)
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    await waitFor(() => {
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-0')
+    })
+
+    const highlighted = screen.getAllByRole('option')[0]
+    expect(highlighted).toHaveAttribute('id', 'airport-option-0')
+    expect(highlighted).toHaveClass('ring-2', 'ring-brand-500')
+  })
+
   it('selects result on Enter key', async () => {
     const onSelect = vi.fn()
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>

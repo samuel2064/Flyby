@@ -224,6 +224,15 @@ export function AirportSearch({
                 onClick={() => handleResultClick(airport)}
                 className={`flex items-center justify-between w-full cursor-pointer px-4 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
                   index === selectedIndex ? "bg-brand/10" : "hover:bg-gray-50"
+                } ${
+                  // TIR-1757 follow-up (Pattern L-3): the input keeps DOM focus
+                  // for the whole interaction, so a `focus:` ring never paints
+                  // on the row and the keyboard highlight was the tint alone.
+                  // brand/10 on white is about 1.05:1 - below the 3:1 floor for
+                  // a non-text indicator - while brand-500 on it clears 4:1. The
+                  // 2px ring belongs on the highlighted row itself (the same
+                  // shape onboarding/AirportSelector.tsx already uses).
+                  index === selectedIndex ? "ring-2 ring-brand-500" : ""
                 }`}
               >
                 <div>
