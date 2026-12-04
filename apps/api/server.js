@@ -370,6 +370,16 @@ const reportHandler = async (req, res) => {
     waitMinutes: waitMinutesValue,
     reportedAt: receivedAt,
   });
+  // Push fan-out (TIR-1753): real web-push delivery to travelers subscribed
+  // to this airport, honoring their notification preferences. Best-effort:
+  // never blocks the 201 and never throws into the report path.
+  lastFanOutPromise = fanOutReportPush({
+    id,
+    airport: airportCode,
+    checkpoint: checkpointName,
+    waitMinutes: waitMinutesValue,
+  });
+  lastFanOutPromise.catch(() => {});
   res.status(201).json({
     id,
     airport: airportCode,
@@ -718,6 +728,201 @@ app.get('/api/notifications/vapid-public-key', vapidHandler);
 app.get('/api/push/vapid-public-key', vapidHandler);
 app.get('/api/push/vapidPublicKey', vapidHandler);
 app.get('/api/vapid-public-key', vapidHandler);
+
+// --- Real web-push delivery (TIR-1753) ---------------------------------------
+// Until now subscriptions were stored but never used: the trigger endpoint
+// only broadcast over SSE, so no push message ever reached a browser. This
+// section adds Web Push protocol delivery (RFC 8030) over the stored
+// subscriptions using the VAPID keys. Delivery is real only when BOTH
+// VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are configured (the public key alone
+// serves the browser subscribe flow but cannot sign outgoing pushes); when
+// unconfigured the API degrades to the previous SSE-only behavior instead of
+// failing, so CI and local dev stay green without keys.
+
+let webpush = null;
+try {
+  webpush = require('web-push');
+} catch (err) {
+  console.warn(`web-push unavailable; push delivery disabled: ${err.message}`);
+}
+
+// Read per call (same discipline as vapidHandler): keys provided after boot
+// are honored, and tests can set/unset them without restarting the server.
+function pushKeysConfigured() {
+  return Boolean(
+    webpush &&
+      typeof process.env.VAPID_PUBLIC_KEY === 'string' &&
+      process.env.VAPID_PUBLIC_KEY.length > 0 &&
+      typeof process.env.VAPID_PRIVATE_KEY === 'string' &&
+      process.env.VAPID_PRIVATE_KEY.length > 0,
+  );
+}
+
+// Test seam (TIR-1753): swap the actual web-push transport so the delivery
+// paths can be exercised without a real push service. Production code never
+// sets this; when null the real webpush.sendNotification runs.
+let pushTransport = null;
+
+async function deliverPush(subscription, payload) {
+  if (!pushKeysConfigured()) {
+    return { attempted: false, reason: 'push_not_configured' };
+  }
+  const target = {
+    endpoint: subscription.endpoint,
+    keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+  };
+  const send = async () => {
+    if (pushTransport) return pushTransport(target, payload);
+    webpush.setVapidDetails(
+      process.env.VAPID_SUBJECT || 'mailto:flyby@onrender.com',
+      process.env.VAPID_PUBLIC_KEY,
+      process.env.VAPID_PRIVATE_KEY,
+    );
+    return webpush.sendNotification(target, payload, { TTL: 1800 });
+  };
+  try {
+    // A hung push service must never wedge the caller: bound the send.
+    await Promise.race([
+      send(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('push send timeout')), 8000),
+      ),
+    ]);
+    return { attempted: true, sent: true };
+  } catch (err) {
+    const statusCode = err && (err.statusCode || err.status);
+    if (statusCode === 404 || statusCode === 410) {
+      // 404/410 means the push service has expired this endpoint; keeping the
+      // subscription would make every future push a guaranteed failure.
+      await removeSubscriptionEverywhere(subscription).catch(() => {});
+      return { attempted: true, sent: false, expired: true, statusCode };
+    }
+    return {
+      attempted: true,
+      sent: false,
+      error: String((err && err.message) || err).slice(0, 200),
+    };
+  }
+}
+
+// Remove a dead subscription from every store (DB + in-memory fallback) so it
+// stops receiving fan-outs. Never throws: cleanup is best-effort.
+async function removeSubscriptionEverywhere(subscription) {
+  const id = subscription && subscription.id;
+  if (!id) return;
+  if (db) {
+    try {
+      await db.notificationSubscription.deleteMany({
+        where: subscription.endpoint ? { id, endpoint: subscription.endpoint } : { id },
+      });
+    } catch (err) {
+      console.warn(`push cleanup DB delete failed: ${err.message}`);
+    }
+  }
+  subscriptions.delete(id);
+}
+
+// --- Report-driven push fan-out (TIR-1753) -----------------------------------
+// An accepted wait-time report may notify travelers subscribed to that
+// airport. Delivery honors the subscriber's notification preferences
+// (enabled, thresholdMinutes, frequency cooldown, do-not-disturb) and is
+// best-effort: it never blocks or fails the report response. DND windows are
+// evaluated in UTC for the MVP (no per-user timezone is stored yet).
+
+const SUBSCRIBER_FANOUT_LIMIT = 500;
+const PUSH_COOLDOWN_MS = { realtime: 0, hourly: 60 * 60 * 1000, daily: 24 * 60 * 60 * 1000 };
+const subPushLastAt = new Map(); // subscription id -> last push epoch ms
+
+function minutesOfDayHHMM(value) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+// A DND window wraps midnight when start > end (e.g. 22:00 -> 07:00). Equal
+// start/end is treated as "no quiet window" so users can disable DND.
+function inDndWindow(nowMinutes, start, end) {
+  const s = minutesOfDayHHMM(start);
+  const e = minutesOfDayHHMM(end);
+  if (s === null || e === null) return false;
+  if (s === e) return false;
+  return s < e ? nowMinutes >= s && nowMinutes < e : nowMinutes >= s || nowMinutes < e;
+}
+
+// Returns the subscriber's effective frequency when the report may be pushed,
+// or null when any gate (disabled, below threshold, DND) blocks it.
+function pushGateFor(prefs, waitMinutes, now) {
+  const p = prefs || {};
+  if (p.enabled === false) return null;
+  const threshold =
+    Number.isFinite(Number(p.thresholdMinutes)) && Number(p.thresholdMinutes) >= 1
+      ? Number(p.thresholdMinutes)
+      : 30;
+  if (waitMinutes < threshold) return null;
+  const dndStart = p.dndStart != null ? p.dndStart : '22:00';
+  const dndEnd = p.dndEnd != null ? p.dndEnd : '07:00';
+  if (inDndWindow(now.getUTCHours() * 60 + now.getUTCMinutes(), dndStart, dndEnd)) return null;
+  return PUSH_COOLDOWN_MS[p.frequency] !== undefined ? p.frequency : 'realtime';
+}
+
+// Latest fan-out promise, exposed so the test suite can await delivery
+// deterministically instead of sleeping. Production code never reads it.
+let lastFanOutPromise = null;
+
+async function fanOutReportPush(report) {
+  if (!pushKeysConfigured()) return;
+  const now = new Date();
+  try {
+    let subs = [];
+    if (db) {
+      subs = await db.notificationSubscription.findMany({
+        where: { airportCode: report.airport },
+        select: { id: true, endpoint: true, p256dh: true, auth: true, userId: true },
+        take: SUBSCRIBER_FANOUT_LIMIT,
+      });
+    } else {
+      subs = Array.from(subscriptions.values())
+        .filter((s) => s.airportCode === report.airport)
+        .slice(0, SUBSCRIBER_FANOUT_LIMIT);
+    }
+    for (const sub of subs) {
+      let prefs = null;
+      try {
+        if (db) prefs = await db.userPreference.findUnique({ where: { userId: sub.userId } });
+        else prefs = userPrefs.get(sub.userId) || null;
+      } catch (err) {
+        console.warn(`push prefs read fallback: ${err.message}`);
+      }
+      const frequency = pushGateFor(prefs, report.waitMinutes, now);
+      if (!frequency) continue;
+      // Bound the cooldown map the same way the rate-limit maps are bounded.
+      if (subPushLastAt.size > 10000) {
+        for (const [k, v] of subPushLastAt) {
+          if (now.getTime() - v >= PUSH_COOLDOWN_MS.daily) subPushLastAt.delete(k);
+        }
+      }
+      const last = subPushLastAt.get(sub.id) || 0;
+      if (now.getTime() - last < PUSH_COOLDOWN_MS[frequency]) continue;
+      const payload = JSON.stringify({
+        type: 'notification',
+        title: `${report.airport} security wait: ${report.waitMinutes} min`,
+        body: `${report.checkpoint}: ~${report.waitMinutes} min reported just now`,
+        data: {
+          airport: report.airport,
+          checkpoint: report.checkpoint,
+          waitMinutes: report.waitMinutes,
+          reportId: report.id,
+        },
+      });
+      const result = await deliverPush(sub, payload);
+      if (result.sent) subPushLastAt.set(sub.id, now.getTime());
+      console.info(
+        JSON.stringify({ event: 'push_fanout', reportId: report.id, subscriptionId: sub.id, ...result }),
+      );
+    }
+  } catch (err) {
+    console.warn(`push fan-out skipped: ${err.message}`);
+  }
+}
 
 // Subscribe (QA spec: FLAT response, idempotent per endpoint+airportId, validation)
 // TIR-313: derived from the shared data so every supported airport's apt-id
@@ -1189,8 +1394,12 @@ app.get('/api/notifications/:userId', async (req, res) => {
 
 // Trigger a test notification (also broadcasts over SSE)
 // Contract: {subscriptionId, payload:{title, body, data?}} -> {sent, messageId, payload}
+// TIR-1753: the trigger now ALSO delivers a real web-push message to the
+// targeted subscription when it exists and push is configured. The result is
+// reported in an additive `push` field; the flat {sent, messageId, payload}
+// contract is unchanged. Best-effort: push failures never fail the request.
 let msgSeq = 1;
-const triggerHandler = (req, res) => {
+const triggerHandler = async (req, res) => {
   const body = req.body || {};
   const subscriptionId = body.subscriptionId;
   const payloadIn = body.payload || {};
@@ -1223,9 +1432,37 @@ const triggerHandler = (req, res) => {
     timestamp: new Date().toISOString(),
   };
   for (const client of sseClients.keys()) {
-    client.write(`data: ${JSON.stringify(payload)}\n\n`);
+    try {
+      client.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch (err) {
+      // A dead SSE socket must not break the trigger response.
+      sseClients.delete(client);
+    }
   }
-  res.status(200).json({ sent: true, messageId, payload, deliveredTo: sseClients.size });
+  // Real web-push delivery (TIR-1753): resolve the subscription (by id or
+  // endpoint alias) from the DB or the in-memory fallback and push to it.
+  let subscription = null;
+  if (db) {
+    try {
+      subscription =
+        (await db.notificationSubscription.findUnique({ where: { id: subscriptionId } })) ||
+        (await db.notificationSubscription.findFirst({ where: { endpoint: subscriptionId } }));
+    } catch (err) {
+      console.warn(`trigger subscription lookup fallback: ${err.message}`);
+    }
+  }
+  if (!subscription) subscription = findSubscription(subscriptionId);
+  let pushResult = null;
+  if (subscription) {
+    pushResult = await deliverPush(subscription, JSON.stringify(payload));
+  }
+  res.status(200).json({
+    sent: true,
+    messageId,
+    payload,
+    deliveredTo: sseClients.size,
+    ...(pushResult ? { push: pushResult } : {}),
+  });
 };
 app.post('/api/notifications/trigger', triggerHandler);
 app.post('/api/push/trigger', triggerHandler);
@@ -1954,6 +2191,7 @@ app.get('/api/metrics', (req, res) => {
     startedAt: startedAt.toISOString(),
     uptimeSeconds: Math.floor((Date.now() - startedAt.getTime()) / 1000),
     sseClients: sseClients.size,
+    pushConfigured: pushKeysConfigured(),
     memory: {
       rssMB: Math.round(mem.rss / 1048576),
       heapUsedMB: Math.round(mem.heapUsed / 1048576),
@@ -2028,5 +2266,13 @@ module.exports.vapidHandler = vapidHandler;
 module.exports.__testHooks = {
   setDb(client) {
     db = client;
+  },
+  // TIR-1753 test seams: swap the web-push transport (no real push service in
+  // CI) and await a report's push fan-out deterministically.
+  setPushTransport(fn) {
+    pushTransport = fn;
+  },
+  awaitReportPush() {
+    return lastFanOutPromise || Promise.resolve();
   },
 };
