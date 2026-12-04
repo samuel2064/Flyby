@@ -249,61 +249,37 @@ export function ReportSheet({
                 className="mt-3 grid grid-cols-4 gap-2"
               >
                 {WAIT_OPTIONS.map((option) => (
-                  minutes === option && !isCustom ? (
-                    <button
-                      key={option}
-                      type="button"
-                      role="radio"
-                      aria-checked
-                      onClick={() => {
-                        setMinutes(option)
-                        setIsCustom(false)
-                        setCustomError(null)
-                      }}
-                      className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
-                    >
-                      {option === 60 ? '60' : option}
-                    </button>
-                  ) : (
-                    <button
-                      key={option}
-                      type="button"
-                      role="radio"
-                      aria-checked={false}
-                      onClick={() => {
-                        setMinutes(option)
-                        setIsCustom(false)
-                        setCustomError(null)
-                      }}
-                      className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    >
-                      {option === 60 ? '60' : option}
-                    </button>
-                  )
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={minutes === option && !isCustom}
+                    onClick={() => {
+                      setMinutes(option)
+                      setIsCustom(false)
+                      setCustomError(null)
+                    }}
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
+                      minutes === option && !isCustom
+                        ? 'border-brand-500 bg-brand-500 text-white focus:ring-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
+                    }`}
+                  >
+                    {option === 60 ? '60' : option}
+                  </button>
                 ))}
-                {isCustom ? (
-                  <button
-                    key="custom"
-                    type="button"
-                    role="radio"
-                    aria-checked
-                    onClick={() => setIsCustom(true)}
-                    className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
-                  >
-                    Custom
-                  </button>
-                ) : (
-                  <button
-                    key="custom"
-                    type="button"
-                    role="radio"
-                    aria-checked={false}
-                    onClick={() => setIsCustom(true)}
-                    className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  >
-                    Custom
-                  </button>
-                )}
+                <button
+                  key="custom"
+                  type="button"
+                  role="radio"
+                  aria-checked={isCustom}
+                  onClick={() => setIsCustom(true)}
+                  className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
+                    isCustom ? 'border-brand-500 bg-brand-500 text-white focus:ring-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
+                  }`}
+                >
+                  Custom
+                </button>
               </div>
               {isCustom && (
                 <div className="mt-3">
@@ -339,31 +315,21 @@ export function ReportSheet({
                 data-testid="lane-type-picker"
               >
                 {LANE_TYPES.map((type) => (
-                  lane === type ? (
-                    <button
-                      key={type}
-                      type="button"
-                      role="radio"
-                      aria-checked
-                      onClick={() => setLane(type)}
-                      data-testid={`lane-${type}`}
-                      className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
-                    >
-                      {LANE_BUTTON_LABELS[type]}
-                    </button>
-                  ) : (
-                    <button
-                      key={type}
-                      type="button"
-                      role="radio"
-                      aria-checked={false}
-                      onClick={() => setLane(type)}
-                      data-testid={`lane-${type}`}
-                      className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    >
-                      {LANE_BUTTON_LABELS[type]}
-                    </button>
-                  )
+                  <button
+                    key={type}
+                    type="button"
+                    role="radio"
+                    aria-checked={lane === type}
+                    onClick={() => setLane(type)}
+                    data-testid={`lane-${type}`}
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
+                      lane === type
+                        ? 'border-brand-500 bg-brand-500 text-white focus:ring-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
+                    }`}
+                  >
+                    {LANE_BUTTON_LABELS[type]}
+                  </button>
                 ))}
               </div>
             </fieldset>

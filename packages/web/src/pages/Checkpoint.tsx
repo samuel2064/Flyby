@@ -282,7 +282,7 @@ export default function Checkpoint() {
         <Link
           to={`/airports/${data.airportCode.toLowerCase()}`}
           aria-label={`Back to ${data.airportName}`}
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-lg"
         >
           ← {data.airportCode}
         </Link>
@@ -310,7 +310,7 @@ export default function Checkpoint() {
 
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">{data.name}</h1>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <span>
             {data.airportCode} · {data.airportName} — Terminal {data.terminal || "N/A"}
           </span>
@@ -331,7 +331,7 @@ export default function Checkpoint() {
         <div className="text-center">
           <p
             data-testid="checkpoint-wait"
-            className={`text-4xl font-bold ${stale ? "font-medium text-slate-500" : "text-slate-900"}`}
+            className={`text-4xl font-bold ${stale ? "font-medium text-slate-600" : "text-slate-900"}`}
           >
             {formatMinutes(latest)}
           </p>
@@ -346,12 +346,12 @@ export default function Checkpoint() {
             {stale && (
               <span
                 data-testid="stale-badge"
-                className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
+                className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
               >
                 Stale
               </span>
             )}
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-600">
               {hasWait ? `reported ${age}` : "No reports yet"}
             </span>
           </p>
@@ -371,8 +371,8 @@ export default function Checkpoint() {
           ) : (
             <button
               type="button"
-              onClick={() => openReportSheet(data.airportCode)}
-              className="inline-flex h-12 min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
+onClick={() => openReportSheet(data.airportCode)}
+              className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
             >
               Be the first to report
             </button>
@@ -381,7 +381,7 @@ export default function Checkpoint() {
 
         {/* Internal metrics demoted below the traveler info (TIR-1431 B-1 #6):
             accuracy and source are secondary lines, not 3xl tiles. */}
-        <p className="mt-4 text-center text-xs text-slate-500">
+        <p className="mt-4 text-center text-xs text-slate-600">
           Model estimate {formatMinutes(data.estimatedWaitTimeMinutes)} · Accuracy{" "}
           {data.accuracy}% · Source:{" "}
           <span className="capitalize">{data.source || "—"}</span>
@@ -394,27 +394,19 @@ export default function Checkpoint() {
           <h3 className="text-lg font-semibold text-slate-900">Wait Time History</h3>
           <div className="flex gap-2">
             {[6, 12, 24].map((h) => (
-              historyHours === h ? (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => setHistoryHours(h)}
-                  aria-pressed
-                  className="inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl bg-brand-500 px-3 text-xs font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
-                >
-                  {h}h
-                </button>
-              ) : (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => setHistoryHours(h)}
-                  aria-pressed={false}
-                  className="inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl bg-slate-100 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  {h}h
-                </button>
-              )
+              <button
+                key={h}
+                type="button"
+                onClick={() => setHistoryHours(h)}
+                aria-pressed={historyHours === h}
+                className={`inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 ${
+                  historyHours === h
+                    ? "bg-brand-500 text-white focus:ring-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 focus:ring-brand-500"
+                }`}
+              >
+                {h}h
+              </button>
             ))}
           </div>
         </div>
@@ -423,15 +415,15 @@ export default function Checkpoint() {
         ) : historyError ? (
           <p className="mt-4 text-sm text-red-600">Failed to load history.</p>
         ) : chartData.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">No history data available.</p>
+          <p className="mt-4 text-sm text-slate-600">No history data available.</p>
         ) : (
           <>
             <div className="mt-4">
               <ResponsiveContainer width="100%" height={250}>
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
-                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: "#64748b" }} />
-                  <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
+                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: "#475569" }} />
+                  <YAxis tick={{ fontSize: 12, fill: "#475569" }} />
                   <Tooltip
                     formatter={(value: unknown) => {
                       if (typeof value === 'number') return [`${value} min`, "Wait Time"];
@@ -452,7 +444,7 @@ export default function Checkpoint() {
             {/* Stale caption: the chart stays, but its age is stated so
                 history is never presented as live. */}
             {stale && data.latestReportedAt && (
-              <p data-testid="history-stale-caption" className="mt-2 text-xs text-slate-500">
+              <p data-testid="history-stale-caption" className="mt-2 text-xs text-slate-600">
                 Crowd reports stopped {age} — showing history.
               </p>
             )}
@@ -464,7 +456,7 @@ export default function Checkpoint() {
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-semibold text-slate-900">Forecast</h3>
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-600">
             {predictData?.predictions?.some((p) => p.source === "blended")
               ? "Live-adjusted pattern forecast"
               : "Pattern-based prediction from recent reports"}
@@ -477,7 +469,7 @@ export default function Checkpoint() {
         ) : !predictData ||
           !Array.isArray(predictData.predictions) ||
           predictData.predictions.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">
+          <p className="mt-4 text-sm text-slate-600">
             Not enough data to forecast yet. Reports from past weeks power predictions.
           </p>
         ) : (
@@ -502,7 +494,7 @@ export default function Checkpoint() {
                       isBest ? "border-emerald-500 bg-emerald-50" : "border-slate-200"
                     }`}
                   >
-                    <p className="text-xs text-slate-500">{formatTime(p.forecastFor)}</p>
+                    <p className="text-xs text-slate-600">{formatTime(p.forecastFor)}</p>
                     {p.source === "blended" && (
                       <p className="text-[10px] font-medium text-emerald-700">Live-adjusted</p>
                     )}
@@ -521,7 +513,7 @@ export default function Checkpoint() {
                         style={{ width: `${confidence}%` }}
                       />
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
+                    <p className="text-[10px] text-slate-600 mt-1">
                       {isBest ? "Best time" : `${confidence}% confidence`}
                     </p>
                   </div>
@@ -536,7 +528,7 @@ export default function Checkpoint() {
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <h3 className="text-lg font-semibold text-slate-900 p-4 border-b border-slate-100">Recent Reports</h3>
         {data.waitTimes.length === 0 ? (
-          <p className="p-4 text-sm text-slate-500">No reports yet.</p>
+          <p className="p-4 text-sm text-slate-600">No reports yet.</p>
         ) : (
           <ul data-testid="recent-reports" className="divide-y divide-slate-100">
             {data.waitTimes.slice(0, 10).map((wt) => {
@@ -554,7 +546,7 @@ export default function Checkpoint() {
                       {lane}
                     </span>
                   )}
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-slate-600">
                     {formatAge(wt.reportedAt)}
                     <span className="sr-only"> — reported {formatDateTime(wt.reportedAt)}</span>
                   </span>
