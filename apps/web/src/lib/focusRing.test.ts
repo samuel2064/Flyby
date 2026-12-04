@@ -111,3 +111,55 @@ describe('touch targets (TIR-1672 residual + G3/G6)', () => {
     }
   })
 })
+
+describe('airport search dropdown (TIR-1757, design Screen D)', () => {
+  // The dropdown shipped three defects because it had no screen spec. These
+  // tripwires pin Screen D rules 1-3 and 6 against the shipped source, the
+  // same way the G5 greps run against the served bundle.
+  it('no option row nests an interactive element', () => {
+    // Screen D rule 1: a <button>/<a>/<Link> inside role="option" cannot be
+    // exposed as an option by AT and double-up the tab stops.
+    const optionBlocks = airportSearchSource.match(/<li[\s\S]*?<\/li>/g) ?? []
+    expect(optionBlocks.length, 'AirportSearch: no role="option" rows found').toBeGreaterThan(0)
+    for (const block of optionBlocks) {
+      if (!/role="option"/.test(block)) continue
+      expect(block, 'AirportSearch: nested interactive inside role="option"').not.toMatch(
+        /<(?:button|a|Link)\b/,
+      )
+    }
+  })
+
+  it('the combobox owns aria-activedescendant and every option has an id', () => {
+    // Screen D rule 2: without these two, arrow-key movement is invisible
+    // to AT - the highlight changes pixels only.
+    expect(airportSearchSource, 'AirportSearch: combobox without aria-activedescendant').toMatch(
+      /role="combobox"[\s\S]{0,400}aria-activedescendant|aria-activedescendant[\s\S]{0,400}role="combobox"/,
+    )
+    const optionTags = airportSearchSource.match(/<li\b[^>]*role="option"[^>]*>/g) ?? []
+    expect(optionTags.length, 'AirportSearch: no role="option" tags found').toBeGreaterThan(0)
+    for (const tag of optionTags) {
+      expect(tag, 'AirportSearch: role="option" without id').toMatch(/\bid=/)
+    }
+  })
+
+  it('no dropdown label is gated behind a breakpoint', () => {
+    // Screen D rule 6: a hidden sm:inline label hides its contrast failure
+    // from the mobile sweep. Show it at all widths or hide it at all widths.
+    expect(airportSearchSource, 'AirportSearch: breakpoint-gated dropdown label').not.toMatch(
+      /hidden[^"']*\b(?:sm|md|lg):inline/,
+    )
+  })
+
+  it('highlighted-row text clears 4.5:1 on the brand-50 fill', () => {
+    // Screen D rule 5: slate-500 measured 4.39:1 on bg-brand-50 (live,
+    // 2026-12-04). slate-600 is 6.99:1 on the same fill.
+    const highlighted = airportSearchSource.match(/<li\b[^>]*role="option"[\s\S]*?<\/li>/g) ?? []
+    for (const block of highlighted) {
+      expect(block, 'AirportSearch: slate-500/gray-500 text on a tinted option row').not.toMatch(
+        /text-(?:slate|gray)-500/,
+      )
+    }
+    expect(contrastRatio('#64748b', '#eef7ff')).toBeLessThan(4.5)
+    expect(contrastRatio('#475569', '#eef7ff')).toBeGreaterThanOrEqual(4.5)
+  })
+})

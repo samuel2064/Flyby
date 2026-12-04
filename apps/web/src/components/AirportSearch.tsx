@@ -40,6 +40,12 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       setActiveIndex((i) => (i - 1 + results.length) % results.length)
+    } else if (event.key === 'Home' && open && results.length > 0) {
+      event.preventDefault()
+      setActiveIndex(0)
+    } else if (event.key === 'End' && open && results.length > 0) {
+      event.preventDefault()
+      setActiveIndex(results.length - 1)
     } else if (event.key === 'Enter' && open && results[activeIndex]) {
       event.preventDefault()
       choose(results[activeIndex])
@@ -73,6 +79,10 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
         aria-expanded={open}
         aria-controls="airport-search-results"
         aria-autocomplete="list"
+        // TIR-1757: the keyboard highlight lives on the option row and is
+        // exposed to AT only through aria-activedescendant; the input keeps
+        // DOM focus for the whole interaction (WAI-ARIA combobox pattern).
+        aria-activedescendant={open && results.length > 0 ? `airport-option-${activeIndex}` : undefined}
         autoComplete="off"
         placeholder={`Search airports (current: ${selected.code})`}
         value={query}
@@ -95,21 +105,34 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
           className="absolute z-20 mt-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
         >
           {results.map((airport, index) => (
-            <li key={airport.id} role="option" aria-selected={airport.id === selected.id}>
-              <button
-                type="button"
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => choose(airport)}
-                className={`flex h-12 w-full items-center justify-between px-4 text-left text-base ${
-                  index === activeIndex ? 'bg-brand-50' : 'bg-white'
-                }`}
-              >
-                <span>
-                  <span className="font-semibold text-brand-700">{airport.code}</span>{' '}
-                  <span className="text-slate-700">{airport.city}</span>
-                </span>
-                <span className="hidden text-xs text-slate-500 sm:inline">{airport.name}</span>
-              </button>
+            // TIR-1757 (Screen D): the option row IS the interactive node -
+            // no nested <button>/<a>/<Link>, so AT can expose it as an
+            // option. aria-selected stays bound to the committed selection;
+            // the keyboard highlight is expressed by aria-activedescendant
+            // on the input above. tabIndex={-1} keeps the row out of the tab
+            // order while letting it take the programmatic focus the focus
+            // ring is measured with.
+            <li
+              key={airport.id}
+              id={`airport-option-${index}`}
+              role="option"
+              aria-selected={airport.id === selected.id}
+              tabIndex={-1}
+              onMouseEnter={() => setActiveIndex(index)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(airport)}
+              className={`flex h-12 w-full cursor-pointer items-center justify-between px-4 text-left text-base focus:outline-none focus:ring-2 focus:ring-brand-500 ${
+                index === activeIndex ? 'bg-brand-50' : 'bg-white'
+              }`}
+            >
+              <span className="shrink-0">
+                <span className="font-semibold text-brand-700">{airport.code}</span>{' '}
+                <span className="text-slate-700">{airport.city}</span>
+              </span>
+              {/* TIR-1757: slate-600 is 6.99:1 on the brand-50 highlight
+                  (slate-500 measured 4.39:1); shown at every width, not
+                  gated behind a breakpoint. */}
+              <span className="ml-2 min-w-0 truncate text-xs text-slate-600">{airport.name}</span>
             </li>
           ))}
         </ul>
