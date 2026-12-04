@@ -1032,6 +1032,16 @@ app.delete('/api/notifications/subscriptions/:id', deleteByIdHandler);
 app.delete('/api/push/subscriptions/:id', deleteByIdHandler);
 app.delete('/api/subscriptions/:id', deleteByIdHandler);
 
+// Preferences are not authenticated in the deploy candidate. Until a verified
+// user/capability model exists, production must not expose cross-user reads or
+// any preference mutations (TIR-1690). Non-production QA contracts stay intact.
+function disablePreferenceRouteInProduction(req, res, next) {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'not_found', path: req.originalUrl });
+  }
+  return next();
+}
+
 // Preferences (get + update) - process-local, not persistence-critical
 const prefs = { enabled: true, airports: [], minWaitChange: 5 };
 const getPrefs = (req, res) => res.json(prefs);
@@ -1040,11 +1050,11 @@ const setPrefs = (req, res) => {
   res.json(prefs);
 };
 app.get('/api/notifications/preferences', getPrefs);
-app.put('/api/notifications/preferences', setPrefs);
+app.put('/api/notifications/preferences', disablePreferenceRouteInProduction, setPrefs);
 app.get('/api/notifications/prefs', getPrefs);
-app.put('/api/notifications/prefs', setPrefs);
+app.put('/api/notifications/prefs', disablePreferenceRouteInProduction, setPrefs);
 app.get('/api/preferences', getPrefs);
-app.put('/api/preferences', setPrefs);
+app.put('/api/preferences', disablePreferenceRouteInProduction, setPrefs);
 
 // Per-user preferences (QA spec): GET/PATCH /api/notifications/preferences/:userId
 const userPrefs = new Map();
@@ -1070,7 +1080,7 @@ function prefsShape(row) {
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
   };
 }
-app.get('/api/notifications/preferences/:userId', async (req, res) => {
+app.get('/api/notifications/preferences/:userId', disablePreferenceRouteInProduction, async (req, res) => {
   if (UNKNOWN_USERS.has(req.params.userId)) {
     return res.status(404).json({ error: 'not_found', userId: req.params.userId });
   }
@@ -1087,7 +1097,7 @@ app.get('/api/notifications/preferences/:userId', async (req, res) => {
 });
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const FREQUENCIES = ['realtime', 'hourly', 'daily'];
-app.patch('/api/notifications/preferences/:userId', async (req, res) => {
+app.patch('/api/notifications/preferences/:userId', disablePreferenceRouteInProduction, async (req, res) => {
   if (UNKNOWN_USERS.has(req.params.userId)) {
     return res.status(404).json({ error: 'not_found', userId: req.params.userId });
   }
