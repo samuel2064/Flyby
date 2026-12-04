@@ -4,6 +4,13 @@ import { useApi } from "../hooks/useApi";
 import { useSse } from "../hooks/useSse";
 import { apiUrl } from "../lib/apiUrl";
 import { useOfflineQueue } from "../hooks/useOfflineQueue";
+import {
+  formatAge,
+  formatMinutes,
+  isStale,
+  severityFor,
+  SEVERITY_SPECS,
+} from "../lib/dashboard";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
 import ReportModal from "../components/ReportModal";
 import NotifyToggle from "../components/NotifyToggle";
@@ -90,18 +97,52 @@ function BestTimeChip({ best, loading }: { best: ForecastBestHour | undefined; l
   );
 }
 
-function getWaitColor(minutes: number | null) {
-  if (minutes === null) return "text-gray-500";
-  if (minutes <= 15) return "text-green-600";
-  if (minutes <= 30) return "text-yellow-600";
-  return "text-red-600";
-}
+// rev-5 display conventions (TIR-1431 A-2): the wait value carries the
+// severity band shade (-800 shades, all >= 4.5:1), the chip carries the same
+// severity as text (color is never the only signal), and readings older than
+// 3h are de-emphasized plus badged "Stale" - never hidden, never presented
+// as live.
+function SeverityWait({ minutes, reportedAt, source }: { minutes: number | null; reportedAt: string | null; source?: string | null }) {
+  const hasWait = minutes !== null;
+  const severity = severityFor(minutes);
+  const spec = SEVERITY_SPECS[severity];
+  const stale = hasWait && isStale(reportedAt);
+  const age = formatAge(reportedAt);
 
-function getWaitBg(minutes: number | null) {
-  if (minutes === null) return "bg-gray-100";
-  if (minutes <= 15) return "bg-green-50";
-  if (minutes <= 30) return "bg-yellow-50";
-  return "bg-red-50";
+  if (!hasWait) {
+    return <p className="text-sm text-slate-600">No reports yet</p>;
+  }
+
+  return (
+    <div className="text-right">
+      <p
+        data-testid="airport-checkpoint-wait"
+        className={`text-2xl ${stale ? "font-medium text-slate-600" : `font-bold ${spec.valueClass}`}`}
+      >
+        {formatMinutes(minutes)}
+      </p>
+      <p className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+        <span
+          data-testid={`airport-checkpoint-severity-${severity}`}
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
+        >
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
+          {spec.label}
+        </span>
+        {stale && (
+          <span
+            data-testid="airport-checkpoint-stale-badge"
+            className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
+          >
+            Stale
+          </span>
+        )}
+      </p>
+      <p className="text-xs text-slate-600">
+        reported {age} · {source || "unknown"}
+      </p>
+    </div>
+  );
 }
 
 export default function Airport() {
@@ -227,17 +268,17 @@ export default function Airport() {
             )}
           </div>
         </div>
-        <p className="text-gray-500">
+        <p className="text-slate-600">
           {data.city}, {data.state} — {data.country}
         </p>
       </div>
       <h3 className="text-lg font-semibold mb-3">Checkpoints</h3>
       <div className="space-y-3">
         {data.checkpoints.map((cp) => (
-          <div key={cp.id} className="bg-white rounded-lg shadow p-4 flex items-center justify-between">
+          <div key={cp.id} className="bg-white rounded-lg shadow p-4 flex items-center justify-between gap-3">
             <div className="flex-1">
-              <p className="font-semibold">{cp.name}</p>
-              <p className="text-sm text-gray-500">Terminal {cp.terminal || "N/A"}</p>
+              <p className="font-semibold text-slate-900">{cp.name}</p>
+              <p className="text-sm text-slate-600">Terminal {cp.terminal || "N/A"}</p>
               <BestTimeChip
                 best={bestByCheckpoint.get(cp.id)}
                 loading={forecastsLoading}
@@ -246,21 +287,20 @@ export default function Airport() {
             <div className="flex items-center gap-3">
               <Link
                 to={`/checkpoint/${cp.id}`}
-                className="text-sm text-brandDark hover:underline"
+                className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
                 aria-label={`View details for ${cp.name}`}
               >
                 Details →
               </Link>
-              <div className={`text-right p-2 rounded-lg ${getWaitBg(cp.latestWaitTimeMinutes)}`}>
-                <p className={`text-2xl font-bold ${getWaitColor(cp.latestWaitTimeMinutes)}`}>
-                  {cp.latestWaitTimeMinutes !== null ? `${cp.latestWaitTimeMinutes} min` : "—"}
-                </p>
-                <p className="text-xs text-gray-500">{cp.source || "unknown"}</p>
-              </div>
+              <SeverityWait
+                minutes={cp.latestWaitTimeMinutes}
+                reportedAt={cp.latestReportedAt}
+                source={cp.source}
+              />
               <button
                 type="button"
                 onClick={() => setSelectedCheckpoint({ id: cp.id, name: cp.name })}
-                className="text-sm bg-brand text-white px-3 py-2 rounded hover:bg-brandDark transition min-h-[44px] focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                className="inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
                 aria-label={`Report wait time for ${cp.name}`}
               >
                 Report
@@ -269,7 +309,7 @@ export default function Airport() {
           </div>
         ))}
       </div>
-      <Link to="/" className="text-brandDark text-sm mt-4 inline-block hover:underline">
+      <Link to="/" className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-700 mt-4 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500">
         ← Back to live times
       </Link>
 

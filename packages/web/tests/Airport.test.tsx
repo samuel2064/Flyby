@@ -94,7 +94,9 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
       expect(screen.getByText("Terminal 2 Checkpoint B")).toBeDefined();
       expect(screen.getByText("15 min")).toBeDefined();
-      expect(screen.getByText("—")).toBeDefined();
+      // rev-5 contract (TIR-1431 A-2): no reports renders "No reports yet",
+      // never an em-dash presented as a wait value.
+      expect(screen.getByText("No reports yet")).toBeDefined();
     });
   });
 
@@ -175,42 +177,44 @@ describe("Airport page", () => {
     });
   });
 
-  it("displays green color for wait time <= 15 minutes", async () => {
+  it("renders the severity chip + -800 value shade for the band (15 min -> Moderate)", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-green-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-green-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-moderate"]');
+      // Color is never the only signal: the chip carries the text label too.
+      expect(chip?.textContent).toBe("Moderate");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      // rev-5 palette: the -800 band shade (>= 4.5:1), never the legacy -600.
+      expect(waitTime?.classList.contains("text-amber-800")).toBe(true);
       expect(waitTime?.textContent).toBe("15 min");
     });
   });
 
-  it("displays gray color for null wait time", async () => {
+  it("renders No reports yet (no chip, no dash) for null wait time", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 2 Checkpoint B").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-gray-100")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-gray-500")).toBe(true);
-      expect(waitTime?.textContent).toBe("—");
+      expect(waitCard?.textContent).toContain("No reports yet");
+      expect(waitCard?.querySelector('[data-testid^="airport-checkpoint-severity-"]')).toBeNull();
+      expect(waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]')).toBeNull();
+      expect(screen.queryByText("—")).toBeNull();
     });
   });
 
-  it("shows source with fallback when null", async () => {
+  it("shows the age + source caption, with a fallback when source is null", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
-      const waitCard = screen.getByText("Terminal 2 Checkpoint B").closest("div.bg-white.rounded-lg.shadow");
-      const sourceText = waitCard?.querySelector("p.text-xs.text-gray-500");
-      expect(sourceText?.textContent).toBe("unknown");
+      const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
+      const caption = waitCard?.querySelector("p.text-xs.text-slate-600");
+      expect(caption?.textContent).toContain("reported");
+      expect(caption?.textContent).toContain("crowd");
     });
   });
 
@@ -372,7 +376,7 @@ describe("Airport page", () => {
     reportFetch.mockRestore();
   });
 
-  it("shows yellow color for wait time between 16-30 minutes", async () => {
+  it("renders the amber band shade for wait time between 16-30 minutes", async () => {
     const mockData = {
       data: {
         ...mockAirportData.data,
@@ -391,15 +395,46 @@ describe("Airport page", () => {
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-yellow-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-yellow-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-moderate"]');
+      expect(chip?.textContent).toBe("Moderate");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      expect(waitTime?.classList.contains("text-amber-800")).toBe(true);
       expect(waitTime?.textContent).toBe("25 min");
     });
   });
 
-  it("shows red color for wait time > 30 minutes", async () => {
+  it("de-emphasizes stale values and badges them (never hides the value)", async () => {
+    const staleAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    const mockData = {
+      data: {
+        ...mockAirportData.data,
+        checkpoints: [
+          {
+            ...mockCheckpoints[0],
+            latestReportedAt: staleAt,
+          },
+          mockCheckpoints[1],
+        ],
+      },
+    };
+    mockFetchSuccess(mockData);
+    renderAirport();
+
+    await waitFor(() => {
+      const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      // De-emphasized weight + a shade that still clears 4.5:1.
+      expect(waitTime?.classList.contains("font-medium")).toBe(true);
+      expect(waitTime?.classList.contains("text-slate-600")).toBe(true);
+      expect(waitTime?.textContent).toBe("15 min");
+      const staleBadge = waitCard?.querySelector('[data-testid="airport-checkpoint-stale-badge"]');
+      expect(staleBadge?.textContent).toBe("Stale");
+      // The age is stated, never hidden.
+      expect(waitCard?.textContent).toContain("reported 4h ago");
+    });
+  });
+
+  it("renders the very-long band shade for wait time >= 45 minutes", async () => {
     const mockData = {
       data: {
         ...mockAirportData.data,
@@ -418,10 +453,10 @@ describe("Airport page", () => {
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-red-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-red-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-very-long"]');
+      expect(chip?.textContent).toBe("Very long");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      expect(waitTime?.classList.contains("text-red-800")).toBe(true);
       expect(waitTime?.textContent).toBe("45 min");
     });
   });

@@ -300,7 +300,7 @@ describe("Home page", () => {
     }, { timeout: 3000 });
   });
 
-  it("displays dash for null wait time", async () => {
+  it("renders No reports yet (not a dash) for null wait time", async () => {
     mockFetch([createMockCheckpoint({ latestWaitTimeMinutes: null })]);
 
     render(
@@ -316,7 +316,61 @@ describe("Home page", () => {
     fireEvent.click(screen.getByTestId("airport-header-JFK"));
 
     await waitFor(() => {
-      expect(screen.getByText("—")).toBeDefined();
+      expect(screen.getByText("No reports yet")).toBeDefined();
+      expect(screen.queryByText("—")).toBeNull();
+    }, { timeout: 3000 });
+  });
+
+  it("renders the severity chip with its label next to the wait value", async () => {
+    mockFetch([createMockCheckpoint({ latestWaitTimeMinutes: 55 })]);
+
+    render(
+      <TestBrowserRouter>
+        <Home />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("airport-header-JFK")).toBeDefined();
+    }, { timeout: 3000 });
+
+    fireEvent.click(screen.getByTestId("airport-header-JFK"));
+
+    await waitFor(() => {
+      const chip = screen.getByTestId("home-checkpoint-severity-very-long");
+      // Color is never the only signal: the chip carries the text label.
+      expect(chip.textContent).toBe("Very long");
+      const value = screen.getByTestId("home-checkpoint-wait");
+      expect(value.textContent).toBe("55 min");
+      expect(value.classList.contains("text-red-800")).toBe(true);
+      expect(screen.queryByTestId("home-checkpoint-stale-badge")).toBeNull();
+    }, { timeout: 3000 });
+  });
+
+  it("de-emphasizes stale values and badges them (never hides the value)", async () => {
+    const staleAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    mockFetch([createMockCheckpoint({ latestWaitTimeMinutes: 20, latestReportedAt: staleAt })]);
+
+    render(
+      <TestBrowserRouter>
+        <Home />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("airport-header-JFK")).toBeDefined();
+    }, { timeout: 3000 });
+
+    fireEvent.click(screen.getByTestId("airport-header-JFK"));
+
+    await waitFor(() => {
+      const value = screen.getByTestId("home-checkpoint-wait");
+      expect(value.textContent).toBe("20 min");
+      expect(value.classList.contains("font-medium")).toBe(true);
+      expect(value.classList.contains("text-slate-600")).toBe(true);
+      const staleBadge = screen.getByTestId("home-checkpoint-stale-badge");
+      expect(staleBadge.textContent).toBe("Stale");
+      expect(screen.getByText(/reported 4h ago/)).toBeDefined();
     }, { timeout: 3000 });
   });
 

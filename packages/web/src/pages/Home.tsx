@@ -5,6 +5,13 @@ import { useApi } from '../hooks/useApi';
 import { apiUrl } from '../lib/apiUrl';
 import { useSse } from '../hooks/useSse';
 import { useRefreshInterval } from '../hooks/useRefreshInterval';
+import {
+  formatAge,
+  formatMinutes,
+  isStale,
+  severityFor,
+  SEVERITY_SPECS,
+} from '../lib/dashboard';
 import { SkeletonCard } from '../components/Skeleton';
 import { laneLabel, laneBadgeClass } from '../lib/lane';
 import { useReportSheet } from '../contexts/ReportSheetContext';
@@ -30,18 +37,50 @@ interface SseUpdate {
   reportedAt: string;
 }
 
-function getWaitColor(minutes: number | null) {
-  if (minutes === null) return 'text-gray-500';
-  if (minutes <= 15) return 'text-green-600';
-  if (minutes <= 30) return 'text-yellow-600';
-  return 'text-red-600';
-}
+// rev-5 display conventions (TIR-1431 A-2): the wait value carries the
+// severity band shade (-800 shades, all >= 4.5:1), the chip carries the same
+// severity as text (color is never the only signal), and readings older than
+// 3h are de-emphasized plus badged "Stale" - never hidden, never presented
+// as live.
+function SeverityWait({ minutes, reportedAt }: { minutes: number | null; reportedAt: string | null }) {
+  const hasWait = minutes !== null;
+  const severity = severityFor(minutes);
+  const spec = SEVERITY_SPECS[severity];
+  const stale = hasWait && isStale(reportedAt);
+  const age = formatAge(reportedAt);
 
-function getWaitBg(minutes: number | null) {
-  if (minutes === null) return 'bg-gray-100';
-  if (minutes <= 15) return 'bg-green-50';
-  if (minutes <= 30) return 'bg-yellow-50';
-  return 'bg-red-50';
+  if (!hasWait) {
+    return <p className="text-sm text-slate-600">No reports yet</p>;
+  }
+
+  return (
+    <div className="text-right">
+      <p
+        data-testid="home-checkpoint-wait"
+        className={`text-2xl ${stale ? 'font-medium text-slate-600' : `font-bold ${spec.valueClass}`}`}
+      >
+        {formatMinutes(minutes)}
+      </p>
+      <p className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+        <span
+          data-testid={`home-checkpoint-severity-${severity}`}
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
+        >
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
+          {spec.label}
+        </span>
+        {stale && (
+          <span
+            data-testid="home-checkpoint-stale-badge"
+            className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
+          >
+            Stale
+          </span>
+        )}
+      </p>
+      <p className="text-xs text-slate-600">reported {age}</p>
+    </div>
+  );
 }
 
 type AirportGroup = {
@@ -171,7 +210,7 @@ export default function Home() {
               openReportSheet(code)
             }}
             aria-label="Report a wait time"
-            className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-semibold min-h-11 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-semibold min-h-11 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-white"
           >
             Report a wait time
           </button>
@@ -215,7 +254,7 @@ export default function Home() {
             placeholder="Search airport or checkpoint…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full min-h-[44px] px-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
+            className="w-full min-h-[44px] px-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
             data-testid="home-search"
           />
       </div>
@@ -223,7 +262,7 @@ export default function Home() {
       {/* Results */}
       <div className="space-y-3">
         {filtered.length === 0 && (
-          <div className="text-center py-8 text-gray-500">
+          <div className="text-center py-8 text-slate-600">
             <p className="text-lg">No checkpoints found</p>
             <p className="text-sm mt-1">Try a different search term</p>
           </div>
@@ -235,8 +274,9 @@ export default function Home() {
             <div key={group.code} className="bg-white rounded-lg shadow overflow-hidden">
               {/* Airport header */}
               <button
+                type="button"
                 onClick={() => toggleExpanded(group.code)}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 transition min-h-[44px]"
+                className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition min-h-[44px] focus:outline-none focus:ring-2 focus:ring-brand-500"
                 aria-expanded={isExpanded}
                 data-testid={`airport-header-${group.code}`}
               >
@@ -245,13 +285,13 @@ export default function Home() {
                     {group.code}
                   </span>
                   <div className="text-left">
-                    <p className="font-semibold text-gray-900">{group.name}</p>
-                    <p className={group.avgWaitTime !== null ? 'text-sm text-gray-500' : 'text-sm text-gray-500'}>
+                    <p className="font-semibold text-slate-900">{group.name}</p>
+                    <p className="text-sm text-slate-600">
                       {group.avgWaitTime !== null ? `Avg wait: ${group.avgWaitTime} min` : 'No recent data'}
                     </p>
                   </div>
                 </div>
-                <span className={`text-lg text-gray-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
+                <span className={`text-lg text-slate-600 transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                   ▼
                 </span>
               </button>
@@ -260,28 +300,38 @@ export default function Home() {
                 <div className="border-t border-gray-100" data-testid={`airport-checkpoints-${group.code}`}>
                   {group.checkpoints.map((cp) => (
                     <div key={cp.id} className="p-4 border-b border-gray-50 last:border-b-0">
-                      <div className="flex items-start justify-between">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="flex-1">
-                          <p className="text-sm text-gray-500">Terminal {cp.terminal || 'N/A'}</p>
-                          <h3 className="text-lg font-semibold">{cp.name}</h3>
+                          <p className="text-sm text-slate-600">Terminal {cp.terminal || 'N/A'}</p>
+                          <h3 className="text-lg font-semibold text-slate-900">{cp.name}</h3>
                         </div>
-                        <div className={`text-right p-2 rounded-lg ${getWaitBg(cp.latestWaitTimeMinutes)}`}>
-                          <p className={`text-2xl font-bold ${getWaitColor(cp.latestWaitTimeMinutes)}`}>
-                            {cp.latestWaitTimeMinutes !== null ? `${cp.latestWaitTimeMinutes} min` : '—'}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            {cp.source || 'unknown'}
-                            {laneLabel(cp.reportType) && (
-                              <span className={`ml-1 px-1.5 py-0.5 rounded font-medium ${laneBadgeClass(cp.reportType)}`} data-testid="lane-badge">
-                                {laneLabel(cp.reportType)}
-                              </span>
-                            )}
-                          </p>
-                        </div>
+                        <SeverityWait
+                          minutes={cp.latestWaitTimeMinutes}
+                          reportedAt={cp.latestReportedAt}
+                        />
                       </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {cp.source || 'unknown'}
+                        {laneLabel(cp.reportType) && (
+                          <span className={`ml-1 px-1.5 py-0.5 rounded font-medium ${laneBadgeClass(cp.reportType)}`} data-testid="lane-badge">
+                            {laneLabel(cp.reportType)}
+                          </span>
+                        )}
+                      </p>
                       <div className="flex items-center justify-between mt-3">
-                        <Link to={`/airports/${cp.airportCode.toLowerCase()}`} className="text-sm text-brandDark hover:underline">View airport →</Link>
-                        <button onClick={() => openReportSheet(cp.airportCode)} className="min-h-11 px-3 py-2 text-sm bg-brand text-white rounded hover:bg-brandDark transition">Report time</button>
+                        <Link
+                          to={`/airports/${cp.airportCode.toLowerCase()}`}
+                          className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        >
+                          View airport →
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openReportSheet(cp.airportCode)}
+                          className="inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
+                        >
+                          Report time
+                        </button>
                       </div>
                     </div>
                   ))}
