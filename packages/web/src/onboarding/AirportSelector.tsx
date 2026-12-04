@@ -117,6 +117,7 @@ export default function AirportSelector({
               return (
                 <li
                   key={airport.code}
+                  id={`airport-selector-option-${airport.code}`}
                   role="option"
                   aria-selected={isSelected}
                   aria-label={`${airport.code} ${airport.name}, ${airport.city} — ${isSelected ? 'selected' : 'not selected'}`}
@@ -126,7 +127,10 @@ export default function AirportSelector({
                   <div>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">{airport.code}</span>
                     <span className="ml-2 text-sm text-slate-600 dark:text-slate-300">{airport.name}</span>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{airport.city}</p>
+                    {/* TIR-1757 (design Screen D rule 5): slate-500 measured
+                        4.39:1 on the brand-50 selected fill; slate-600 is
+                        6.99:1 on the same fill and 7.58:1 on white. */}
+                    <p className="text-xs text-slate-600 dark:text-slate-400">{airport.city}</p>
                   </div>
                   {isSelected && (
                     <svg className="w-5 h-5 text-brand-600" viewBox="0 0 20 20" fill="currentColor">

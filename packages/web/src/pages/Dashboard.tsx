@@ -215,7 +215,7 @@ export default function Dashboard() {
                   >
                     <td className="p-3 font-medium">{cp.airportCode}</td>
                     <td className="p-3">{cp.name}</td>
-                    <td className="p-3 text-gray-500">{cp.terminal || "—"}</td>
+                    <td className="p-3 text-slate-600">{cp.terminal || "—"}</td>
                     <td className="p-3 text-right">
                       {cpHasWait ? (
                         <>
@@ -243,7 +243,7 @@ export default function Dashboard() {
                         </span>
                       )}
                     </td>
-                  <td className="p-3 text-right text-gray-500">{cp.totalReports}</td>
+                  <td className="p-3 text-right text-slate-600">{cp.totalReports}</td>
                   <td className="p-3 text-right">
                     <button
                       type="button"
