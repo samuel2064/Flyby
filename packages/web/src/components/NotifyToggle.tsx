@@ -96,7 +96,7 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
         aria-checked={enabled}
         disabled={loading}
         onClick={handleToggle}
-        className={`text-xs px-3 py-2 rounded border transition font-semibold min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${tone} ${loading ? "opacity-60 cursor-wait" : ""}`}
+        className={`text-xs px-3 py-2 rounded border transition font-semibold min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500 ${tone} ${loading ? "opacity-60 cursor-wait" : ""}`}
         aria-label={`Toggle notifications for ${airportCode}`}
         data-testid="notify-toggle"
       >

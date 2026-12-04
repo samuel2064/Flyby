@@ -203,7 +203,7 @@ describe("Checkpoint page", () => {
 
     await waitFor(() => {
       const wait = screen.getByTestId("checkpoint-wait");
-      expect(wait.classList.contains("text-slate-500")).toBe(true);
+      expect(wait.classList.contains("text-slate-600")).toBe(true);
       expect(wait.classList.contains("font-medium")).toBe(true);
       expect(screen.getByTestId("stale-badge").textContent).toContain("Stale");
       const caption = screen.getByTestId("history-stale-caption");
@@ -578,6 +578,15 @@ describe("Checkpoint page — rev-5 design gates (TIR-1432)", () => {
       expect(hasMinHeight).toBe(true);
       const hasFocusRing = cls.includes("focus:ring-2");
       expect(hasFocusRing).toBe(true);
+      // D1 (TIR-368 rev.5): never the /40 ring (1.77:1, and 1:1 on brand
+      // fills); solid ring, never equal to the control's own fill.
+      expect(cls.includes("focus:ring-brand-500/40")).toBe(false);
+      const filled = /(^|\s)(bg-brand|bg-brand-500)(\s|$)/.test(cls);
+      if (filled) {
+        expect(cls.includes("focus:ring-white")).toBe(true);
+      } else {
+        expect(cls.includes("focus:ring-brand-500")).toBe(true);
+      }
     }
   });
 
