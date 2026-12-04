@@ -214,26 +214,43 @@ describe('AirportSearch component', () => {
 
     const input = screen.getByPlaceholderText(/Search airport/)
 
+    // TIR-1757 (design Screen D): the keyboard highlight is exposed to AT
+    // through aria-activedescendant on the combobox input, not through
+    // aria-selected on the row (aria-selected means "committed selection").
     // Navigate down
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     await waitFor(() => {
-      const selectedItem = screen.getAllByRole('option')[0]
-      expect(selectedItem).toHaveAttribute('aria-selected', 'true')
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-0')
+      expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'false')
     })
 
     // Navigate down again
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     await waitFor(() => {
-      const selectedItem = screen.getAllByRole('option')[1]
-      expect(selectedItem).toHaveAttribute('aria-selected', 'true')
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-1')
     })
 
-    // Navigate up
+    // Home jumps to the first option, End to the last
+    fireEvent.keyDown(input, { key: 'End' })
+    await waitFor(() => {
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-2')
+    })
+    fireEvent.keyDown(input, { key: 'Home' })
+    await waitFor(() => {
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-0')
+    })
+
+    // Navigate up wraps back to the first option
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'ArrowUp' })
     await waitFor(() => {
-      const selectedItem = screen.getAllByRole('option')[0]
-      expect(selectedItem).toHaveAttribute('aria-selected', 'true')
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-0')
     })
+
+    // No row is "selected" while the traveler only browses
+    for (const option of screen.getAllByRole('option')) {
+      expect(option).toHaveAttribute('aria-selected', 'false')
+    }
   })
 
   it('selects result on Enter key', async () => {
@@ -262,11 +279,11 @@ describe('AirportSearch component', () => {
     })
 
     const input = screen.getByPlaceholderText(/Search airport/)
-    // First select an item with keyboard
+    // First highlight an item with keyboard (aria-activedescendant, not
+    // aria-selected)
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     await waitFor(() => {
-      const selectedItem = screen.getAllByRole('option')[0]
-      expect(selectedItem).toHaveAttribute('aria-selected', 'true')
+      expect(input).toHaveAttribute('aria-activedescendant', 'airport-option-0')
     })
     // Then press Enter to select
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -452,7 +469,42 @@ describe('AirportSearch component', () => {
     })
   })
 
-  it('links to airport detail page', async () => {
+  it('hands the chosen airport to onSelect for navigation', async () => {
+    // TIR-1757 (design Screen D rule 1): the option row is the single
+    // interactive node - a nested <Link> could not be exposed as an option
+    // by AT. Navigation is the parent's job (onSelect), covered here.
+    const onSelect = vi.fn()
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ data: mockAirports }),
+      })
+    )
+
+    render(
+      <TestBrowserRouter>
+        <AirportSearch onSelect={onSelect} />
+      </TestBrowserRouter>
+    )
+
+    fireEvent.change(screen.getByPlaceholderText(/Search airport/), {
+      target: { value: 'jfk' },
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText(/John F. Kennedy/)).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByText(/John F. Kennedy/))
+
+    await waitFor(() => {
+      expect(onSelect).toHaveBeenCalledWith(mockAirports[0])
+    })
+  })
+
+  it('exposes every option as an option, with an id and no nested link', async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -469,14 +521,19 @@ describe('AirportSearch component', () => {
     )
 
     fireEvent.change(screen.getByPlaceholderText(/Search airport/), {
-      target: { value: 'jfk' },
+      target: { value: 'airport' },
     })
 
     await waitFor(() => {
       expect(screen.getByText(/John F. Kennedy/)).toBeInTheDocument()
     })
 
-    const link = screen.getByRole('link', { name: /John F. Kennedy/ })
-    expect(link).toHaveAttribute('href', '/airports/jfk')
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(3)
+    options.forEach((option, i) => {
+      expect(option).toHaveAttribute('id', `airport-option-${i}`)
+      // one interactive node per option: no link/button inside the row
+      expect(option.querySelector('a, button')).toBeNull()
+    })
   })
 })

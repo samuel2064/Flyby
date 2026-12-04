@@ -101,7 +101,10 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
         </ul>
       )}
       {state === 'error' && (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <div
+          className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm"
+          role="alert"
+        >
           <p className="text-sm font-semibold text-slate-900">Could not load the dashboard.</p>
           <p className="mt-1 text-xs text-slate-500">The API may be waking up. Try again in a moment.</p>
           <button

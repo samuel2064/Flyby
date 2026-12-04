@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Link } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { useDebounce } from "../hooks/useDebounce";
 
@@ -99,6 +98,18 @@ export function AirportSearch({
             setSelectedIndex((prev) => (prev > 0 ? prev - 1 : maxIndex));
           }
           break;
+        case "Home":
+          if (maxIndex >= 0) {
+            e.preventDefault();
+            setSelectedIndex(0);
+          }
+          break;
+        case "End":
+          if (maxIndex >= 0) {
+            e.preventDefault();
+            setSelectedIndex(maxIndex);
+          }
+          break;
         case "Enter":
           if (selectedIndex >= 0 && filteredResults[selectedIndex]) {
             e.preventDefault();
@@ -163,6 +174,7 @@ export function AirportSearch({
         <input
           ref={inputRef}
           type="text"
+          role="combobox"
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -175,6 +187,14 @@ export function AirportSearch({
           aria-autocomplete="list"
           aria-controls="airport-search-results"
           aria-expanded={isOpen && filteredResults.length > 0}
+          // TIR-1757 (design Screen D): the keyboard highlight is exposed to
+          // assistive tech only through aria-activedescendant; the input
+          // keeps DOM focus for the whole interaction (WAI-ARIA combobox).
+          aria-activedescendant={
+            isOpen && selectedIndex >= 0 && filteredResults[selectedIndex]
+              ? `airport-option-${selectedIndex}`
+              : undefined
+          }
           className={`w-full min-h-[44px] rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand transition ${className}`}
         />
         {isOpen && filteredResults.length > 0 && (
@@ -186,44 +206,46 @@ export function AirportSearch({
             className="absolute z-10 w-full mt-1 bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden max-h-96 overflow-y-auto"
           >
             {filteredResults.map((airport, index) => (
+              // TIR-1757 (design Screen D): the option row IS the interactive
+              // node - the <Link> that used to live here could not be exposed
+              // as an option by AT and double-up the tab stops. Navigation
+              // stays in the parent's onSelect callback. aria-selected is
+              // false for every row: nothing is committed until the traveler
+              // chooses, and the keyboard highlight is carried by
+              // aria-activedescendant on the input.
               <li
                 key={airport.id}
+                id={`airport-option-${index}`}
                 role="option"
-                aria-selected={index === selectedIndex}
+                aria-selected={false}
+                tabIndex={-1}
                 onMouseEnter={() => setSelectedIndex(index)}
-                className={`px-4 py-2 transition ${
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleResultClick(airport)}
+                className={`flex items-center justify-between w-full cursor-pointer px-4 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
                   index === selectedIndex ? "bg-brand/10" : "hover:bg-gray-50"
                 }`}
               >
-                <Link
-                  to={`/airports/${airport.code.toLowerCase()}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleResultClick(airport);
-                  }}
-                  className="flex items-center justify-between w-full block"
+                <div>
+                  <p className="font-semibold text-gray-900">
+                    {airport.name}{" "}
+                    <span className="text-slate-600 font-normal">({airport.code})</span>
+                  </p>
+                  <p className="text-sm text-slate-600">
+                    {airport.city}{airport.state ? `, ${airport.state}` : ""} — {airport.country}
+                  </p>
+                  {showDistance &&
+                    airport.distance !== undefined && (
+                      <p className="text-xs text-slate-600">
+                        {airport.distance.toFixed(1)} miles away
+                      </p>
+                    )}
+                </div>
+                <span
+                  className="text-xs px-2 py-0.5 bg-brand/10 text-brand-600 rounded font-mono"
                 >
-                  <div>
-                    <p className="font-semibold text-gray-900">
-                      {airport.name}{" "}
-                      <span className="text-gray-500 font-normal">({airport.code})</span>
-                    </p>
-                    <p className="text-sm text-gray-500">
-                      {airport.city}{airport.state ? `, ${airport.state}` : ""} — {airport.country}
-                    </p>
-                    {showDistance &&
-                      airport.distance !== undefined && (
-                        <p className="text-xs text-gray-500">
-                          {airport.distance.toFixed(1)} miles away
-                        </p>
-                      )}
-                  </div>
-                  <span
-                    className="text-xs px-2 py-0.5 bg-brand/10 text-brand rounded font-mono"
-                  >
-                    {airport.code}
-                  </span>
-                </Link>
+                  {airport.code}
+                </span>
               </li>
             ))}
           </ul>

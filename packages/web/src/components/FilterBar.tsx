@@ -41,10 +41,10 @@ export function FilterBar({
                   onTerminalChange([...selectedTerminals, terminal])
                 }
               }}
-              className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full transition-all focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+              className={`min-h-[44px] px-3 py-1.5 text-sm rounded-full transition-all focus:outline-none focus:ring-2 ${
                 isActive
-                  ? 'bg-brand-600 text-white hover:bg-brand-700'
-                  : 'bg-gray-100 dark:bg-slate-600 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-slate-500'
+                  ? 'bg-brand-600 text-white hover:bg-brand-700 focus:ring-white'
+                  : 'bg-gray-100 dark:bg-slate-600 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-slate-500 focus:ring-brand-500'
               }`}
             >
               {terminal}
@@ -55,7 +55,7 @@ export function FilterBar({
           value={selectedTimeRange}
           onChange={(e) => onTimeRangeChange(e.target.value)}
           disabled={isLoading}
-          className="w-32 px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+          className="w-32 px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           {timeRanges.map((tr) => (
             <option key={tr.value} value={tr.value}>

@@ -17,12 +17,14 @@ test.describe("Search page", () => {
     await expect(searchInput).toBeVisible();
     await searchInput.fill("JFK");
 
-    // Wait for autocomplete dropdown results (results are links containing the airport name)
-    const airportLink = page.getByRole("link", { name: /John F. Kennedy/ });
-    await expect(airportLink.first()).toBeVisible({ timeout: 10_000 });
+    // Wait for autocomplete dropdown results. TIR-1757 (design Screen D): the
+    // option row IS the interactive node - no nested link - so the row is
+    // addressed as an option, not as a link.
+    const airportOption = page.getByRole("option", { name: /John F. Kennedy/ });
+    await expect(airportOption.first()).toBeVisible({ timeout: 10_000 });
 
-    // Navigate to the airport detail
-    await airportLink.first().click();
+    // Navigate to the airport detail (onSelect -> navigate)
+    await airportOption.first().click();
 
     // Verify we're on the airport detail page (canonical plural route, lowercase code)
     await expect(page).toHaveURL(/\/airports\/jfk/);

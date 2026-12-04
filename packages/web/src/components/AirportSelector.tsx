@@ -93,7 +93,7 @@ export function AirportSelector({
               placeholder={searchPlaceholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              className="w-full px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
           {recentAirports && recentAirports.length > 0 && (
@@ -120,7 +120,7 @@ export function AirportSelector({
                 key={a.code}
                 type="button"
                 onClick={() => select(a)}
-                className={`flex w-full items-center px-4 py-2 text-sm ${a.code === airport.code ? 'font-medium' : ''} hover:bg-brand-50/50`}
+                className={`flex w-full items-center min-h-[44px] px-4 py-2 text-sm ${a.code === airport.code ? 'font-medium' : ''} hover:bg-brand-50/50`}
               >
                 <span className="font-semibold text-brand-700">{a.code}</span>
                 <span className="ml-2 text-gray-600 dark:text-gray-300">{a.name}</span>
