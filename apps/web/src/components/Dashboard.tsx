@@ -150,7 +150,10 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
         </button>
       )}
       {state === 'error' && (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <div
+          className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm"
+          role="alert"
+        >
           <p className="text-sm font-semibold text-slate-900">
             {online ? 'Could not load the dashboard.' : 'You are offline.'}
           </p>
