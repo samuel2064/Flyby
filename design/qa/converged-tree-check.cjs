@@ -20,6 +20,14 @@
  *    (`? 'border-brand-500 bg-brand-500 text-white'`), so a line-level scan
  *    misses it. The block is located by walking back to the nearest line that
  *    opens a tag and forward to the nearest line that closes it.
+ *  - C2 is TERNARY-BRANCH AWARE: a preset control that flips fill by state is
+ *    one element with a conditional className, and the selected branch carries
+ *    the brand FILL while the unselected branch carries the brand RING
+ *    (`selected ? '... bg-brand-500 ... focus:ring-white' : '... bg-white ...
+ *    focus:ring-brand-500'`). Those are two different rendered elements, so a
+ *    block-level scan that pairs any fill with any ring flags a CORRECT
+ *    implementation. The block is split at the ternary separators and only a
+ *    fill and a ring inside the SAME branch count as a 1:1 pairing.
  *  - A ring on a brand fill is 1:1 because `bg-brand` (Tailwind DEFAULT) and
  *    `brand-500` are the same colour (#0b72d9); a 40% alpha ring of the same
  *    colour composited over that fill is the same colour. `bg-brand-600`
@@ -44,6 +52,7 @@ const UNDEFINED_TOKENS = ['brand-200', 'brand-300', 'brand-400', 'brand-800', 'b
 const BRAND_FILL = /bg-brand(?:-500|-600)?(?![0-9/-])/
 const BRAND_RING = /focus:ring-brand-500(?![0-9/-])/
 const FAINT_RING = /focus:ring-brand-500\/40/g
+const FAINT_RING_ONE = /focus:ring-brand-500\/40/
 const SKY_VIOLATION = /#0ea5e9|(?:text|bg|ring|border)-sky-500/
 const SKY_CHIP = /(?:text|bg)-sky-(?:100|900)/
 
@@ -95,24 +104,93 @@ for (const file of files) {
 
   counts.ringSolid += (src.match(/focus:ring-(?:brand-500|white)(?![0-9/-])/g) || []).length
 
-  // C2: brand fill + brand ring inside the same element class block
+  // Split a class block into conditional branches: text is cut at every '?'
+  // or ':' that sits in CODE context, so the selected and unselected branches
+  // of a conditional className become separate segments. Two traps:
+  //  - the token 'focus:ring-brand-500' contains a colon, so cutting at every
+  //    ':' splits the ring token in half and C2 can never match again (a gate
+  //    that cannot fail);
+  //  - the ternary usually lives inside a template-literal interpolation
+  //    (`className={`h-12 ${sel ? 'A' : 'B'}`}`), so the separators sit
+  //    between backticks but NOT inside the backtick string: '${' switches to
+  //    code context and its matching '}' switches back.
+  // A static class string has no code-context separators, so it stays one
+  // segment, exactly as before.
+  function branchSegments(block) {
+    const segs = []
+    let segStart = 0
+    const cut = (i) => {
+      segs.push(block.slice(segStart, i))
+      segStart = i + 1
+    }
+    const stack = [] // 'brace' | 'bt' (bt = code context opened by ${ )
+    let mode = 'code' // code | sq | dq | bt
+    for (let i = 0; i < block.length; i++) {
+      const ch = block[i]
+      const nx = block[i + 1]
+      if (mode === 'sq' || mode === 'dq') {
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if ((mode === 'sq' && ch === "'") || (mode === 'dq' && ch === '"')) mode = 'code'
+        continue
+      }
+      if (mode === 'bt') {
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if (ch === '`') mode = 'code'
+        else if (ch === '$' && nx === '{') {
+          stack.push('bt')
+          mode = 'code'
+          i++
+        }
+        continue
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        mode = ch === "'" ? 'sq' : ch === '"' ? 'dq' : 'bt'
+        continue
+      }
+      if (ch === '{') {
+        stack.push('brace')
+        continue
+      }
+      if (ch === '}') {
+        if (stack.pop() === 'bt') mode = 'bt'
+        continue
+      }
+      if (ch === '?' || ch === ':') cut(i)
+    }
+    segs.push(block.slice(segStart))
+    return segs
+  }
+
+  // C2: brand fill + brand ring inside the same element class block, same
+  // conditional branch.
   lines.forEach((line, i) => {
-    if (!BRAND_RING.test(line) && !/focus:ring-brand-500\/40/.test(line)) return
+    if (!BRAND_RING.test(line) && !FAINT_RING_ONE.test(line)) return
     let start = i
     while (start > 0 && !lines[start].includes('<') && !lines[start].includes('className')) start--
     let end = i
     while (end < lines.length - 1 && !lines[end].includes('>')) end++
     const block = lines.slice(start, end + 1).join('\n')
-    const fill = block.match(BRAND_FILL)
-    if (!fill) return
-    counts.ringOnFill += 1
-    if (retired) counts.ringOnFillInRetiredModal += 1
-    findings.push({
-      c: 'C2',
-      file: rel,
-      line: i + 1,
-      text: fill[0] + ' + focus:ring-brand-500/40 = 1:1 (invisible)' + (retired ? ' [retired modal]' : ''),
-    })
+    for (const seg of branchSegments(block)) {
+      const fill = seg.match(BRAND_FILL)
+      if (!fill) continue
+      const ring = seg.match(FAINT_RING_ONE) || seg.match(BRAND_RING)
+      if (!ring) continue
+      counts.ringOnFill += 1
+      if (retired) counts.ringOnFillInRetiredModal += 1
+      findings.push({
+        c: 'C2',
+        file: rel,
+        line: i + 1,
+        text: fill[0] + ' + ' + ring[0] + ' = 1:1 (invisible)' + (retired ? ' [retired modal]' : ''),
+      })
+      break
+    }
   })
 
   LEGACY_WAIT_HELPERS.forEach((h) => {
