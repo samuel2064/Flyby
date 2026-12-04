@@ -234,7 +234,7 @@ export default function Checkpoint() {
         <button
           type="button"
           onClick={() => void refetch()}
-          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           Retry
         </button>
@@ -282,7 +282,7 @@ export default function Checkpoint() {
         <Link
           to={`/airports/${data.airportCode.toLowerCase()}`}
           aria-label={`Back to ${data.airportName}`}
-          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40 rounded-lg"
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           ← {data.airportCode}
         </Link>
@@ -301,7 +301,7 @@ export default function Checkpoint() {
           <button
             type="button"
             onClick={() => openReportSheet(data.airportCode)}
-            className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
           >
             Report wait time
           </button>
@@ -364,7 +364,7 @@ export default function Checkpoint() {
           {hasWait ? (
             <Link
               to="/profile"
-              className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
             >
               Notify me when the wait exceeds {notifyThreshold} min
             </Link>
@@ -372,7 +372,7 @@ export default function Checkpoint() {
             <button
               type="button"
               onClick={() => openReportSheet(data.airportCode)}
-              className="inline-flex h-12 min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              className="inline-flex h-12 min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
             >
               Be the first to report
             </button>
@@ -394,19 +394,27 @@ export default function Checkpoint() {
           <h3 className="text-lg font-semibold text-slate-900">Wait Time History</h3>
           <div className="flex gap-2">
             {[6, 12, 24].map((h) => (
-              <button
-                key={h}
-                type="button"
-                onClick={() => setHistoryHours(h)}
-                aria-pressed={historyHours === h}
-                className={`inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl px-3 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
-                  historyHours === h
-                    ? "bg-brand-500 text-white"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {h}h
-              </button>
+              historyHours === h ? (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => setHistoryHours(h)}
+                  aria-pressed
+                  className="inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl bg-brand-500 px-3 text-xs font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
+                >
+                  {h}h
+                </button>
+              ) : (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => setHistoryHours(h)}
+                  aria-pressed={false}
+                  className="inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl bg-slate-100 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {h}h
+                </button>
+              )
             ))}
           </div>
         </div>

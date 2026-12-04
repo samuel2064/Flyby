@@ -18,6 +18,13 @@ import OfflineState from '../components/states/OfflineState'
 import NetworkErrorState from '../components/states/NetworkErrorState'
 import { useReportSheet } from '../contexts/ReportSheetContext'
 import { DEFAULT_AIRPORT } from '../data/airports'
+import {
+  formatAge,
+  formatMinutes,
+  isStale,
+  severityFor,
+  SEVERITY_SPECS,
+} from '../lib/dashboard'
 
 const STORAGE_KEY = 'flyby.selected-airport'
 
@@ -48,21 +55,13 @@ interface DashboardData {
   checkpoints: CheckpointMetric[];
 }
 
+// Accuracy band text uses the -800 shades (7.09:1 - 8.31:1 on white). The
+// previous green/yellow/red -600 measured 2.84:1 - 4.41:1 - below the 4.5:1
+// floor for user-visible text.
 function getAccuracyColor(accuracy: number) {
-  if (accuracy >= 70) return "text-green-600";
-  if (accuracy >= 40) return "text-yellow-600";
-  return "text-red-600";
-}
-
-function minutesAgo(iso: string | null): string | null {
-  if (!iso) return null
-  const ms = Date.now() - new Date(iso).getTime()
-  const min = Math.round(ms / 60000)
-  if (min < 1) return 'just now'
-  if (min === 1) return '1 min ago'
-  if (min < 60) return `${min} min ago`
-  const h = Math.round(min / 60)
-  return `${h}h ago`
+  if (accuracy >= 70) return "text-emerald-800";
+  if (accuracy >= 40) return "text-amber-800";
+  return "text-red-800";
 }
 
 export default function Dashboard() {
@@ -154,7 +153,7 @@ export default function Dashboard() {
           type="button"
           onClick={handleReport}
           aria-label="Report a wait time"
-          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-semibold min-h-[44px] hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:ring-offset-2"
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-semibold min-h-[44px] hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2"
         >
           Report wait time
         </button>
@@ -170,7 +169,7 @@ export default function Dashboard() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search checkpoints (e.g. JFK or Terminal)…"
-          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40 min-h-[44px]"
+          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 min-h-[44px]"
           data-testid="dashboard-search"
         />
       </div>
@@ -204,20 +203,46 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {filteredCheckpoints.map((cp) => (
-                <tr
-                  key={cp.id}
-                  className={`border-t transition ${cp.airportCode === selectedAirport ? 'bg-brand-50' : 'hover:bg-gray-50'}`}
-                >
-                  <td className="p-3 font-medium">{cp.airportCode}</td>
-                  <td className="p-3">{cp.name}</td>
-                  <td className="p-3 text-gray-500">{cp.terminal || "—"}</td>
-                  <td className="p-3 text-right font-semibold">
-                    {cp.latestWaitTimeMinutes !== null ? `${cp.latestWaitTimeMinutes} min` : "—"}
-                  </td>
-                  <td className="p-3 text-right text-sm text-slate-500">
-                    {cp.latestReportedAt ? minutesAgo(cp.latestReportedAt) : "—"}
-                  </td>
+              {filteredCheckpoints.map((cp) => {
+                const cpSeverity = severityFor(cp.latestWaitTimeMinutes)
+                const cpSpec = SEVERITY_SPECS[cpSeverity]
+                const cpHasWait = cp.latestWaitTimeMinutes !== null
+                const cpStale = cpHasWait && isStale(cp.latestReportedAt)
+                return (
+                  <tr
+                    key={cp.id}
+                    className={`border-t transition ${cp.airportCode === selectedAirport ? 'bg-brand-50' : 'hover:bg-gray-50'}`}
+                  >
+                    <td className="p-3 font-medium">{cp.airportCode}</td>
+                    <td className="p-3">{cp.name}</td>
+                    <td className="p-3 text-gray-500">{cp.terminal || "—"}</td>
+                    <td className="p-3 text-right">
+                      {cpHasWait ? (
+                        <>
+                          <span
+                            className={`font-semibold ${cpStale ? 'text-slate-600' : cpSpec.valueClass}`}
+                          >
+                            {formatMinutes(cp.latestWaitTimeMinutes)}
+                          </span>
+                          <span
+                            className={`mt-1 ml-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${cpSpec.chipClass}`}
+                          >
+                            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cpSpec.badgeClass}`} />
+                            {cpSpec.label}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-slate-600">No reports yet</span>
+                      )}
+                    </td>
+                    <td className="p-3 text-right text-xs text-slate-600">
+                      {cpHasWait ? formatAge(cp.latestReportedAt) : "—"}
+                      {cpStale && (
+                        <span className="ml-2 inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                          Stale
+                        </span>
+                      )}
+                    </td>
                   <td className="p-3 text-right text-gray-500">{cp.totalReports}</td>
                   <td className="p-3 text-right">
                     <button
@@ -226,13 +251,14 @@ export default function Dashboard() {
                         e.stopPropagation()
                         openReportSheet(cp.airportCode)
                       }}
-                      className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40 hover:bg-slate-50"
+                      className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 hover:bg-slate-50"
                     >
                       Report
                     </button>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -272,9 +298,9 @@ export default function Dashboard() {
             <Line
               type="monotone"
               dataKey="accuracy"
-              stroke="#0ea5e9"
+              stroke="#0b72d9"
               strokeWidth={2}
-              dot={{ fill: "#0ea5e9" }}
+              dot={{ fill: "#0b72d9" }}
             />
           </LineChart>
         </ResponsiveContainer>
@@ -289,7 +315,7 @@ export default function Dashboard() {
             <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
             <YAxis tick={{ fontSize: 12 }} />
             <Tooltip />
-            <Bar dataKey="waitTime" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

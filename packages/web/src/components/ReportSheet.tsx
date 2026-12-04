@@ -194,7 +194,7 @@ export function ReportSheet({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             <svg
               aria-hidden="true"
@@ -228,7 +228,7 @@ export function ReportSheet({
                   value={effectivePick}
                   onChange={(e) => setPickedCheckpoint(e.target.value)}
                   disabled={options.length === 0}
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:bg-slate-100"
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-slate-100"
                 >
                   {options.length === 0 && <option value="">No checkpoints configured</option>}
                   {options.map((name) => (
@@ -249,37 +249,61 @@ export function ReportSheet({
                 className="mt-3 grid grid-cols-4 gap-2"
               >
                 {WAIT_OPTIONS.map((option) => (
+                  minutes === option && !isCustom ? (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked
+                      onClick={() => {
+                        setMinutes(option)
+                        setIsCustom(false)
+                        setCustomError(null)
+                      }}
+                      className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
+                    >
+                      {option === 60 ? '60' : option}
+                    </button>
+                  ) : (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={false}
+                      onClick={() => {
+                        setMinutes(option)
+                        setIsCustom(false)
+                        setCustomError(null)
+                      }}
+                      className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    >
+                      {option === 60 ? '60' : option}
+                    </button>
+                  )
+                ))}
+                {isCustom ? (
                   <button
-                    key={option}
+                    key="custom"
                     type="button"
                     role="radio"
-                    aria-checked={minutes === option && !isCustom}
-                    onClick={() => {
-                      setMinutes(option)
-                      setIsCustom(false)
-                      setCustomError(null)
-                    }}
-                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
-                      minutes === option && !isCustom
-                        ? 'border-brand-500 bg-brand-500 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                    aria-checked
+                    onClick={() => setIsCustom(true)}
+                    className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
                   >
-                    {option === 60 ? '60' : option}
+                    Custom
                   </button>
-                ))}
-                <button
-                  key="custom"
-                  type="button"
-                  role="radio"
-                  aria-checked={isCustom}
-                  onClick={() => setIsCustom(true)}
-                  className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
-                    isCustom ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  Custom
-                </button>
+                ) : (
+                  <button
+                    key="custom"
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    onClick={() => setIsCustom(true)}
+                    className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  >
+                    Custom
+                  </button>
+                )}
               </div>
               {isCustom && (
                 <div className="mt-3">
@@ -296,7 +320,7 @@ export function ReportSheet({
                     aria-errormessage={customError ? 'custom-minutes-error' : undefined}
                     value={customMinutes}
                     onChange={(e) => handleCustomChange(e.target.value)}
-                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
                   />
                   {customError && (
                     <p id="custom-minutes-error" role="alert" className="mt-1 rounded-xl bg-red-50 p-2 text-xs text-red-900">
@@ -315,21 +339,31 @@ export function ReportSheet({
                 data-testid="lane-type-picker"
               >
                 {LANE_TYPES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    role="radio"
-                    aria-checked={lane === type}
-                    onClick={() => setLane(type)}
-                    data-testid={`lane-${type}`}
-                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 ${
-                      lane === type
-                        ? 'border-brand-500 bg-brand-500 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    {LANE_BUTTON_LABELS[type]}
-                  </button>
+                  lane === type ? (
+                    <button
+                      key={type}
+                      type="button"
+                      role="radio"
+                      aria-checked
+                      onClick={() => setLane(type)}
+                      data-testid={`lane-${type}`}
+                      className="h-12 rounded-xl border border-brand-500 bg-brand-500 text-sm font-semibold text-white transition focus:outline-none focus:ring-2 focus:ring-white"
+                    >
+                      {LANE_BUTTON_LABELS[type]}
+                    </button>
+                  ) : (
+                    <button
+                      key={type}
+                      type="button"
+                      role="radio"
+                      aria-checked={false}
+                      onClick={() => setLane(type)}
+                      data-testid={`lane-${type}`}
+                      className="h-12 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    >
+                      {LANE_BUTTON_LABELS[type]}
+                    </button>
+                  )
                 ))}
               </div>
             </fieldset>
@@ -354,7 +388,7 @@ export function ReportSheet({
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !canSubmit || rateLimited}
-              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:opacity-60"
+              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:opacity-60"
             >
               {submitting
                 ? 'Submitting…'

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { useSse } from "../hooks/useSse";
@@ -12,8 +12,8 @@ import {
   SEVERITY_SPECS,
 } from "../lib/dashboard";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
-import ReportModal from "../components/ReportModal";
 import NotifyToggle from "../components/NotifyToggle";
+import { useReportSheet } from "../contexts/ReportSheetContext";
 
 interface CheckpointView {
   id: string;
@@ -151,7 +151,7 @@ export default function Airport() {
     code ? `/api/airports/${code.toUpperCase()}` : null,
     [code]
   );
-  const [selectedCheckpoint, setSelectedCheckpoint] = useState<{ id: string; name: string } | null>(null);
+  const { openReportSheet, setReportedHandler } = useReportSheet();
   const { isOnline, pendingCount, syncQueue } = useOfflineQueue();
 
   // Per-checkpoint pattern forecast (best time today) in one batch call
@@ -220,6 +220,14 @@ export default function Airport() {
       void syncQueue(submitReport);
     }
   }, [isOnline, syncQueue, submitReport]);
+
+  // Refresh this airport after a report is submitted from the shared sheet
+  useEffect(() => {
+    setReportedHandler(() => {
+      refetch();
+      forecastsRefetch();
+    });
+  }, [refetch, forecastsRefetch, setReportedHandler]);
 
   if (loading) return (
     <div>
@@ -299,7 +307,7 @@ export default function Airport() {
               />
               <button
                 type="button"
-                onClick={() => setSelectedCheckpoint({ id: cp.id, name: cp.name })}
+                onClick={() => openReportSheet(data.code, cp.name)}
                 className="inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
                 aria-label={`Report wait time for ${cp.name}`}
               >
@@ -312,19 +320,6 @@ export default function Airport() {
       <Link to="/" className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-700 mt-4 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500">
         ← Back to live times
       </Link>
-
-      {selectedCheckpoint && (
-        <ReportModal
-          checkpointId={selectedCheckpoint.id}
-          checkpointName={selectedCheckpoint.name}
-          onClose={() => setSelectedCheckpoint(null)}
-          onReported={() => {
-            setSelectedCheckpoint(null);
-            refetch();
-            forecastsRefetch();
-          }}
-        />
-      )}
     </div>
   );
 }

@@ -65,7 +65,7 @@ export function SettingsScreen({
         <button
           type="button"
           onClick={onManageSubscription}
-          className="mt-4 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-4 py-2 rounded-lg hover:opacity-90 transition-opacity"
+          className="mt-4 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-4 py-2 rounded-lg hover:opacity-90 transition-opacity min-h-11 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Manage subscription
         </button>
@@ -81,7 +81,7 @@ export function SettingsScreen({
           <button
             type="button"
             onClick={onViewBillingHistory}
-            className="text-sm text-brand-600 underline hover:no-underline dark:text-brand-500"
+            className="text-sm text-brand-600 underline hover:no-underline dark:text-brand-500 min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             View billing history
           </button>
@@ -98,7 +98,7 @@ export function SettingsScreen({
           <button
             type="button"
             onClick={onNotificationPreferences}
-            className="text-sm text-brand-600 underline hover:no-underline dark:text-brand-500"
+            className="text-sm text-brand-600 underline hover:no-underline dark:text-brand-500 min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             Manage notification preferences
           </button>

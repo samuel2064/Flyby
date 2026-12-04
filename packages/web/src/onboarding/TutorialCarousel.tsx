@@ -81,7 +81,7 @@ export default function TutorialCarousel({
             <button
               type="button"
               onClick={onSkip}
-              className="flex-1 text-sm text-slate-500 dark:text-slate-400 underline hover:no-underline px-4 py-2 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
+              className="flex-1 text-sm text-slate-500 dark:text-slate-400 underline hover:no-underline px-4 py-2 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
               aria-label="Skip tutorial"
             >
               Skip

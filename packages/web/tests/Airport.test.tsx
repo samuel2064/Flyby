@@ -3,6 +3,8 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Airport from "../src/pages/Airport";
 import * as offlineQueueLib from "../src/lib/offlineQueue";
+import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { within } from "@testing-library/react";
 
 const mockCheckpoints = [
   {
@@ -39,11 +41,13 @@ const mockAirportData = {
 
 function renderAirport(code: string = "JFK") {
   return render(
-    <MemoryRouter initialEntries={[`/airport/${code}`]}>
-      <Routes>
-        <Route path="/airport/:code" element={<Airport />} />
-      </Routes>
-    </MemoryRouter>
+    <ReportSheetProvider>
+      <MemoryRouter initialEntries={[`/airport/${code}`]}>
+        <Routes>
+          <Route path="/airport/:code" element={<Airport />} />
+        </Routes>
+      </MemoryRouter>
+    </ReportSheetProvider>
   );
 }
 
@@ -137,7 +141,7 @@ describe("Airport page", () => {
     });
   });
 
-  it("opens ReportModal when Report button is clicked", async () => {
+  it("opens the shared ReportSheet when a Report button is clicked (one report surface)", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -150,13 +154,17 @@ describe("Airport page", () => {
 
     fireEvent.click(reportButtons[0]);
 
+    // The retired ReportModal must not come back: the app-level ReportSheet is
+    // the only report surface (TIR-1693 A4), scoped to the picked checkpoint.
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
-      expect(screen.getAllByText("Terminal 1 Checkpoint A").length).toBe(2);
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toBeDefined();
+      expect(within(dialog).getByText("Report wait time")).toBeDefined();
+      expect(within(dialog).getByText(/JFK · Terminal 1 Checkpoint A/)).toBeDefined();
     });
   });
 
-  it("closes ReportModal when Cancel is clicked", async () => {
+  it("closes the ReportSheet when its Close control is clicked", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -167,13 +175,13 @@ describe("Airport page", () => {
     fireEvent.click(screen.getAllByText("Report")[0]);
 
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
+      expect(screen.getByRole("dialog")).toBeDefined();
     });
 
-    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Report Wait Time")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
   });
 
@@ -338,7 +346,7 @@ describe("Airport page", () => {
     expect(submitCall).toBeDefined();
   });
 
-  it("refetches data after report is submitted via ReportModal", async () => {
+  it("refetches airport data after a report is submitted via the shared ReportSheet", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -346,32 +354,56 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    // Open ReportModal
     fireEvent.click(screen.getAllByText("Report")[0]);
 
+    const dialog = await waitFor(() => {
+      const d = screen.getByRole("dialog");
+      expect(within(d).getByText("Submit report")).toBeDefined();
+      return d;
+    });
+
+    const fetchCallsBefore = (globalThis.fetch as any).mock.calls.length;
+
+    // Submit through the shared sheet: POST /api/wait-times/report (the one
+    // report surface), carrying the picked checkpoint name and 15 min. The
+    // page's own GETs keep answering with airport data so the post-report
+    // refetch renders normally.
+    const reportFetch = vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: any) => {
+      if (String(url).includes("/api/wait-times/report")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve({ success: true }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockAirportData),
+      });
+    });
+    fireEvent.click(within(dialog).getByText("Submit report"));
+
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
+      const submitCall = (globalThis.fetch as any).mock.calls
+        .slice(fetchCallsBefore)
+        .find((call: any[]) => String(call[0]).includes("/api/wait-times/report"));
+      expect(submitCall).toBeDefined();
+      expect(String(submitCall[1].body)).toContain("Terminal 1 Checkpoint A");
+      expect(String(submitCall[1].body)).toContain("\"waitMinutes\":15");
     });
 
-    // Submit a report through the modal (default preset is 15 min)
-    const reportFetch = vi.spyOn(globalThis, "fetch" as any).mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      json: () => Promise.resolve({ success: true }),
+    // The sheet confirms, and the airport page refetches its own data
+    // (setReportedHandler wired in this PR).
+    await waitFor(() => {
+      expect(screen.getByText("Thanks! Your report is live.")).toBeDefined();
+      const refetchCall = (globalThis.fetch as any).mock.calls
+        .slice(fetchCallsBefore)
+        .find((call: any[]) => String(call[0]).includes("/api/airports/JFK"));
+      expect(refetchCall).toBeDefined();
     });
-    const submitButton = screen.getByText("Submit");
-    fireEvent.click(submitButton);
-
-    // Verify the fetch was called for the report submission
-    expect(reportFetch).toHaveBeenCalledWith(
-      "/api/checkpoints/cp-1/wait-times",
-      expect.objectContaining({
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: expect.stringContaining("15"),
-      })
-    );
 
     reportFetch.mockRestore();
   });

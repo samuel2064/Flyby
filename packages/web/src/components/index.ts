@@ -11,7 +11,6 @@ export { WaitTimeCard } from './WaitTimeCard'
 export { FilterBar } from './FilterBar'
 export { LoadingState } from './LoadingState'
 export { ErrorState } from './ErrorState'
-export { EmptyState } from './EmptyState'
 
 // TIR-183 premium subscription components
 export { PremiumComparison } from './PremiumComparison'
