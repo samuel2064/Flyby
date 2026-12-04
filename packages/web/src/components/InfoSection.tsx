@@ -32,7 +32,7 @@ export function InfoSection({
         type="button"
         onClick={handleToggle}
         aria-expanded={isOpen}
-        className="flex items-center justify-between w-full p-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+        className="flex items-center justify-between w-full p-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
       >
         <div className="flex items-center gap-2">
           {Icon && <Icon className="h-5 w-5 text-brand-600" />}

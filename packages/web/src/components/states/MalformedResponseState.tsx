@@ -32,7 +32,7 @@ export default function MalformedResponseState({
       <button
         type="button"
         onClick={onReportIssue}
-        className="mt-4 w-full text-sm text-sky-500 dark:text-sky-400 underline hover:no-underline px-8 py-2 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
+        className="mt-4 w-full text-sm text-brand-700 dark:text-brand-100 underline hover:no-underline px-8 py-2 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
         aria-label="Report issue"
       >
         Report issue

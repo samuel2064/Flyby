@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, RequestTimeoutError } from '../api/client'
 import { getAirportWaitStats, getAirportCheckpoints } from '../api/summary'
@@ -68,24 +68,43 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
   const [failure, setFailure] = useState<LoadFailure | null>(null)
 
+  // One in-flight budget per detail view (TIR-1683): leaving the route, a
+  // retry, or a refresh tick aborts the previous request instead of letting
+  // it settle against an unmounted component - QA observed both detail calls
+  // running to completion after Back, wasting bandwidth on a sleeping API.
+  // The caller signal composes with apiFetch's timeout budget and surfaces as
+  // a plain abort, never as RequestTimeoutError.
+  const inFlightRef = useRef<AbortController | null>(null)
+  const startRequests = useCallback(() => {
+    inFlightRef.current?.abort()
+    const controller = new AbortController()
+    inFlightRef.current = controller
+    return controller.signal
+  }, [])
+
+  useEffect(() => () => { inFlightRef.current?.abort() }, [])
+
   const load = useCallback(() => {
     // In-flight requests must not set state after a retry/unmount swap.
     let cancelled = false
+    const signal = startRequests()
     setFailure(null)
     setStats(null)
     setCheckpoints(null)
-    getAirportWaitStats(code)
+    getAirportWaitStats(code, { signal })
       .then((s) => {
         if (!cancelled) setStats(s)
       })
       .catch((err) => {
-        if (!cancelled) setFailure(describeFailure(err))
+        // A caller abort is navigation/retry housekeeping, not a failure.
+        if (cancelled || (err as Error)?.name === 'AbortError') return
+        setFailure(describeFailure(err))
       })
     // Checkpoint list is auxiliary navigation (links into /checkpoint/:id,
     // the per-checkpoint drill/report surface). Failure hides the section
     // instead of blocking the stats drill - same no-fabrication rule as the
     // forecast chips.
-    getAirportCheckpoints(code)
+    getAirportCheckpoints(code, { signal })
       .then((c) => {
         if (!cancelled) setCheckpoints(c)
       })
@@ -95,13 +114,14 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
     return () => {
       cancelled = true
     }
-  }, [code])
+  }, [code, startRequests])
 
   useEffect(() => load(), [load])
 
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
   useRefreshInterval(() => {
-    getAirportWaitStats(code)
+    const signal = startRequests()
+    getAirportWaitStats(code, { signal })
       .then(setStats)
       .catch(() => {})
   }, 60_000)
@@ -114,14 +134,14 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
       >
         ← All airports
       </button>
       <button
         type="button"
         onClick={() => openReportSheet(code)}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500/40 ml-2"
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 ml-2"
       >
         Report wait time
       </button>
@@ -133,7 +153,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             Retry
           </button>
@@ -214,7 +234,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                         ? `${spec.label}, latest wait ${formatMinutes(cp.latestWaitTimeMinutes)} reported ${age}${stale ? ' (stale)' : ''}`
                         : 'no reports yet'
                     }. Open checkpoint.`}
-                    className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                    className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-900">{cp.name}</span>

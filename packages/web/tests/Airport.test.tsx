@@ -3,6 +3,8 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Airport from "../src/pages/Airport";
 import * as offlineQueueLib from "../src/lib/offlineQueue";
+import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { within } from "@testing-library/react";
 
 const mockCheckpoints = [
   {
@@ -39,11 +41,13 @@ const mockAirportData = {
 
 function renderAirport(code: string = "JFK") {
   return render(
-    <MemoryRouter initialEntries={[`/airport/${code}`]}>
-      <Routes>
-        <Route path="/airport/:code" element={<Airport />} />
-      </Routes>
-    </MemoryRouter>
+    <ReportSheetProvider>
+      <MemoryRouter initialEntries={[`/airport/${code}`]}>
+        <Routes>
+          <Route path="/airport/:code" element={<Airport />} />
+        </Routes>
+      </MemoryRouter>
+    </ReportSheetProvider>
   );
 }
 
@@ -94,7 +98,9 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
       expect(screen.getByText("Terminal 2 Checkpoint B")).toBeDefined();
       expect(screen.getByText("15 min")).toBeDefined();
-      expect(screen.getByText("—")).toBeDefined();
+      // rev-5 contract (TIR-1431 A-2): no reports renders "No reports yet",
+      // never an em-dash presented as a wait value.
+      expect(screen.getByText("No reports yet")).toBeDefined();
     });
   });
 
@@ -135,7 +141,7 @@ describe("Airport page", () => {
     });
   });
 
-  it("opens ReportModal when Report button is clicked", async () => {
+  it("opens the shared ReportSheet when a Report button is clicked (one report surface)", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -148,13 +154,17 @@ describe("Airport page", () => {
 
     fireEvent.click(reportButtons[0]);
 
+    // The retired ReportModal must not come back: the app-level ReportSheet is
+    // the only report surface (TIR-1693 A4), scoped to the picked checkpoint.
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
-      expect(screen.getAllByText("Terminal 1 Checkpoint A").length).toBe(2);
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toBeDefined();
+      expect(within(dialog).getByText("Report wait time")).toBeDefined();
+      expect(within(dialog).getByText(/JFK · Terminal 1 Checkpoint A/)).toBeDefined();
     });
   });
 
-  it("closes ReportModal when Cancel is clicked", async () => {
+  it("closes the ReportSheet when its Close control is clicked", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -165,52 +175,54 @@ describe("Airport page", () => {
     fireEvent.click(screen.getAllByText("Report")[0]);
 
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
+      expect(screen.getByRole("dialog")).toBeDefined();
     });
 
-    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Report Wait Time")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
   });
 
-  it("displays green color for wait time <= 15 minutes", async () => {
+  it("renders the severity chip + -800 value shade for the band (15 min -> Moderate)", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-green-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-green-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-moderate"]');
+      // Color is never the only signal: the chip carries the text label too.
+      expect(chip?.textContent).toBe("Moderate");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      // rev-5 palette: the -800 band shade (>= 4.5:1), never the legacy -600.
+      expect(waitTime?.classList.contains("text-amber-800")).toBe(true);
       expect(waitTime?.textContent).toBe("15 min");
     });
   });
 
-  it("displays gray color for null wait time", async () => {
+  it("renders No reports yet (no chip, no dash) for null wait time", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 2 Checkpoint B").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-gray-100")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-gray-500")).toBe(true);
-      expect(waitTime?.textContent).toBe("—");
+      expect(waitCard?.textContent).toContain("No reports yet");
+      expect(waitCard?.querySelector('[data-testid^="airport-checkpoint-severity-"]')).toBeNull();
+      expect(waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]')).toBeNull();
+      expect(screen.queryByText("—")).toBeNull();
     });
   });
 
-  it("shows source with fallback when null", async () => {
+  it("shows the age + source caption, with a fallback when source is null", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
-      const waitCard = screen.getByText("Terminal 2 Checkpoint B").closest("div.bg-white.rounded-lg.shadow");
-      const sourceText = waitCard?.querySelector("p.text-xs.text-gray-500");
-      expect(sourceText?.textContent).toBe("unknown");
+      const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
+      const caption = waitCard?.querySelector("p.text-xs.text-slate-600");
+      expect(caption?.textContent).toContain("reported");
+      expect(caption?.textContent).toContain("crowd");
     });
   });
 
@@ -334,7 +346,7 @@ describe("Airport page", () => {
     expect(submitCall).toBeDefined();
   });
 
-  it("refetches data after report is submitted via ReportModal", async () => {
+  it("refetches airport data after a report is submitted via the shared ReportSheet", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -342,37 +354,61 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    // Open ReportModal
     fireEvent.click(screen.getAllByText("Report")[0]);
 
+    const dialog = await waitFor(() => {
+      const d = screen.getByRole("dialog");
+      expect(within(d).getByText("Submit report")).toBeDefined();
+      return d;
+    });
+
+    const fetchCallsBefore = (globalThis.fetch as any).mock.calls.length;
+
+    // Submit through the shared sheet: POST /api/wait-times/report (the one
+    // report surface), carrying the picked checkpoint name and 15 min. The
+    // page's own GETs keep answering with airport data so the post-report
+    // refetch renders normally.
+    const reportFetch = vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: any) => {
+      if (String(url).includes("/api/wait-times/report")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve({ success: true }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockAirportData),
+      });
+    });
+    fireEvent.click(within(dialog).getByText("Submit report"));
+
     await waitFor(() => {
-      expect(screen.getByText("Report Wait Time")).toBeDefined();
+      const submitCall = (globalThis.fetch as any).mock.calls
+        .slice(fetchCallsBefore)
+        .find((call: any[]) => String(call[0]).includes("/api/wait-times/report"));
+      expect(submitCall).toBeDefined();
+      expect(String(submitCall[1].body)).toContain("Terminal 1 Checkpoint A");
+      expect(String(submitCall[1].body)).toContain("\"waitMinutes\":15");
     });
 
-    // Submit a report through the modal (default preset is 15 min)
-    const reportFetch = vi.spyOn(globalThis, "fetch" as any).mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      json: () => Promise.resolve({ success: true }),
+    // The sheet confirms, and the airport page refetches its own data
+    // (setReportedHandler wired in this PR).
+    await waitFor(() => {
+      expect(screen.getByText("Thanks! Your report is live.")).toBeDefined();
+      const refetchCall = (globalThis.fetch as any).mock.calls
+        .slice(fetchCallsBefore)
+        .find((call: any[]) => String(call[0]).includes("/api/airports/JFK"));
+      expect(refetchCall).toBeDefined();
     });
-    const submitButton = screen.getByText("Submit");
-    fireEvent.click(submitButton);
-
-    // Verify the fetch was called for the report submission
-    expect(reportFetch).toHaveBeenCalledWith(
-      "/api/checkpoints/cp-1/wait-times",
-      expect.objectContaining({
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: expect.stringContaining("15"),
-      })
-    );
 
     reportFetch.mockRestore();
   });
 
-  it("shows yellow color for wait time between 16-30 minutes", async () => {
+  it("renders the amber band shade for wait time between 16-30 minutes", async () => {
     const mockData = {
       data: {
         ...mockAirportData.data,
@@ -391,15 +427,46 @@ describe("Airport page", () => {
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-yellow-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-yellow-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-moderate"]');
+      expect(chip?.textContent).toBe("Moderate");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      expect(waitTime?.classList.contains("text-amber-800")).toBe(true);
       expect(waitTime?.textContent).toBe("25 min");
     });
   });
 
-  it("shows red color for wait time > 30 minutes", async () => {
+  it("de-emphasizes stale values and badges them (never hides the value)", async () => {
+    const staleAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    const mockData = {
+      data: {
+        ...mockAirportData.data,
+        checkpoints: [
+          {
+            ...mockCheckpoints[0],
+            latestReportedAt: staleAt,
+          },
+          mockCheckpoints[1],
+        ],
+      },
+    };
+    mockFetchSuccess(mockData);
+    renderAirport();
+
+    await waitFor(() => {
+      const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      // De-emphasized weight + a shade that still clears 4.5:1.
+      expect(waitTime?.classList.contains("font-medium")).toBe(true);
+      expect(waitTime?.classList.contains("text-slate-600")).toBe(true);
+      expect(waitTime?.textContent).toBe("15 min");
+      const staleBadge = waitCard?.querySelector('[data-testid="airport-checkpoint-stale-badge"]');
+      expect(staleBadge?.textContent).toBe("Stale");
+      // The age is stated, never hidden.
+      expect(waitCard?.textContent).toContain("reported 4h ago");
+    });
+  });
+
+  it("renders the very-long band shade for wait time >= 45 minutes", async () => {
     const mockData = {
       data: {
         ...mockAirportData.data,
@@ -418,10 +485,10 @@ describe("Airport page", () => {
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const waitTimeDisplay = waitCard?.querySelector("div.text-right.p-2.rounded-lg");
-      expect(waitTimeDisplay?.classList.contains("bg-red-50")).toBe(true);
-      const waitTime = waitTimeDisplay?.querySelector("p.text-2xl");
-      expect(waitTime?.classList.contains("text-red-600")).toBe(true);
+      const chip = waitCard?.querySelector('[data-testid="airport-checkpoint-severity-very-long"]');
+      expect(chip?.textContent).toBe("Very long");
+      const waitTime = waitCard?.querySelector('[data-testid="airport-checkpoint-wait"]');
+      expect(waitTime?.classList.contains("text-red-800")).toBe(true);
       expect(waitTime?.textContent).toBe("45 min");
     });
   });

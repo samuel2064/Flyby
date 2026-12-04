@@ -38,7 +38,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
                 this.setState({ hasError: false, error: null });
                 window.location.href = "/";
               }}
-              className="bg-brand text-white px-6 py-2 rounded-lg hover:bg-brandDark transition font-medium"
+              className="bg-brand text-white px-6 py-2 rounded-lg hover:bg-brandDark transition font-medium min-h-11 focus:outline-none focus:ring-2 focus:ring-white"
             >
               Go to Home
             </button>

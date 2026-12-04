@@ -11,6 +11,10 @@ export interface SeveritySpec {
   // always rendered next to the chip (a11y requirement from the design brief).
   chipClass: string
   badgeClass: string
+  // Wait-value text color: the severity band shade, every one >= 4.5:1 on the
+  // white card (TIR-1660 G2, matches the live deploy tree). Staleness is
+  // de-emphasized by the "Stale" badge, never by low-contrast numbers.
+  valueClass: string
 }
 
 export const SEVERITY_SPECS: Record<Severity, SeveritySpec> = {
@@ -18,26 +22,31 @@ export const SEVERITY_SPECS: Record<Severity, SeveritySpec> = {
     label: 'Short',
     chipClass: 'bg-emerald-100 text-emerald-800',
     badgeClass: 'bg-emerald-500',
+    valueClass: 'text-emerald-800',
   },
   moderate: {
     label: 'Moderate',
     chipClass: 'bg-amber-100 text-amber-800',
     badgeClass: 'bg-amber-500',
+    valueClass: 'text-amber-800',
   },
   long: {
     label: 'Long',
     chipClass: 'bg-orange-100 text-orange-800',
     badgeClass: 'bg-orange-500',
+    valueClass: 'text-orange-800',
   },
   'very-long': {
     label: 'Very long',
     chipClass: 'bg-red-100 text-red-800',
     badgeClass: 'bg-red-500',
+    valueClass: 'text-red-800',
   },
   'no-data': {
     label: 'No data',
     chipClass: 'bg-slate-100 text-slate-600',
     badgeClass: 'bg-slate-300',
+    valueClass: 'text-slate-600',
   },
 }
 

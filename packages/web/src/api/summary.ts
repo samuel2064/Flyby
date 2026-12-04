@@ -55,8 +55,8 @@ export function getWaitTimesSummary(): Promise<WaitTimesSummary> {
   return apiFetch<WaitTimesSummary>('/api/wait-times/summary')
 }
 
-export function getAirportWaitStats(code: string): Promise<AirportStats> {
-  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`)
+export function getAirportWaitStats(code: string, init?: RequestInit): Promise<AirportStats> {
+  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`, init)
 }
 
 // GET /api/checkpoints/airport/:code — per-checkpoint list with latest wait
@@ -78,8 +78,9 @@ export interface AirportCheckpointView {
   estimatedWaitTimeMinutes: number | null
 }
 
-export function getAirportCheckpoints(code: string): Promise<AirportCheckpointView[]> {
+export function getAirportCheckpoints(code: string, init?: RequestInit): Promise<AirportCheckpointView[]> {
   return apiFetch<{ data: AirportCheckpointView[] }>(
-    `/api/checkpoints/airport/${encodeURIComponent(code)}`
+    `/api/checkpoints/airport/${encodeURIComponent(code)}`,
+    init
   ).then((r) => r.data)
 }

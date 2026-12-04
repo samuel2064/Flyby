@@ -7,6 +7,7 @@ import {
   isStale,
   severityFor,
   sortBySeverity,
+  SEVERITY_SPECS,
   STALE_AFTER_MS,
 } from '../src/lib/dashboard'
 import type { AirportSummary } from '../src/api/summary'
@@ -39,6 +40,28 @@ describe('severityFor', () => {
   it('treats non-finite values as no-data', () => {
     expect(severityFor(Number.NaN)).toBe('no-data')
     expect(severityFor(Infinity)).toBe('no-data')
+  })
+})
+
+describe('SEVERITY_SPECS (rev-5 palette, TIR-1693)', () => {
+  it('value shades are the -800 band colors, never the legacy -600', () => {
+    expect(SEVERITY_SPECS.short.valueClass).toBe('text-emerald-800')
+    expect(SEVERITY_SPECS.moderate.valueClass).toBe('text-amber-800')
+    expect(SEVERITY_SPECS.long.valueClass).toBe('text-orange-800')
+    expect(SEVERITY_SPECS['very-long'].valueClass).toBe('text-red-800')
+    expect(SEVERITY_SPECS['no-data'].valueClass).toBe('text-slate-600')
+  })
+
+  it('chip carries a text label (color is never the only signal)', () => {
+    expect(SEVERITY_SPECS.short.label).toBe('Short')
+    expect(SEVERITY_SPECS.moderate.label).toBe('Moderate')
+    expect(SEVERITY_SPECS.long.label).toBe('Long')
+    expect(SEVERITY_SPECS['very-long'].label).toBe('Very long')
+    expect(SEVERITY_SPECS['no-data'].label).toBe('No data')
+    for (const spec of Object.values(SEVERITY_SPECS)) {
+      expect(spec.chipClass).toMatch(/text-(emerald|amber|orange|red|slate)-800|text-slate-600/)
+      expect(spec.badgeClass).not.toBe('')
+    }
   })
 })
 

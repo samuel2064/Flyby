@@ -329,7 +329,7 @@ describe("Dashboard page", () => {
     });
   });
 
-  it("renders red accuracy color for low accuracy (< 40) in summary card", async () => {
+  it("renders red-800 accuracy color for low accuracy (< 40) in summary card (>= 4.5:1)", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -346,11 +346,11 @@ describe("Dashboard page", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("35%")).toHaveClass("text-red-600");
+      expect(screen.getByText("35%")).toHaveClass("text-red-800");
     });
   });
 
-  it("renders yellow accuracy color for medium accuracy (40-69) in summary card", async () => {
+  it("renders amber-800 accuracy color for medium accuracy (40-69) in summary card (>= 4.5:1)", async () => {
     const yellowData = {
       data: {
         ...mockDashboardDataLowAccuracy.data,
@@ -373,11 +373,11 @@ describe("Dashboard page", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("55%")).toHaveClass("text-yellow-600");
+      expect(screen.getByText("55%")).toHaveClass("text-amber-800");
     });
   });
 
-  it("renders green accuracy color for high accuracy (>= 70) in summary card", async () => {
+  it("renders emerald-800 accuracy color for high accuracy (>= 70) in summary card (>= 4.5:1)", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -394,7 +394,7 @@ describe("Dashboard page", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("85%")).toHaveClass("text-green-600");
+      expect(screen.getByText("85%")).toHaveClass("text-emerald-800");
     });
   });
 

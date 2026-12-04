@@ -51,7 +51,7 @@ export function OnboardingStep({
         <button
           type="button"
           onClick={secondaryAction.onClick}
-          className="mt-4 text-sm text-gray-600 dark:text-gray-300 underline hover:no-underline"
+          className="mt-4 text-sm text-gray-600 dark:text-gray-300 underline hover:no-underline min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           {secondaryAction.label}
         </button>
