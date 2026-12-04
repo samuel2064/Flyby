@@ -122,7 +122,13 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(airport)}
               className={`flex h-12 w-full cursor-pointer items-center justify-between px-4 text-left text-base focus:outline-none focus:ring-2 focus:ring-brand-500 ${
-                index === activeIndex ? 'bg-brand-50' : 'bg-white'
+                // TIR-1757 follow-up (Pattern L-3): the input keeps DOM focus
+                // for the whole interaction, so a `focus:` ring never paints on
+                // the row. The keyboard highlight was the tint alone, and
+                // brand-50 on white is 1.07:1 - below the 3:1 floor for a
+                // non-text indicator. brand-500 on brand-50 is 4.38:1, so the
+                // 2px ring belongs on the highlighted row itself.
+                index === activeIndex ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white'
               }`}
             >
               <span className="shrink-0">
