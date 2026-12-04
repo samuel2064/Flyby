@@ -1226,6 +1226,73 @@ test('alias DELETE enforces the ownership guard on mismatched X-User-Id', async 
   assert.equal(okDel.status, 200);
 });
 
+// --- TIR-1690: preference routes fail closed in production -------------------
+// These tests use only the isolated in-memory store. The listener is destroyed
+// after the suite, so no preference fixture survives the test run.
+test('production disables cross-user preference reads and writes without changing stored prefs', async () => {
+  await ready;
+  const path = '/api/notifications/preferences/security-pref-victim';
+  const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.NODE_ENV;
+  try {
+    const seed = await fetch(`${BASE}${path}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thresholdMinutes: 45 }),
+    });
+    assert.equal(seed.status, 200);
+    assert.equal((await seed.json()).thresholdMinutes, 45);
+
+    process.env.NODE_ENV = 'production';
+    const crossUserRead = await fetch(`${BASE}${path}`, {
+      headers: { 'X-User-Id': 'security-pref-attacker' },
+    });
+    assert.equal(crossUserRead.status, 404);
+    assert.equal((await crossUserRead.json()).error, 'not_found');
+
+    const crossUserWrite = await fetch(`${BASE}${path}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'security-pref-attacker' },
+      body: JSON.stringify({ thresholdMinutes: 99, enabled: false }),
+    });
+    assert.equal(crossUserWrite.status, 404);
+    assert.equal((await crossUserWrite.json()).error, 'not_found');
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+
+  const after = await fetch(`${BASE}${path}`);
+  assert.equal(after.status, 200);
+  const prefsAfter = await after.json();
+  assert.equal(prefsAfter.thresholdMinutes, 45);
+  assert.equal(prefsAfter.enabled, true);
+});
+
+test('production disables every global preference mutation alias without changing shared prefs', async () => {
+  await ready;
+  const before = await (await fetch(`${BASE}/api/preferences`)).json();
+  const originalNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    for (const path of ['/api/notifications/preferences', '/api/notifications/prefs', '/api/preferences']) {
+      const res = await fetch(`${BASE}${path}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false, minWaitChange: 99 }),
+      });
+      assert.equal(res.status, 404, `${path} must be disabled in production`);
+      assert.deepEqual(await res.json(), { error: 'not_found', path });
+    }
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  }
+
+  const after = await (await fetch(`${BASE}/api/preferences`)).json();
+  assert.deepEqual(after, before);
+});
+
 // --- TIR-321: GET /api/airports/:id/wait-stats --------------------------------
 // Per-airport anonymous aggregates for the Phase 2 dashboard. Endpoint tests
 // run in in-memory mode (no persisted reports) so they assert the sane empty
