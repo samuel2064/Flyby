@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   apiFetch,
+  AbortError,
   ApiError,
+  isAbortError,
   NetworkError,
   RequestTimeoutError,
   DEFAULT_API_TIMEOUT_MS,
@@ -98,5 +100,55 @@ describe('apiFetch', () => {
     await expect(pending.catch((err) => (err as NetworkError).cause)).resolves.toMatchObject({
       name: 'AbortError',
     })
+  })
+
+  // TIR-1683: the navigation-abort path must be recognisable as a
+  // cancellation (and not a timeout) by the callers that swallow it.
+  it('surfaces a caller-supplied abort as an abort, not a RequestTimeoutError', async () => {
+    const controller = new AbortController()
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        })
+      }),
+    ) as unknown as typeof fetch
+
+    const pending = apiFetch('/api/test', { signal: controller.signal }).catch((err) => err)
+    controller.abort()
+    const err = await pending
+    expect(err).not.toBeInstanceOf(RequestTimeoutError)
+    expect(isAbortError(err)).toBe(true)
+  })
+
+  it('AbortError is a NetworkError carrying an AbortError cause', () => {
+    const err = new AbortError()
+    expect(err).toBeInstanceOf(NetworkError)
+    expect(isAbortError(err)).toBe(true)
+    expect((err.cause as Error).name).toBe('AbortError')
+  })
+
+  it('isAbortError is false for timeouts, HTTP and generic errors', () => {
+    expect(isAbortError(new RequestTimeoutError(30_000))).toBe(false)
+    expect(isAbortError(new ApiError(500, null))).toBe(false)
+    expect(isAbortError(new NetworkError('Network request failed', new TypeError('failed')))).toBe(
+      false,
+    )
+    expect(isAbortError('nope')).toBe(false)
+  })
+
+  it('aborts the underlying fetch when the caller signal is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    let fetchSignal: AbortSignal | null | undefined
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
+      fetchSignal = init?.signal
+      return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+    }) as unknown as typeof fetch
+
+    const pending = apiFetch('/api/test', { signal: controller.signal }).catch((err) => err)
+    const err = await pending
+    expect(isAbortError(err)).toBe(true)
+    expect(fetchSignal?.aborted).toBe(true)
   })
 })

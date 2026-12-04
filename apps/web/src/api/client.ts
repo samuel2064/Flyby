@@ -50,6 +50,23 @@ export class RequestTimeoutError extends NetworkError {
   }
 }
 
+// A request cancelled by a caller-supplied signal (TIR-1683): a route change,
+// an abandoned load. Distinct from RequestTimeoutError - a cancelled load is
+// not a cold start, so it must never trigger the retry backoff.
+export class AbortError extends NetworkError {
+  constructor(message = 'Request aborted') {
+    super(message, new DOMException('The operation was aborted.', 'AbortError'))
+    this.name = 'AbortError'
+  }
+}
+
+// True when err is a cancellation (caller-supplied signal), not a timeout.
+export function isAbortError(err: unknown): boolean {
+  if (err instanceof AbortError) return true
+  const cause = (err as NetworkError | undefined)?.cause
+  return cause instanceof Error && cause.name === 'AbortError'
+}
+
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
