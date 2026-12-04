@@ -163,3 +163,30 @@ describe('airport search dropdown (TIR-1757, design Screen D)', () => {
     expect(contrastRatio('#475569', '#eef7ff')).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+describe('dashboard error announcement (TIR-1757 D-5)', () => {
+  // D-5: the dashboard error card renders "Could not load the dashboard."
+  // but announced nothing. The only live region on the page is the status
+  // line, which goes EMPTY on error, so the failure was silent to a screen
+  // reader. AirportDetail already announces with role="alert" (TIR-1757 D-5,
+  // live surface sweep 2026-12-04); the dashboard must match it.
+  it('the dashboard error card carries role="alert"', () => {
+    const errorCard = dashboardSource.match(
+      /state === 'error'[\s\S]*?<\/div>/,
+    )?.[0]
+    expect(errorCard, 'Dashboard: error card block not found').toBeDefined()
+    expect(errorCard, 'Dashboard: error card without role="alert"').toMatch(/role="alert"/)
+    expect(errorCard, 'Dashboard: error card text missing').toMatch(
+      /Could not load the dashboard/,
+    )
+  })
+
+  it('both cards that fail async loads announce (AirportDetail + Dashboard)', () => {
+    for (const [name, source] of [
+      ['components/AirportDetail.tsx', airportDetailSource],
+      ['components/Dashboard.tsx', dashboardSource],
+    ]) {
+      expect(source, `${name}: no role="alert" on a failure card`).toMatch(/role="alert"/)
+    }
+  })
+})
