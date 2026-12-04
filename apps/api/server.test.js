@@ -1914,6 +1914,256 @@ test('DB-path subscription deletion carries id AND capability in one predicate (
   }
 });
 
+// --- TIR-1753: real web-push delivery ------------------------------------------
+// Subscriptions were stored but nothing ever sent a push message. These tests
+// exercise the delivery machinery through a stubbed transport (no real push
+// service in CI) and must restore the shared seams/env afterwards.
+
+const TIR1753_ENV = {
+  VAPID_PUBLIC_KEY: 'BCk8ZxoXeDsnZCZYoBqkjUpE6hXCSqd1pYbbB-VDdQlfpQ3HApmBuhqFyX6SCpZzVI5BvBrloTVdjOiT3bw3k7E',
+  VAPID_PRIVATE_KEY: 'ci-test-only-not-a-real-key',
+};
+const TIR1753_ENV_KEYS = Object.keys(TIR1753_ENV);
+
+function enableTestPush() {
+  for (const key of TIR1753_ENV_KEYS) process.env[key] = TIR1753_ENV[key];
+}
+
+function disableTestPush() {
+  for (const key of TIR1753_ENV_KEYS) delete process.env[key];
+  __testHooks.setPushTransport(null);
+}
+
+// Subscribe through the public API (in-memory mode) with a unique endpoint.
+// `airportId` defaults to apt-jfk; the fan-out tests use apt-sea so the
+// subscriber list is a clean slate (earlier tests subscribe JFK fixtures).
+async function subscribeTIR1753(endpointSuffix, userId, airportId = 'apt-jfk') {
+  const res = await fetch(`${BASE}/api/subscriptions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      endpoint: `https://fcm.googleapis.com/fcm/send/${endpointSuffix}`,
+      p256dh: `BK_${endpointSuffix}`,
+      auth: `auth_${endpointSuffix}`,
+      airportId,
+      ...(userId ? { userId } : {}),
+    }),
+  });
+  assert.equal(res.status, 201);
+  return res.json();
+}
+
+test('trigger without push keys keeps the SSE-only contract (no push attempt)', async () => {
+  await ready;
+  disableTestPush();
+  const sub = await subscribeTIR1753('tir1753-unconfigured', 'tir1753-unconfigured-user');
+  const res = await fetch(`${BASE}/api/notifications/trigger`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subscriptionId: sub.id, payload: { title: 'T', body: 'B' } }),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.sent, true);
+  assert.ok(body.messageId, 'flat contract keeps messageId');
+  assert.equal(body.push.attempted, false, 'unset keys must be reported as a non-attempt');
+  assert.equal(body.push.reason, 'push_not_configured');
+});
+
+test('trigger delivers a real push payload to the targeted subscription (TIR-1753)', async () => {
+  await ready;
+  enableTestPush();
+  const sends = [];
+  __testHooks.setPushTransport(async (target, payload) => {
+    sends.push({ target, payload });
+  });
+  try {
+    const sub = await subscribeTIR1753('tir1753-deliver', 'tir1753-deliver-user');
+    const res = await fetch(`${BASE}/api/notifications/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscriptionId: sub.id,
+        payload: { title: 'Gate call', body: 'Security wait is short', data: { hello: 1 } },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.push.attempted, true);
+    assert.equal(body.push.sent, true);
+    assert.equal(sends.length, 1, 'exactly one push send for the targeted subscription');
+    assert.equal(sends[0].target.endpoint, sub.endpoint);
+    assert.equal(sends[0].target.keys.p256dh, `BK_tir1753-deliver`);
+    assert.equal(sends[0].target.keys.auth, `auth_tir1753-deliver`);
+    const delivered = JSON.parse(sends[0].payload);
+    assert.equal(delivered.title, 'Gate call');
+    assert.equal(delivered.body, 'Security wait is short');
+    assert.equal(delivered.subscriptionId, sub.id);
+    assert.equal(delivered.data.hello, 1);
+  } finally {
+    disableTestPush();
+  }
+});
+
+test('an expired push endpoint (410/404) removes the subscription (TIR-1753)', async () => {
+  await ready;
+  enableTestPush();
+  __testHooks.setPushTransport(async () => {
+    const err = new Error('push service: subscription gone');
+    err.statusCode = 410;
+    throw err;
+  });
+  try {
+    const sub = await subscribeTIR1753('tir1753-expired', 'tir1753-expired-user');
+    const res = await fetch(`${BASE}/api/notifications/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscriptionId: sub.id, payload: { title: 'T', body: 'B' } }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.push.expired, true);
+    assert.equal(body.push.statusCode, 410);
+    // The dead subscription must leave every list surface.
+    const list = await (await fetch(`${BASE}/api/subscriptions`)).json();
+    assert.ok(
+      !list.subscriptions.some((s) => s.id === sub.id),
+      'expired subscription is cleaned up after a 410',
+    );
+  } finally {
+    disableTestPush();
+  }
+});
+
+test('accepted reports fan out real pushes honoring subscriber preferences (TIR-1753)', async () => {
+  await ready;
+  enableTestPush();
+  const sends = [];
+  __testHooks.setPushTransport(async (target, payload) => {
+    sends.push({ target, payload });
+  });
+  try {
+    // Assert against sends targeting THIS test's subscription only: other
+    // tests may leave live subscriber fixtures behind (default prefs), and
+    // the fan-out legitimately reaches them too.
+    const mine = () => sends.filter((s) => s.target.endpoint === sub.endpoint);
+    const sub = await subscribeTIR1753('tir1753-fanout', 'fanout-prefs-user', 'apt-sea');
+    // Deterministic prefs: DND disabled (start == end), threshold 30, hourly.
+    // Hourly comes first so its cooldown is observable before any realtime
+    // push resets the "last push" clock.
+    const prefsRes = await fetch(`${BASE}/api/notifications/preferences/fanout-prefs-user`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dndStart: '00:00', dndEnd: '00:00', thresholdMinutes: 30, frequency: 'hourly', enabled: true }),
+    });
+    assert.equal(prefsRes.status, 200);
+
+    // Above threshold -> the first qualifying report pushes with the real
+    // report payload.
+    const above = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-1' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 45 }),
+    });
+    assert.equal(above.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 1, 'a qualifying report notifies the subscribed traveler');
+    const delivered = JSON.parse(mine()[0].payload);
+    assert.equal(delivered.data.airport, 'SEA');
+    assert.equal(delivered.data.waitMinutes, 45);
+    assert.equal(delivered.data.reportId, (await above.json()).id);
+
+    // A second qualifying report inside the hourly cooldown stays silent.
+    const hourly2 = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-2' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 55 }),
+    });
+    assert.equal(hourly2.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 1, 'the hourly frequency cooldown suppresses repeat pushes');
+
+    // Disabled subscriber -> no push even above threshold.
+    await fetch(`${BASE}/api/notifications/preferences/fanout-prefs-user`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    const off = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-3' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 60 }),
+    });
+    assert.equal(off.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 1, 'a disabled subscriber receives nothing');
+
+    // Re-enable on realtime frequency -> the next qualifying report pushes.
+    await fetch(`${BASE}/api/notifications/preferences/fanout-prefs-user`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true, frequency: 'realtime' }),
+    });
+    const live = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-4' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 65 }),
+    });
+    assert.equal(live.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 2, 'a re-enabled realtime subscriber is notified again');
+
+    // Below threshold -> silent.
+    const below = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-5' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 10 }),
+    });
+    assert.equal(below.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 2, 'reports below the subscriber threshold stay silent');
+
+    // DND covering the whole day -> silent again.
+    await fetch(`${BASE}/api/notifications/preferences/fanout-prefs-user`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ frequency: 'realtime', dndStart: '00:00', dndEnd: '23:59' }),
+    });
+    const dnd = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'fanout-reporter-6' },
+      body: JSON.stringify({ airport: 'SEA', checkpoint: 'Main', waitMinutes: 70 }),
+    });
+    assert.equal(dnd.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(mine().length, 2, 'a subscriber inside a do-not-disturb window stays silent');
+  } finally {
+    disableTestPush();
+  }
+});
+
+test('push fan-out never fires when push keys are unset (TIR-1753)', async () => {
+  await ready;
+  disableTestPush();
+  const sends = [];
+  __testHooks.setPushTransport(async (target, payload) => {
+    sends.push({ target, payload });
+  });
+  try {
+    await subscribeTIR1753('tir1753-nokeys-fanout', 'nokeys-fanout-user');
+    const res = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'nokeys-fanout-reporter' },
+      body: JSON.stringify({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 80 }),
+    });
+    assert.equal(res.status, 201);
+    await __testHooks.awaitReportPush();
+    assert.equal(sends.length, 0, 'unconfigured environments keep the report path push-free');
+  } finally {
+    disableTestPush();
+  }
+});
+
 // --- TIR-391: per-IP abuse ceiling (identity rotation no longer scales) -------
 // NOTE: this test intentionally saturates the 127.0.0.1 per-IP window and MUST
 // stay last in the file - every earlier report POST shares the same window.
