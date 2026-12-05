@@ -162,6 +162,24 @@ describe('airport search dropdown (TIR-1757, design Screen D)', () => {
     expect(contrastRatio('#64748b', '#eef7ff')).toBeLessThan(4.5)
     expect(contrastRatio('#475569', '#eef7ff')).toBeGreaterThanOrEqual(4.5)
   })
+
+  it('the highlighted option row carries the ring itself, not only a focus: ring', () => {
+    // Pattern L-3, post-deploy residual: the input keeps DOM focus for the
+    // whole interaction, so `focus:ring-*` never paints on the row and the
+    // keyboard highlight was the tint alone. brand-50 on white is 1.07:1 -
+    // below the 3:1 floor for a non-text indicator - while brand-500 on
+    // brand-50 is 4.38:1. The ring belongs on the highlighted row.
+    const optionBlocks = (airportSearchSource.match(/<li\b[\s\S]*?<\/li>/g) ?? []).filter((block) =>
+      /role="option"/.test(block),
+    )
+    expect(optionBlocks.length, 'AirportSearch: no role="option" rows found').toBeGreaterThan(0)
+    for (const block of optionBlocks) {
+      expect(block, 'AirportSearch: option row without a ring width').toMatch(/\bring-\d/)
+      expect(block, 'AirportSearch: option row without the brand-500 system ring').toMatch(
+        /\bring-brand-500\b/,
+      )
+    }
+  })
 })
 
 describe('dashboard error announcement (TIR-1757 D-5)', () => {
