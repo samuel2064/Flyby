@@ -35,4 +35,42 @@ describe('parseRoute', () => {
     expect(parseRoute('/join/')).toEqual({ view: 'reporter' })
     expect(parseRoute('/reporter')).toEqual({ view: 'reporter' })
   })
+
+  it('opens the report sheet on arrival for ?report=1 on an airport route (TIR-1779)', () => {
+    expect(parseRoute('/airports/SEA', '?report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+    // Plural/singular and lowercase codes keep working with the flag.
+    expect(parseRoute('/airport/atl', '?report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'ATL',
+      openReport: 'ATL',
+    })
+    // Real funnel links carry campaign params alongside the flag.
+    expect(parseRoute('/airports/SEA', '?report=1&utm_source=reddit')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+    // The raw search string without the leading '?' also parses.
+    expect(parseRoute('/airports/SEA', 'report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+  })
+
+  it('only opens the sheet for the exact report=1 flag', () => {
+    expect(parseRoute('/airports/SEA', '?report=0')).toEqual({ view: 'airport', airportCode: 'SEA' })
+    expect(parseRoute('/airports/SEA', '?report=true')).toEqual({ view: 'airport', airportCode: 'SEA' })
+    expect(parseRoute('/airports/SEA')).toEqual({ view: 'airport', airportCode: 'SEA' })
+  })
+
+  it('ignores the report flag anywhere but an airport route', () => {
+    expect(parseRoute('/', '?report=1')).toEqual({ view: 'dashboard' })
+    expect(parseRoute('/search', '?report=1')).toEqual({ view: 'search' })
+    expect(parseRoute('/join', '?report=1')).toEqual({ view: 'reporter' })
+  })
 })

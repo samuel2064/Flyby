@@ -129,6 +129,19 @@ export default function App() {
     setReportTarget({ airportCode, checkpoint })
   }, [])
 
+  // TIR-1779 deep link: `/airports/:code?report=1` (the link the recruitment
+  // funnel shares) opens the 10-second report sheet on arrival, so a traveler
+  // lands straight in the flow instead of hunting for the report button. Read
+  // once at mount and keyed on that value: data polls, SSE ticks and
+  // popstate must never re-open a sheet the traveler just closed.
+  const [deepLinkReportCode] = useState<string | null>(
+    () => parseRoute(window.location.pathname, window.location.search).openReport ?? null,
+  )
+
+  useEffect(() => {
+    if (deepLinkReportCode) openReportSheet(deepLinkReportCode)
+  }, [deepLinkReportCode, openReportSheet])
+
   // Landing-page airport cards: go straight to the airport drill with the
   // report sheet open (the converged tree's `?report=1` deep link).
   const pickAirportAndReport = useCallback(
