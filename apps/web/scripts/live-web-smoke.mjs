@@ -9,8 +9,8 @@
  *
  * Design rules (both directions matter):
  *  - Real failures MUST fail the job (a broken PWA is not launch-quality).
- *  - Trust-contract variation (an airport having no data yet, so no chips)
- *    must NOT fail the job - that is a data state, not a defect.
+ *  - Trust-contract variation (an airport having no data yet, so no chips
+ *    or no cards) must NOT fail the job - that is a data state, not a defect.
  *  - Render cold starts / transient deploys are tolerated with 3 attempts
  *    (45s apart), matching the existing probe cushioning.
  */
@@ -34,6 +34,24 @@ async function openSearchTab(page) {
   const tab = page.getByRole('button', { name: 'Search & Report' })
   await tab.waitFor({ state: 'visible', timeout: 60_000 })
   await tab.click()
+}
+
+// Checkpoint cards render per live report, so a swept-empty wait-times table is
+// a valid product state: the view settles to its honest no-data state ("No
+// checkpoints reported at <CODE> yet." + "Be the first to report a wait
+// time.") with zero <article> cards. Production was in exactly that state on
+// 2026-12-05 12:37Z/12:45Z (QA TIR-1793 probe measured the table empty at
+// 11:26Z), and an unconditional `article` wait then timed out and failed
+// unrelated PRs (runs 469/470) for correct behaviour. Either outcome resolves
+// the view; a view that shows neither stays a real failure (still times out).
+async function waitForCardsOrEmptyState(page, timeout = 60_000) {
+  await page.waitForFunction(
+    () => Boolean(
+      document.querySelector('article') ||
+        /No checkpoints reported|Be the first to report/.test(document.body.innerText),
+    ),
+    { timeout },
+  )
 }
 
 async function verifyPwaAssets(page) {
@@ -172,11 +190,12 @@ async function attempt(n) {
     await openSearchTab(page)
     await page.waitForSelector('#airport-search', { state: 'visible', timeout: 60_000 })
 
-    // Default airport (SEA): checkpoint cards must render
-    await page.waitForSelector('article', { timeout: 60_000 })
+    // Default airport (SEA): checkpoint cards render, or the view settles to
+    // the honest no-data state (see waitForCardsOrEmptyState).
+    await waitForCardsOrEmptyState(page)
     const cards = await page.locator('article').count()
-    if (cards < 1) fail(`default airport rendered ${cards} cards (expected >= 1)`)
-    console.log(`  cards: ${cards}`)
+    if (cards > 0) console.log(`  cards: ${cards}`)
+    else console.log('  cards: 0 (honest no-data state)')
 
     // Forecast enrichment must settle: after the batched forecasts call the
     // UI either shows chips (data exists) or has resolved to no skeletons and
@@ -260,7 +279,7 @@ async function attempt(n) {
     await page.reload({ waitUntil: 'domcontentloaded' })
     // A reload resets the SPA to the Dashboard tab; re-enter Search & Report.
     await openSearchTab(page)
-    await page.waitForSelector('article', { timeout: 60_000 })
+    await waitForCardsOrEmptyState(page)
     await page.context().setOffline(true)
     await page.reload({ waitUntil: 'domcontentloaded' })
     // Offline: the SW-cached shell must mount. Navigating the shell offline is
