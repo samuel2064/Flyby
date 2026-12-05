@@ -14,16 +14,19 @@ import { InstallPrompt } from './components/InstallPrompt'
 import { SkeletonCard } from './components/SkeletonCard'
 import { Dashboard } from './components/Dashboard'
 import { AirportDetail } from './components/AirportDetail'
+import { ReporterRecruit } from './components/ReporterRecruit'
 import { getWaitTimesSummary } from './api/summary'
 import type { AirportSummary } from './api/summary'
 
 // Tabs (TIR-317): dashboard is the default landing view; the original
-// search-and-report flow lives under its own tab, untouched.
-type Tab = 'dashboard' | 'search'
+// search-and-report flow lives under its own tab, untouched. TIR-1779 adds
+// the reporter recruitment tab.
+type Tab = 'dashboard' | 'search' | 'reporter'
 
 // URL-based views (TIR-405 Task 7): / → dashboard, /search → search,
-// /airport/:code → per-airport drill. Shareable + back/forward via history API.
-type View = 'dashboard' | 'search' | 'airport'
+// /airport/:code → per-airport drill, /join → reporter recruitment
+// (TIR-1779). Shareable + back/forward via history API.
+type View = 'dashboard' | 'search' | 'airport' | 'reporter'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard')
@@ -71,6 +74,10 @@ export default function App() {
           setDetailAirport(summary)
           setTab('dashboard')
         }
+      } else if (route.view === 'reporter') {
+        setView('reporter')
+        setTab('reporter')
+        setDetailAirport(null)
       } else {
         setView('dashboard')
         setTab('dashboard')
@@ -110,9 +117,27 @@ export default function App() {
     setDetailAirport(null)
   }, [])
 
+  // TIR-1779: reporter recruitment landing (/join).
+  const navigateToReporter = useCallback(() => {
+    window.history.pushState({}, '', '/join')
+    setView('reporter')
+    setTab('reporter')
+    setDetailAirport(null)
+  }, [])
+
   const openReportSheet = useCallback((airportCode: string, checkpoint?: string) => {
     setReportTarget({ airportCode, checkpoint })
   }, [])
+
+  // Landing-page airport cards: go straight to the airport drill with the
+  // report sheet open (the converged tree's `?report=1` deep link).
+  const pickAirportAndReport = useCallback(
+    (code: string) => {
+      navigateToAirport(code)
+      openReportSheet(code.toUpperCase())
+    },
+    [navigateToAirport, openReportSheet]
+  )
 
   const closeReportSheet = useCallback(() => {
     setReportTarget(null)
@@ -132,11 +157,12 @@ export default function App() {
             </svg>
             <span className="text-lg font-bold tracking-tight">Flyby</span>
           </div>
-          <nav aria-label="Views" className="flex gap-1 rounded-full bg-white/10 p-1">
+          <nav aria-label="Views" className="flex flex-wrap gap-1 rounded-full bg-white/10 p-1">
             {(
               [
                 ['dashboard', 'Dashboard'],
                 ['search', 'Search & Report'],
+                ['reporter', 'Reporters'],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -147,6 +173,8 @@ export default function App() {
                   setTab(value)
                   if (value === 'search') {
                     navigateToSearch()
+                  } else if (value === 'reporter') {
+                    navigateToReporter()
                   } else {
                     navigateToDashboard()
                   }
@@ -170,7 +198,9 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pb-16 sm:px-6">
-        {view === 'airport' && detailAirport ? (
+        {view === 'reporter' ? (
+          <ReporterRecruit onPickAirport={pickAirportAndReport} onViewDashboard={navigateToDashboard} />
+        ) : view === 'airport' && detailAirport ? (
           <AirportDetail
             summary={detailAirport}
             onBack={navigateToDashboard}
