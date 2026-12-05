@@ -76,7 +76,9 @@ test.describe("Reporter recruitment landing", () => {
     // The 10-second flow: wait preset -> lane -> submit.
     await sheet.getByRole("radio", { name: "15" }).click();
     await sheet.getByRole("button", { name: "Submit report" }).click();
-    await expect(sheet.getByRole("status", { name: /Thanks! Your report is live/i })).toBeVisible();
+    // The confirmation is a role="status" region; it carries text, not an
+    // accessible name, so match on content.
+    await expect(sheet.getByText("Thanks! Your report is live.")).toBeVisible();
 
     // Closing the sheet leaves the airport drill (no re-open loop).
     await page.keyboard.press("Escape");
