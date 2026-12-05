@@ -25,8 +25,74 @@ describe('parseRoute', () => {
     expect(parseRoute('/airports/jfk')).toEqual({ view: 'airport', airportCode: 'JFK' })
   })
 
-  it('falls back to the dashboard for unknown paths', () => {
-    expect(parseRoute('/nope')).toEqual({ view: 'dashboard' })
-    expect(parseRoute('/airports/')).toEqual({ view: 'dashboard' })
+  // TIR-1804 tripwire: the fallthrough must be notFound, never dashboard.
+  // A silent dashboard fallthrough hid wrong/stale deep links behind the
+  // dashboard with HTTP 200 and no explanation.
+  it('falls back to the not-found view for unknown paths', () => {
+    expect(parseRoute('/nope')).toEqual({ view: 'notFound', pathname: '/nope' })
+    expect(parseRoute('/airports/')).toEqual({ view: 'notFound', pathname: '/airports/' })
+  })
+
+  it('renders not-found (not the dashboard) for checkpoint deep links that only exist in the converged tree', () => {
+    expect(parseRoute('/checkpoint/ckpt-sea-1')).toEqual({
+      view: 'notFound',
+      pathname: '/checkpoint/ckpt-sea-1',
+    })
+    expect(parseRoute('/checkpoint/sea-main')).toEqual({
+      view: 'notFound',
+      pathname: '/checkpoint/sea-main',
+    })
+    expect(parseRoute('/checkpoint/1')).toEqual({ view: 'notFound', pathname: '/checkpoint/1' })
+    expect(parseRoute('/nonsense')).toEqual({ view: 'notFound', pathname: '/nonsense' })
+  })
+
+  it('keeps the dashboard for the root path only', () => {
+    expect(parseRoute('/')).toEqual({ view: 'dashboard' })
+    expect(parseRoute('')).toEqual({ view: 'dashboard' })
+    expect(parseRoute('/', '?report=1')).toEqual({ view: 'dashboard' })
+  })
+
+  it('maps the reporter recruitment paths to the reporter view (TIR-1779)', () => {
+    expect(parseRoute('/join')).toEqual({ view: 'reporter' })
+    expect(parseRoute('/join/')).toEqual({ view: 'reporter' })
+    expect(parseRoute('/reporter')).toEqual({ view: 'reporter' })
+  })
+
+  it('opens the report sheet on arrival for ?report=1 on an airport route (TIR-1779)', () => {
+    expect(parseRoute('/airports/SEA', '?report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+    // Plural/singular and lowercase codes keep working with the flag.
+    expect(parseRoute('/airport/atl', '?report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'ATL',
+      openReport: 'ATL',
+    })
+    // Real funnel links carry campaign params alongside the flag.
+    expect(parseRoute('/airports/SEA', '?report=1&utm_source=reddit')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+    // The raw search string without the leading '?' also parses.
+    expect(parseRoute('/airports/SEA', 'report=1')).toEqual({
+      view: 'airport',
+      airportCode: 'SEA',
+      openReport: 'SEA',
+    })
+  })
+
+  it('only opens the sheet for the exact report=1 flag', () => {
+    expect(parseRoute('/airports/SEA', '?report=0')).toEqual({ view: 'airport', airportCode: 'SEA' })
+    expect(parseRoute('/airports/SEA', '?report=true')).toEqual({ view: 'airport', airportCode: 'SEA' })
+    expect(parseRoute('/airports/SEA')).toEqual({ view: 'airport', airportCode: 'SEA' })
+  })
+
+  it('ignores the report flag anywhere but an airport route', () => {
+    expect(parseRoute('/', '?report=1')).toEqual({ view: 'dashboard' })
+    expect(parseRoute('/search', '?report=1')).toEqual({ view: 'search' })
+    expect(parseRoute('/join', '?report=1')).toEqual({ view: 'reporter' })
   })
 })

@@ -14,20 +14,27 @@ import { InstallPrompt } from './components/InstallPrompt'
 import { SkeletonCard } from './components/SkeletonCard'
 import { Dashboard } from './components/Dashboard'
 import { AirportDetail } from './components/AirportDetail'
+import { ReporterRecruit } from './components/ReporterRecruit'
+import { NotFound } from './components/NotFound'
 import { getWaitTimesSummary } from './api/summary'
 import type { AirportSummary } from './api/summary'
 
 // Tabs (TIR-317): dashboard is the default landing view; the original
-// search-and-report flow lives under its own tab, untouched.
-type Tab = 'dashboard' | 'search'
+// search-and-report flow lives under its own tab, untouched. TIR-1779 adds
+// the reporter recruitment tab.
+type Tab = 'dashboard' | 'search' | 'reporter'
 
 // URL-based views (TIR-405 Task 7): / → dashboard, /search → search,
-// /airport/:code → per-airport drill. Shareable + back/forward via history API.
-type View = 'dashboard' | 'search' | 'airport'
+// /airport/:code → per-airport drill, /join → reporter recruitment
+// (TIR-1779). TIR-1804 adds a not-found view for unknown deep links.
+// Shareable + back/forward via history API.
+type View = 'dashboard' | 'search' | 'airport' | 'reporter' | 'notFound'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard')
   const [view, setView] = useState<View>('dashboard')
+  // TIR-1804: the attempted path on a not-found match, for the copy.
+  const [notFoundPath, setNotFoundPath] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<AirportSummary[]>([])
   // Summary row once a dashboard card is drilled into; null = overview.
   const [detailAirport, setDetailAirport] = useState<AirportSummary | null>(null)
@@ -71,6 +78,17 @@ export default function App() {
           setDetailAirport(summary)
           setTab('dashboard')
         }
+      } else if (route.view === 'reporter') {
+        setView('reporter')
+        setTab('reporter')
+        setDetailAirport(null)
+      } else if (route.view === 'notFound') {
+        // TIR-1804: unknown/stale deep link - show the not-found view with
+        // the attempted path instead of silently falling to the dashboard.
+        setView('notFound')
+        setTab('dashboard')
+        setDetailAirport(null)
+        setNotFoundPath(route.pathname ?? window.location.pathname)
       } else {
         setView('dashboard')
         setTab('dashboard')
@@ -110,9 +128,40 @@ export default function App() {
     setDetailAirport(null)
   }, [])
 
+  // TIR-1779: reporter recruitment landing (/join).
+  const navigateToReporter = useCallback(() => {
+    window.history.pushState({}, '', '/join')
+    setView('reporter')
+    setTab('reporter')
+    setDetailAirport(null)
+  }, [])
+
   const openReportSheet = useCallback((airportCode: string, checkpoint?: string) => {
     setReportTarget({ airportCode, checkpoint })
   }, [])
+
+  // TIR-1779 deep link: `/airports/:code?report=1` (the link the recruitment
+  // funnel shares) opens the 10-second report sheet on arrival, so a traveler
+  // lands straight in the flow instead of hunting for the report button. Read
+  // once at mount and keyed on that value: data polls, SSE ticks and
+  // popstate must never re-open a sheet the traveler just closed.
+  const [deepLinkReportCode] = useState<string | null>(
+    () => parseRoute(window.location.pathname, window.location.search).openReport ?? null,
+  )
+
+  useEffect(() => {
+    if (deepLinkReportCode) openReportSheet(deepLinkReportCode)
+  }, [deepLinkReportCode, openReportSheet])
+
+  // Landing-page airport cards: go straight to the airport drill with the
+  // report sheet open (the converged tree's `?report=1` deep link).
+  const pickAirportAndReport = useCallback(
+    (code: string) => {
+      navigateToAirport(code)
+      openReportSheet(code.toUpperCase())
+    },
+    [navigateToAirport, openReportSheet]
+  )
 
   const closeReportSheet = useCallback(() => {
     setReportTarget(null)
@@ -132,11 +181,12 @@ export default function App() {
             </svg>
             <span className="text-lg font-bold tracking-tight">Flyby</span>
           </div>
-          <nav aria-label="Views" className="flex gap-1 rounded-full bg-white/10 p-1">
+          <nav aria-label="Views" className="flex flex-wrap gap-1 rounded-full bg-white/10 p-1">
             {(
               [
                 ['dashboard', 'Dashboard'],
                 ['search', 'Search & Report'],
+                ['reporter', 'Reporters'],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -147,6 +197,8 @@ export default function App() {
                   setTab(value)
                   if (value === 'search') {
                     navigateToSearch()
+                  } else if (value === 'reporter') {
+                    navigateToReporter()
                   } else {
                     navigateToDashboard()
                   }
@@ -170,7 +222,14 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pb-16 sm:px-6">
-        {view === 'airport' && detailAirport ? (
+        {view === 'notFound' ? (
+          <NotFound
+            onViewDashboard={navigateToDashboard}
+            pathname={notFoundPath ?? undefined}
+          />
+        ) : view === 'reporter' ? (
+          <ReporterRecruit onPickAirport={pickAirportAndReport} onViewDashboard={navigateToDashboard} />
+        ) : view === 'airport' && detailAirport ? (
           <AirportDetail
             summary={detailAirport}
             onBack={navigateToDashboard}
