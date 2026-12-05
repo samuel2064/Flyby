@@ -40,6 +40,7 @@ app.use((req, res, next) => {
     res.set('Access-Control-Allow-Origin', origin);
     res.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key, X-Subscription-Auth, X-User-Id');
+    res.set('Access-Control-Expose-Headers', 'X-Subscription-Auth');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -953,7 +954,7 @@ function isValidPushEndpoint(s) {
 
 // FLAT response contract (TIR-294/TIR-309): subscribe ECHO responses only.
 // The caller just supplied these values on subscribe, so echoing them back is
-// not a disclosure; push keys p256dh/auth are never echoed anywhere.
+// not a disclosure; push keys p256dh/auth are never echoed in response bodies.
 function flatSubscription(record) {
   return {
     id: record.id,
@@ -964,6 +965,15 @@ function flatSubscription(record) {
     createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
     updatedAt: record.updatedAt instanceof Date ? record.updatedAt.toISOString() : record.updatedAt,
   };
+}
+
+// The push auth key supplied by the registering browser is also its deletion
+// capability (TIR-391). Return it only to that caller on a successful subscribe
+// so the browser can persist the exact value DELETE requires (TIR-1758).
+function subscribeResponse(res, status, record, capability) {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Subscription-Auth', capability);
+  return res.status(status).json(flatSubscription(record));
 }
 
 // TIR-309: PUBLIC LIST responses (GET /api/subscriptions and aliases,
@@ -1000,8 +1010,8 @@ const subscribeHandler = async (req, res) => {
   if (typeof p256dh !== 'string' || p256dh.length > MAX_PUSH_KEY_LENGTH) {
     return res.status(400).json({ errors: [{ field: 'p256dh', message: `p256dh must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` }] });
   }
-  if (typeof auth !== 'string' || auth.length > MAX_PUSH_KEY_LENGTH) {
-    return res.status(400).json({ errors: [{ field: 'auth', message: `auth must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` }] });
+  if (typeof auth !== 'string' || auth.length > MAX_PUSH_KEY_LENGTH || /[^!-~]/.test(auth)) {
+    return res.status(400).json({ errors: [{ field: 'auth', message: `auth must be a string of at most ${MAX_PUSH_KEY_LENGTH} visible ASCII characters` }] });
   }
   if (typeof airportId !== 'string' || airportId.length > MAX_SUB_USER_ID_LENGTH) {
     return res.status(400).json({ errors: [{ field: 'airportId', message: `airportId must be a string of at most ${MAX_SUB_USER_ID_LENGTH} characters` }] });
@@ -1038,7 +1048,7 @@ const subscribeHandler = async (req, res) => {
           where: { id: existing.id },
           data: { p256dh, auth, userId: effectiveUserId },
         });
-        return res.status(200).json(flatSubscription(updated));
+        return subscribeResponse(res, 200, updated, auth);
       }
 
       // Per-user subscription limit
@@ -1059,7 +1069,7 @@ const subscribeHandler = async (req, res) => {
           userId: effectiveUserId,
         },
       });
-      return res.status(201).json(flatSubscription(created));
+      return subscribeResponse(res, 201, created, auth);
     } catch (err) {
       console.warn(`subscribe DB fallback: ${err.message}`);
     }
@@ -1072,7 +1082,7 @@ const subscribeHandler = async (req, res) => {
   if (record) {
     Object.assign(record, { p256dh, auth, userId: effectiveUserId });
     record.updatedAt = new Date().toISOString();
-    return res.status(200).json(flatSubscription(record));
+    return subscribeResponse(res, 200, record, auth);
   }
 
   const userCount = Array.from(subscriptions.values()).filter((s) => s.userId === effectiveUserId).length;
@@ -1092,7 +1102,7 @@ const subscribeHandler = async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   subscriptions.set(record.id, record);
-  return res.status(201).json(flatSubscription(record));
+  return subscribeResponse(res, 201, record, auth);
 };
 
 // Seed record used by the QA contract (delete-403 and trigger happy paths).
