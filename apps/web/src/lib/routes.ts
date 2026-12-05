@@ -1,8 +1,11 @@
-export type AppView = 'dashboard' | 'search' | 'airport' | 'reporter'
+export type AppView = 'dashboard' | 'search' | 'airport' | 'reporter' | 'notFound'
 
 export interface RouteMatch {
   view: AppView
   airportCode?: string
+  // TIR-1804: the attempted path on a not-found match, so the view can show
+  // the traveler which link is wrong or stale.
+  pathname?: string
   // TIR-1779: airport code whose report sheet should open on arrival, set
   // when the URL carries `?report=1` (the recruitment funnel deep link).
   openReport?: string
@@ -27,11 +30,17 @@ export function parseRoute(pathname: string, search = ''): RouteMatch {
     return { view: 'reporter' }
   }
   if (path === '/search' || path === '/search/') return { view: 'search' }
+  // TIR-1804: the root is the dashboard explicitly now that the fallthrough
+  // is notFound, so `/` never depends on fallthrough behaviour.
+  if (path === '/' || path === '') return { view: 'dashboard' }
   const airport = AIRPORT_ROUTE.exec(path)
   if (airport) {
     const airportCode = airport[1].toUpperCase()
     if (wantsReportSheet(search)) return { view: 'airport', airportCode, openReport: airportCode }
     return { view: 'airport', airportCode }
   }
-  return { view: 'dashboard' }
+  // TIR-1804: unknown or stale deep links (e.g. /checkpoint/:id, which only
+  // exists in the converged tree) must not silently render the dashboard.
+  // They get a not-found view that explains itself and links back.
+  return { view: 'notFound', pathname: path }
 }
