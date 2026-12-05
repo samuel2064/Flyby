@@ -29,4 +29,10 @@ describe('parseRoute', () => {
     expect(parseRoute('/nope')).toEqual({ view: 'dashboard' })
     expect(parseRoute('/airports/')).toEqual({ view: 'dashboard' })
   })
+
+  it('maps the reporter recruitment paths to the reporter view (TIR-1779)', () => {
+    expect(parseRoute('/join')).toEqual({ view: 'reporter' })
+    expect(parseRoute('/join/')).toEqual({ view: 'reporter' })
+    expect(parseRoute('/reporter')).toEqual({ view: 'reporter' })
+  })
 })
