@@ -66,6 +66,8 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 15 }),
       signal: expect.any(AbortSignal),
+      // TIR-1796: never serve an API response out of the HTTP cache.
+      cache: 'no-store',
     })
   })
 

@@ -62,4 +62,33 @@ describe('apiFetch', () => {
       new ApiError(429, null, null),
     )
   })
+
+  it('never reads the API from the HTTP cache (cache: no-store)', async () => {
+    // TIR-1796: the API can answer GETs with Cache-Control: public,
+    // max-age=60, which made a post-report refetch re-render a stale wait
+    // as live. no-store keeps the network authoritative on every call.
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: () => Promise.resolve({ ok: true }),
+    } as Response)
+    globalThis.fetch = fetchMock
+    await apiFetch('/api/wait-times/summary')
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.cache).toBe('no-store')
+  })
+
+  it('lets a caller-supplied cache option win over the no-store default', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: () => Promise.resolve({ ok: true }),
+    } as Response)
+    globalThis.fetch = fetchMock
+    await apiFetch('/api/test', { cache: 'reload' })
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.cache).toBe('reload')
+  })
 })

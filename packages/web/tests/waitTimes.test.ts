@@ -30,6 +30,8 @@ describe('submitWaitTimeReport', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ airport: 'JFK', checkpoint: 'Main', waitMinutes: 10 }),
       signal: expect.any(AbortSignal),
+      // TIR-1796: never serve an API response out of the HTTP cache.
+      cache: 'no-store',
     })
     expect(result).toEqual({ id: 'rep-1', airport: 'JFK', checkpoint: 'Main', waitMinutes: 10, receivedAt: '2026-09-23T12:00:00Z' })
   })
