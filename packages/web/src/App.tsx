@@ -1,10 +1,11 @@
-import { Routes, Route, Link, useParams, useNavigate, Navigate } from 'react-router-dom'
+import { Routes, Route, Link, useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { useAuth } from './contexts/AuthContext'
 import { PublicDashboard } from './components/PublicDashboard'
 import { AirportDetail } from './components/AirportDetail'
 import Checkpoint from './pages/Checkpoint'
 import Search from './pages/Search'
+import Join from './pages/Join'
 import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
 import Login from './pages/Login'
@@ -13,7 +14,7 @@ import Profile from './pages/Profile'
 import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 import { OnboardingFlow } from './onboarding/OnboardingFlow'
-import { ReportSheetProvider } from './contexts/ReportSheetContext'
+import { ReportSheetProvider, useReportSheet } from './contexts/ReportSheetContext'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -60,10 +61,22 @@ function InstallPrompt() {
 function AirportDetailRoute() {
   const { code } = useParams<{ code: string }>()
   const navigate = useNavigate()
+  const { openReportSheet } = useReportSheet()
+  const [searchParams] = useSearchParams()
+  // Recruitment deep-link (TIR-1779): the launch page (/join) sends travelers
+  // to `/airports/ATL?report=1` so the 10-second report flow starts on
+  // arrival instead of making them hunt for the report button. The effect is
+  // keyed on the raw param so a re-render never re-opens a sheet the traveler
+  // just closed.
+  const reportParam = searchParams.get('report')
+  const airportCode = code?.toUpperCase() ?? ''
+  useEffect(() => {
+    if (reportParam === '1' && airportCode) openReportSheet(airportCode)
+  }, [reportParam, airportCode, openReportSheet])
   if (!code) return <NotFound />
   return (
     <AirportDetail
-      code={code.toUpperCase()}
+      code={airportCode}
       onBack={() => navigate('/')}
     />
   )
@@ -103,9 +116,10 @@ function App() {
           <Link to="/" className="text-xl font-bold tracking-tight min-h-11 inline-flex items-center px-2">
             Flyby
           </Link>
-          <nav className="space-x-4 text-sm flex items-center">
+          <nav className="space-x-4 text-sm flex flex-wrap items-center gap-y-1">
             <Link to="/" className="hover:underline min-h-11 inline-flex items-center px-2">Home</Link>
             <Link to="/search" className="hover:underline min-h-11 inline-flex items-center px-2">Search</Link>
+            <Link to="/join" className="hover:underline min-h-11 inline-flex items-center px-2">Become a reporter</Link>
             {user ? (
               <>
                 <Link to="/dashboard" className="hover:underline min-h-11 inline-flex items-center px-2">Dashboard</Link>
@@ -134,6 +148,7 @@ function App() {
               }
             />
             <Route path="/search" element={<Search />} />
+            <Route path="/join" element={<Join />} />
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/login" element={<Login />} />
