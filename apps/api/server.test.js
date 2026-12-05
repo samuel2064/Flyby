@@ -1103,6 +1103,7 @@ test('POST /api/subscriptions 201 echo returns the caller-supplied endpoint but 
     }),
   });
   assert.equal(res.status, 201);
+  assert.equal(res.headers.get('x-subscription-auth'), 'auth_echo_secret');
   const body = await res.json();
   assert.equal(body.p256dh, undefined, '201 echo must not include p256dh');
   assert.equal(body.auth, undefined, '201 echo must not include auth');
@@ -1124,9 +1125,75 @@ test('POST /api/subscriptions idempotent update (200) strips keys the same way',
     }),
   });
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-subscription-auth'), 'auth_echo_secret_2');
   const body = await res.json();
   assert.equal(body.p256dh, undefined, '200 echo must not include p256dh');
   assert.equal(body.auth, undefined, '200 echo must not include auth');
+});
+
+test('subscribe rejects auth values that cannot be returned safely as a capability (TIR-1758)', async () => {
+  await ready;
+  const invalidValues = [
+    ['non-string', { key: 'not-a-push-key' }],
+    ['header-newline', 'bad-capability\r\nX-Injected: true'],
+    ['oversized', 'a'.repeat(513)],
+  ];
+  for (const [label, auth] of invalidValues) {
+    const res = await fetch(`${BASE}/api/subscriptions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        endpoint: `https://fcm.googleapis.com/fcm/send/invalid-capability-${label}`,
+        p256dh: 'BK_invalid_capability',
+        auth,
+        airportId: 'apt-sea',
+      }),
+    });
+    assert.equal(res.status, 400, `${label} auth must not reach response-header construction`);
+    assert.ok((await res.json()).errors.some((error) => error.field === 'auth'));
+  }
+});
+
+test('subscribe returns a browser-readable capability that deletes the stored record (TIR-1758)', async () => {
+  await ready;
+  const res = await fetch(`${BASE}/api/subscriptions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://flyby-web.onrender.com',
+    },
+    body: JSON.stringify({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/capability-lifecycle-test',
+      p256dh: 'BK_capability_lifecycle',
+      auth: 'auth_capability_lifecycle',
+      airportId: 'apt-sea',
+      userId: 'capability-lifecycle-user',
+    }),
+  });
+  assert.equal(res.status, 201);
+  const capability = res.headers.get('x-subscription-auth');
+  assert.ok(capability, 'subscribe must return the capability DELETE requires');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const exposedHeaders = (res.headers.get('access-control-expose-headers') || '')
+    .split(',')
+    .map((header) => header.trim().toLowerCase());
+  assert.ok(exposedHeaders.includes('x-subscription-auth'), 'browser code must be allowed to read the capability');
+  const created = await res.json();
+
+  const del = await fetch(`${BASE}/api/subscriptions/${created.id}`, {
+    method: 'DELETE',
+    headers: { 'X-Subscription-Auth': capability },
+  });
+  assert.equal(del.status, 200);
+  assert.deepEqual(await del.json(), { success: true, id: created.id });
+
+  const list = await fetch(`${BASE}/api/notifications/capability-lifecycle-user`);
+  assert.ok(!(await list.json()).subscriptions.some((subscription) => subscription.id === created.id));
+  const repeat = await fetch(`${BASE}/api/subscriptions/${created.id}`, {
+    method: 'DELETE',
+    headers: { 'X-Subscription-Auth': capability },
+  });
+  assert.equal(repeat.status, 404, 'the row is actually gone, not merely reported deleted');
 });
 
 test('per-user list (GET /api/notifications/:userId) is redacted and does not leak other users', async () => {
