@@ -1,0 +1,121 @@
+import { describe, it, expect } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import "@testing-library/jest-dom";
+import { TestMemoryRouter } from "./testRouter";
+import Join, { launchAirports } from "../src/pages/Join";
+import { AIRPORTS } from "../src/data/airports";
+
+// TIR-1779: reporter recruitment landing page. Locks the funnel copy, the
+// launch-airport set (resolved against the shared data so an untracked code
+// never renders a dead link), the 10-second report promise, and the touch
+// targets on every interactive element.
+
+function renderJoin() {
+  return render(
+    <TestMemoryRouter>
+      <Join />
+    </TestMemoryRouter>
+  );
+}
+
+describe("Join landing page (TIR-1779)", () => {
+  it("renders the hero and the 10-second report promise", () => {
+    renderJoin();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: /Ten seconds at the checkpoint keeps every traveler moving/i,
+      })
+    ).toBeDefined();
+    expect(screen.getByText(/Report the wait while you walk through it/i)).toBeDefined();
+    expect(screen.getByRole("heading", { name: "How it works" })).toBeDefined();
+    expect(screen.getByText(/About 10 seconds: pick your checkpoint/i)).toBeDefined();
+  });
+
+  it("states the reporter trade without inventing coverage stats", () => {
+    renderJoin();
+    expect(screen.getByRole("heading", { name: "The trade" })).toBeDefined();
+    expect(screen.getByText(/Flyby Premium while you report/i)).toBeDefined();
+    expect(screen.getByText(/\$4\.99 a month/i)).toBeDefined();
+    // No fabricated reporter counts anywhere on the page.
+    expect(screen.queryByText(/reporters already/i)).toBeNull();
+    expect(screen.queryByText(/\d+ reporters/i)).toBeNull();
+  });
+
+  it("renders only launch airports the product actually tracks", () => {
+    renderJoin();
+    const tracked = new Set(AIRPORTS.map((a) => a.code));
+    const expected = launchAirports();
+    expect(expected.length).toBeGreaterThanOrEqual(9);
+    for (const a of expected) {
+      expect(tracked.has(a.code)).toBe(true);
+      const card = screen.getByRole("link", {
+        name: new RegExp(`${a.code}`, "i"),
+      });
+      expect(card).toHaveAttribute("href", `/airports/${a.code}?report=1`);
+      expect(within(card).getByText(a.name)).toBeDefined();
+      expect(within(card).getByText(`${a.checkpointCount} checkpoints`)).toBeDefined();
+    }
+    // A mission code the shared data does not track must not render a card.
+    expect(screen.queryByRole("link", { name: /IAH/i })).toBeNull();
+  });
+
+  it("links every airport into the deep-linked report flow", () => {
+    renderJoin();
+    const links = screen.getAllByRole("link", { name: /Open the report sheet/i });
+    expect(links.length).toBe(launchAirports().length);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toMatch(/^\/airports\/[A-Z]{3}\?report=1$/);
+    }
+  });
+
+  it("offers in-page CTAs that target the airport grid", () => {
+    renderJoin();
+    const ctas = screen.getAllByRole("link", { name: "Pick your airport" });
+    expect(ctas.length).toBeGreaterThanOrEqual(2);
+    for (const cta of ctas) {
+      expect(cta).toHaveAttribute("href", "#airports");
+    }
+    expect(document.getElementById("airports")).not.toBeNull();
+  });
+
+  it("explains spike alerts and routes to alert settings", () => {
+    renderJoin();
+    expect(screen.getByRole("heading", { name: "Spike alerts that matter" })).toBeDefined();
+    expect(screen.getByText(/Quiet hours are on by default/i)).toBeDefined();
+    const manage = screen.getByRole("link", { name: "Manage alert settings" });
+    expect(manage).toHaveAttribute("href", "/profile");
+  });
+
+  it("answers reporter questions (anonymity, offline, cadence)", () => {
+    renderJoin();
+    expect(screen.getByRole("heading", { name: "Reporter questions" })).toBeDefined();
+    expect(screen.getByText("Do I need an account to report?")).toBeDefined();
+    expect(screen.getByText(/Reports are anonymous and free/i)).toBeDefined();
+    expect(screen.getByText(/queues on your device/i)).toBeDefined();
+  });
+
+  it("keeps every interactive element at a 44px touch target", () => {
+    renderJoin();
+    const interactive = screen.getAllByRole("link");
+    expect(interactive.length).toBeGreaterThan(0);
+    for (const el of interactive) {
+      expect(el.className).toContain("min-h-11");
+    }
+  });
+
+  it("uses AA-safe text classes on the hero and cards", () => {
+    const { container } = renderJoin();
+    // slate-400 fails AA on white and must never appear.
+    expect(container.querySelector(".text-slate-400")).toBeNull();
+    // Brand fill + brand ring is invisible (1:1); focus rings on the brand
+    // hero are white, never brand.
+    const heroLinks = Array.from(
+      container.querySelectorAll("a")
+    ).filter((a) => a.className.includes("focus:ring-white"));
+    expect(heroLinks.length).toBeGreaterThanOrEqual(1);
+    expect(
+      container.querySelector("a.focus\\:ring-brand-500.bg-brand-600")
+    ).toBeNull();
+  });
+});
