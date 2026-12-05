@@ -285,7 +285,7 @@ describe("useSse", () => {
       expect(data?.minutes).toBe(42);
     });
 
-    expect(mockFetch).toHaveBeenCalledWith("/api/poll");
+    expect(mockFetch).toHaveBeenCalledWith("/api/poll", { cache: "no-store" }); // TIR-1796: the poll fallback must not read a max-age=60 cached body
     mockFetch.mockRestore();
   });
 
@@ -336,7 +336,7 @@ describe("useSse", () => {
       expect(data?.minutes).toBe(99);
     });
 
-    expect(mockFetch).toHaveBeenCalledWith("/api/poll-fallback");
+    expect(mockFetch).toHaveBeenCalledWith("/api/poll-fallback", { cache: "no-store" });
     mockFetch.mockRestore();
   });
 

@@ -282,7 +282,7 @@ export default function Checkpoint() {
         <Link
           to={`/airports/${data.airportCode.toLowerCase()}`}
           aria-label={`Back to ${data.airportName}`}
-          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-lg"
+          className="inline-flex min-h-11 min-w-[44px] items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-lg"
         >
           ← {data.airportCode}
         </Link>

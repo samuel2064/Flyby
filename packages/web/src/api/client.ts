@@ -58,6 +58,12 @@ export async function apiFetch<T>(
   let response: Response
   try {
     response = await fetch(apiUrl(path), {
+      // TIR-1796: never serve a live wait time out of the HTTP cache. The API
+      // can answer GETs with `Cache-Control: public, max-age=60`, which made
+      // an SSE-triggered refetch re-render a pre-report value as if it were
+      // current. no-store keeps the network authoritative; the offline path
+      // is the service worker's job (it serves its own cache only offline).
+      cache: 'no-store',
       ...init,
       signal: controller.signal,
       headers: {

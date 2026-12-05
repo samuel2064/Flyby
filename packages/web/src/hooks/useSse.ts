@@ -96,7 +96,8 @@ export function useSse<T = unknown>(
     const doPoll = async () => {
       if (!mounted || !pollUrl) return;
       try {
-        const res = await fetch(apiUrl(pollUrl));
+        // TIR-1796: the polling fallback must not read a max-age=60 cached body.
+      const res = await fetch(apiUrl(pollUrl), { cache: 'no-store' });
         if (!res.ok) return;
         const body = await res.json();
         const extracted = body?.data !== undefined ? body.data : body;

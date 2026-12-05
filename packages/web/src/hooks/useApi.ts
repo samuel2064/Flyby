@@ -63,7 +63,9 @@ export function useApi<T>(
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch(apiUrl(url), { signal: controller.signal, headers });
+      // TIR-1796: no-store prevents a max-age=60 API response from being
+      // replayed as a "fresh" read after a live update (see api/client.ts).
+      const res = await fetch(apiUrl(url), { signal: controller.signal, headers, cache: 'no-store' });
 
       if (!res.ok) {
         if (!mountedRef.current) return;

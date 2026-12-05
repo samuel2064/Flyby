@@ -353,6 +353,22 @@ describe("Checkpoint page", () => {
     });
   });
 
+  it("back link meets the 44px touch target in BOTH dimensions", async () => {
+    // TIR-1796: the back link rendered 40x44 at 375/768/1440 (min-h-11 only) -
+    // under the 44px touch-target standard on the width axis.
+    mockFetchSuccess(mockCheckpointData);
+    renderCheckpoint();
+
+    await waitFor(() => {
+      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
+    });
+
+    const backLink = screen.getByLabelText("Back to John F. Kennedy International Airport");
+    const cls = backLink.className;
+    expect(cls.includes("min-h-11")).toBe(true);
+    expect(cls.includes("min-w-[44px]") || cls.includes("min-w-11")).toBe(true);
+  });
+
   it("displays history window toggles", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
