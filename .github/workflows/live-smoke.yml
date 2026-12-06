@@ -1,37 +1,50 @@
 name: Live Smoke
 
-# M4 cutover Step 4 ("Live smoke + 30-min watch window") — TIR-339.
+# TIR-1893: `Live smoke` and `Live web smoke` are REQUIRED status checks on
+# `main` (green-build gate; GET /branches/main/protection). The converged tree
+# must report them per-PR, so this workflow needs push + pull_request triggers
+# (TIR-387 lesson: without a pull_request trigger a required check never
+# reports on PRs and the gate blocks every merge) and STABLE job names - the
+# check-run context is the job `name:`, so no dynamic `${{ }}` in names of
+# required contexts.
 #
-# Proves the WRITE path end-to-end against a live origin (submit a crowd
-# report, see it in the wait-times list, check submission latency, then clean
-# the row up with the admin key). Companion to the read-surface pre-flight in
-# scripts/staging-verify.mjs.
+# Probes the LIVE deployed services (Render cold starts tolerated via retries).
+# Default targets are production; override with the `api_url` input or repo
+# var LIVE_SMOKE_API_URL (e.g. staging during the M4 watch window).
 #
-# Manual: run from the Actions tab with the API base URL (cutover day).
-# Scheduled: every 15 minutes once a repository variable
-# `ENABLE_LIVE_SMOKE = true` is set (watch window); the variable also carries
-# the default API URL (vars.LIVE_SMOKE_API_URL). ADMIN_API_KEY (secret) is
-# optional — without it the smoke row is left in place and cleanup is skipped.
+# Scheduled ticks (every 15 min) additionally run the write-path smoke
+# (scripts/live-smoke.mjs) when ENABLE_LIVE_SMOKE=true and ADMIN_API_KEY is set.
 
 on:
+  push:
+    branches: [main, master, monorepo-candidate]
+  pull_request:
+    branches: [main, master, monorepo-candidate]
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       api_url:
         description: "API base URL to smoke (e.g. https://flyby-api.onrender.com)"
         required: false
         default: ""
+      web_url:
+        description: "Web base URL to smoke (e.g. https://flyby-web.onrender.com)"
+        required: false
+        default: ""
       max_post_ms:
-        description: "Report-submission latency budget in ms"
+        description: "Report-submission latency budget in ms (write-path smoke only)"
         required: false
         default: "5000"
       keep_reports:
-        description: "Keep the smoke report row (skip admin cleanup)"
+        description: "Keep the smoke report row (skip admin cleanup; write-path smoke only)"
         type: boolean
         required: false
         default: false
-  schedule:
-    # Watch window: every 15 minutes. Only runs when ENABLE_LIVE_SMOKE=true.
-    - cron: "*/15 * * * *"
+
+env:
+  BASE_URL: ${{ inputs.api_url || vars.LIVE_SMOKE_API_URL || 'https://flyby-api.onrender.com' }}
+  WEB_URL: ${{ inputs.web_url || vars.LIVE_SMOKE_WEB_URL || 'https://flyby-web.onrender.com' }}
 
 concurrency:
   group: live-smoke
@@ -42,36 +55,208 @@ permissions:
 
 jobs:
   live-smoke:
-    name: Live Smoke (${{ inputs.api_url || vars.LIVE_SMOKE_API_URL || 'default' }})
+    name: Live smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'schedule' || vars.ENABLE_LIVE_SMOKE == 'true'
+    steps:
+      - name: Probe /api/health and product routes (retries tolerate Render cold starts)
+        run: |
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          probe() {
+            local path="$1" grep_pattern="$2"
+            local attempt=1 code=000
+            while [ $attempt -le 3 ]; do
+              code=$(curl -s -o /tmp/body.json -w '%{http_code}' --max-time 90 "$BASE_URL$path" || echo 000)
+              if [ "$code" = "200" ] && grep -q "$grep_pattern" /tmp/body.json; then
+                echo "OK    $path -> 200 (attempt $attempt)"
+                return 0
+              fi
+              echo "RETRY $path -> HTTP $code (attempt $attempt)"
+              attempt=$((attempt+1))
+              sleep 45
+            done
+            echo "Response body on final failure:"
+            head -c 500 /tmp/body.json || true
+            fail "Live smoke check FAILED for $path after 3 attempts (last HTTP $code) - possible Render bad/partial deploy (TIR-301 failure mode)"
+          }
+
+          probe "/api/health" '"status":"ok"'
+
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            code=$(curl -s -D /tmp/cors_allowed_headers -o /dev/null -w '%{http_code}' --max-time 90 -H 'Origin: https://flyby-web.onrender.com' "$BASE_URL/api/airports" || echo 000)
+            if [ "$code" != "200" ] || ! grep -qi '^access-control-allow-origin: https://flyby-web.onrender.com' /tmp/cors_allowed_headers; then
+              fail "Production web origin did not receive an exact CORS allow header"
+            fi
+            code=$(curl -s -D /tmp/cors_disallowed_headers -o /dev/null -w '%{http_code}' --max-time 90 -H 'Origin: https://attacker.example' "$BASE_URL/api/airports" || echo 000)
+            if [ "$code" != "200" ] || grep -qi '^access-control-allow-origin:' /tmp/cors_disallowed_headers; then
+              fail "Unconfigured origin received a CORS allow header"
+            fi
+            code=$(curl -s -o /tmp/cors_preflight.json -w '%{http_code}' --max-time 90 -X OPTIONS -H 'Origin: https://attacker.example' -H 'Access-Control-Request-Method: POST' "$BASE_URL/api/wait-times" || echo 000)
+            if [ "$code" != "403" ]; then
+              fail "Unconfigured-origin preflight returned HTTP $code (expected 403)"
+            fi
+            echo "OK    CORS restricted to the production web origin"
+          fi
+
+          probe "/api/airports" '"airports"'
+          probe "/api/airports/JFK" '"code":"JFK"'
+          probe "/api/checkpoints?airport=JFK" '"checkpoints"'
+          # TIR-300: forecast routes must exist in the deployed build. A live
+          # catch-all 404 {"error":"not_found"} means the build is stale.
+          probe "/api/airports/JFK/forecasts" '"airportCode":"JFK"'
+          probe "/api/checkpoints/ck-jfk-main/predict" '"checkpointId":"ck-jfk-main"'
+          # TIR-313: the 51-airport expansion must be live. A missing ATL in
+          # the airport list (or a 404 on its wait-times) means the deployed
+          # build still carries the old 5-airport data file.
+          probe "/api/airports" '"code":"ATL"'
+          probe "/api/checkpoints?airport=ATL" '"Domestic North Checkpoint A"'
+
+          # TIR-309 live guard: subscription endpoints must never leak push
+          # credentials or PII.
+          code=$(curl -s -o /tmp/subs.json -w '%{http_code}' --max-time 90 "$BASE_URL/api/subscriptions" || echo 000)
+          if [ "$code" != "200" ]; then
+            echo "Response body:"
+            head -c 500 /tmp/subs.json || true
+            fail "GET /api/subscriptions returned HTTP $code (expected 200)"
+          fi
+          if grep -q '"endpoint"\|"userId"\|"p256dh"\|"auth"' /tmp/subs.json; then
+            echo "Response body:"
+            head -c 500 /tmp/subs.json || true
+            fail "GET /api/subscriptions leaks push credentials / userId publicly - TIR-309 SEC leak"
+          fi
+          echo "OK    /api/subscriptions -> 200, redacted (TIR-309 contract)"
+
+          # TIR-298 live guard: unknown airports must return app-level 404,
+          # never a fabricated wait-time record.
+          code=$(curl -s -o /tmp/wt_unknown.json -w '%{http_code}' --max-time 90 "$BASE_URL/api/wait-times?airport=YYY" || echo 000)
+          if [ "$code" != "404" ]; then
+            echo "Response body:"
+            head -c 500 /tmp/wt_unknown.json || true
+            fail "Unknown airport wait-times returned HTTP $code (expected 404) - TIR-298 regression"
+          fi
+          echo "OK    /api/wait-times?airport=YYY -> 404 (TIR-298 contract)"
+
+          # TIR-299 live guard: the admin delete route must exist in prod and
+          # the ADMIN_API_KEY is provisioned. 401 = key required (correct).
+          code=$(curl -s -o /tmp/del_probe.json -w '%{http_code}' --max-time 90 -X DELETE "$BASE_URL/api/reports/rpt_0" || echo 000)
+          if [ "$code" != "401" ]; then
+            echo "Response body:"
+            head -c 500 /tmp/del_probe.json || true
+            fail "DELETE /api/reports/rpt_0 without key returned HTTP $code (expected 401) - route/auth regression or ADMIN_API_KEY missing in prod"
+          fi
+          echo "OK    DELETE /api/reports/rpt_0 -> 401 (route present, admin key provisioned and enforced)"
+
+          # Write-path guard (zero fabrication): a deliberately invalid report
+          # must be answered 400 with the {errors:[...]} contract.
+          code=$(curl -s -o /tmp/wt_bad.json -w '%{http_code}' --max-time 90 -X POST -H 'Content-Type: application/json' -d '{}' "$BASE_URL/api/wait-times" || echo 000)
+          if [ "$code" != "400" ] || ! grep -q '"errors"' /tmp/wt_bad.json; then
+            echo "Response body:"
+            head -c 500 /tmp/wt_bad.json || true
+            fail "POST /api/wait-times with empty body returned HTTP $code (expected 400 with errors[]) - write path contract broken"
+          fi
+          echo "OK    POST /api/wait-times empty body -> 400 with errors[] (write path guarded)"
+
+          # Aggregation endpoints (TIR-321/322): exist live and stay aggregate-only
+          probe "/api/wait-times/summary" '"airportCount"'
+          probe "/api/airports/JFK/wait-stats" '"airport":"JFK"'
+          code=$(curl -s -o /tmp/stats.json -w '%{http_code}' --max-time 90 "$BASE_URL/api/airports/JFK/wait-stats" || echo 000)
+          if grep -q '"userId"\|"p256dh"\|"auth"\|"endpoint"' /tmp/stats.json; then
+            echo "Response body:"
+            head -c 400 /tmp/stats.json || true
+            fail "wait-stats leaks identifying fields - TIR-309 class defect"
+          fi
+          echo "OK    /api/airports/JFK/wait-stats -> $code (aggregate-only)"
+
+          echo "All live smoke checks passed"
+
+  live-web-smoke:
+    name: Live web smoke
+    # Pin a Playwright-supported OS. `ubuntu-latest` now resolves to 26.04,
+    # where Playwright cannot install chromium dependencies (TIR-379).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Probe the deployed PWA (retries tolerate Render cold starts)
+        run: |
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
 
+          probe() {
+            local path="$1" grep_pattern="$2"
+            local attempt=1 code=000
+            while [ $attempt -le 3 ]; do
+              code=$(curl -sSL --compressed -o /tmp/web.html -w '%{http_code}' --max-time 120 "$WEB_URL$path" || echo 000)
+              if [ "$code" = "200" ] && grep -q "$grep_pattern" /tmp/web.html; then
+                echo "OK    $path -> 200 (attempt $attempt)"
+                return 0
+              fi
+              echo "RETRY $path -> HTTP $code (attempt $attempt)"
+              attempt=$((attempt+1))
+              sleep 45
+            done
+            echo "Response body on final failure:"
+            head -c 2000 /tmp/web.html || true
+            fail "Live web smoke check FAILED for $path after 3 attempts (last HTTP $code)"
+          }
+
+          probe "/" 'id="root"'
+          # SPA rewrite: deep links must serve the app shell (200), not a 404
+          probe "/airports/JFK" 'id="root"'
+          probe "/airport/JFK" 'id="root"'
+
+          echo "All live web smoke checks passed"
+
+      # Browser-level DOM smoke (TIR-323) once the script is ported into the
+      # converged tree (packages/web/scripts/live-web-smoke.mjs; owned by the
+      # Frontend Engineer under TIR-1893/TIR-1796). The job name stays stable
+      # either way, so the required context always reports.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Live DOM smoke
+        run: |
+          if [ -f packages/web/scripts/live-web-smoke.mjs ]; then
+            npm ci
+            npx playwright install --with-deps chromium
+            node packages/web/scripts/live-web-smoke.mjs
+          else
+            echo "packages/web/scripts/live-web-smoke.mjs not present yet - skipping DOM smoke (HTTP probes above still ran)"
+          fi
+        env:
+          LIVE_WEB_URL: ${{ env.WEB_URL }}
+
+  # Write-path smoke against the live origin (submit a crowd report, see it
+  # in the wait-times list, check submission latency, clean up with the admin
+  # key). Scheduled/dispatch only - NOT a required context; keeps the required
+  # `Live smoke` job a read-only prod canary on PRs (same semantics as main).
+  live-smoke-write:
+    name: Live smoke (write path)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: (github.event_name == 'schedule' && vars.ENABLE_LIVE_SMOKE == 'true') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
       - name: Use Node.js 22.x
         uses: actions/setup-node@v4
         with:
           node-version: 22.x
-
       # No npm ci needed: the harness is dependency-free plain ESM.
-
-      - name: Run live smoke
-        id: smoke
+      - name: Run live smoke (write path)
         shell: bash
         run: |
-          API_URL="${{ inputs.api_url }}"
-          if [ -z "$API_URL" ]; then API_URL="${{ vars.LIVE_SMOKE_API_URL }}"; fi
-          if [ -z "$API_URL" ]; then
-            echo "::error::No api_url input and no vars.LIVE_SMOKE_API_URL configured"; exit 1
+          if [ -z "${{ secrets.ADMIN_API_KEY }}" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "ADMIN_API_KEY not set - skipping scheduled write-path smoke"
+            exit 0
           fi
-          ARGS=(--api "$API_URL" --report tmp/live-smoke.json --timeout-ms 100000)
+          ARGS=(--api "$BASE_URL" --report tmp/live-smoke.json --timeout-ms 100000)
           if [ -n "${{ inputs.max_post_ms }}" ]; then ARGS+=(--max-post-ms "${{ inputs.max_post_ms }}"); fi
           if [ "${{ inputs.keep_reports }}" = "true" ]; then ARGS+=(--keep-reports); fi
           node scripts/live-smoke.mjs "${ARGS[@]}"
         env:
           FLYBY_ADMIN_KEY: ${{ secrets.ADMIN_API_KEY }}
-
       - name: Upload smoke report
         if: always()
         uses: actions/upload-artifact@v4

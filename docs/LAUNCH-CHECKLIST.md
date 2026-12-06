@@ -56,6 +56,26 @@ Then the 32-probe corpus: `node scripts/contract-compare.mjs --candidate <stagin
       Evidence: `test-output/contract-compare-full-2026-11-07.json` (prod was the
       live baseline - prod restore happened before this run).
 - [ ] CEO go/no-go recorded on TIR-339
+- [ ] **CI contract / branch-protection reconciliation (TIR-1893)** — REQUIRED before
+      repointing `main` at the converged tree. `main` is protected with 7 required
+      status-check contexts: `API smoke test`, `Moderation end-to-end (TIR-325)`,
+      `Docker build validation`, `Web unit tests and production build`,
+      `Web typecheck & build`, `Live smoke`, `Live web smoke` (strict + enforce_admins).
+      The converged tree (`monorepo-candidate`) emits exactly these names:
+      the first five from `.github/workflows/ci.yml`, `Live smoke` / `Live web smoke`
+      from `.github/workflows/live-smoke.yml` (which has push + pull_request
+      triggers and static job names). Verify on cutover day:
+      ```bash
+      gh api repos/samuel2064/Flyby/branches/main/protection \
+        --jq '.required_status_checks.contexts'
+      # every context must appear as a check-run name on the converged tree's
+      # latest main-branch workflow runs (gh run list --branch main)
+      ```
+      If any required context is NOT produced by a converged workflow, either
+      rename the job to the required context or re-point protection to the
+      converged names IN THE SAME cutover window - never leave `main` requiring
+      contexts no workflow reports (every PR would block forever). Record the
+      verification output on TIR-339.
 - [ ] Flip: web `VITE_API_BASE_URL` -> monorepo API URL (blueprint env or dashboard)
 - [ ] Old flyby-api service stays warm through the window (rollback = flip the env var back)
 - [ ] Live smoke + 30-min watch window:
