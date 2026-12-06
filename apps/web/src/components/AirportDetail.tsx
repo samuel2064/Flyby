@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getAirportWaitStats } from '../api/summary'
-import { ApiError, RequestTimeoutError } from '../api/client'
+import { ApiError, isAbortError, RequestTimeoutError } from '../api/client'
 import type { AirportStats, AirportSummary, StatsBucket } from '../api/summary'
 import { fetchWithColdStartRetry } from '../lib/coldStart'
+import { singleFlight } from '../lib/singleFlight'
 import { phaseAfterNetworkFailure } from '../lib/connectivity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { formatAge, formatAverage, isStale } from '../lib/dashboard'
@@ -58,8 +59,17 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
   // Initial load: retry with backoff on network-level failures (cold start),
   // showing the "waking up" state instead of an error. A device without a
   // connection is never a cold start - it gets its own offline state.
+  //
+  // TIR-1683: the load runs single-flight per airport code (a mount whose
+  // effect runs twice issues one request, not two) and the flight is released
+  // on unmount/route change, which aborts the underlying request instead of
+  // leaving it to settle in the background.
+  const flight = useRef<ReturnType<typeof singleFlight<AirportStats>> | null>(null)
+
   const loadWithRetry = useCallback(async () => {
     if (!online) {
+      flight.current?.release()
+      flight.current = null
       setStats(null)
       setFailure(null)
       setState('offline')
@@ -68,11 +78,21 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
     setFailure(null)
     setStats(null)
     setState('waking')
+    // A fresh load supersedes any flight still in progress (Retry pressed
+    // while a request was running): release it before acquiring a new one.
+    flight.current?.release()
+    const current = singleFlight(code, (signal) =>
+      fetchWithColdStartRetry(() => getAirportWaitStats(code, { signal }), signal),
+    )
+    flight.current = current
     try {
-      const s = await fetchWithColdStartRetry(() => getAirportWaitStats(code))
+      const s = await current.promise
       setStats(s)
       setState('ready')
     } catch (err) {
+      // The user navigated away mid-load: the route is gone, so there is no
+      // state to transition and no failure to show.
+      if (isAbortError(err)) return
       setStats(null)
       setFailure(describeFailure(err))
       setState(phaseAfterNetworkFailure(online))
@@ -81,14 +101,29 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
 
   useEffect(() => {
     void loadWithRetry()
+    // Route change / unmount: cancel the in-flight detail request instead of
+    // letting it run to completion in the background.
+    return () => {
+      flight.current?.release()
+      flight.current = null
+    }
   }, [loadWithRetry])
 
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
+  // Each tick owns its own AbortController so a navigation (or the next tick)
+  // cancels a refresh that is still in flight.
+  const refreshController = useRef<AbortController | null>(null)
   useLiveRefresh(() => {
-    getAirportWaitStats(code)
-      .then(setStats)
+    refreshController.current?.abort()
+    const controller = new AbortController()
+    refreshController.current = controller
+    getAirportWaitStats(code, { signal: controller.signal })
+      .then((s) => {
+        if (!controller.signal.aborted) setStats(s)
+      })
       .catch(() => {})
   })
+  useEffect(() => () => refreshController.current?.abort(), [])
 
   return (
     <section className="pt-8" aria-labelledby="detail-heading">

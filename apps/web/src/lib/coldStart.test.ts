@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fetchWithColdStartRetry, isOffline } from './coldStart'
-import { ApiError, NetworkError } from '../api/client'
+import { AbortError, ApiError, isAbortError, NetworkError } from '../api/client'
 
 // Node < 21 has no global `navigator`, so never touch it directly: the
 // browser build always has one, CI may not.
@@ -113,5 +113,53 @@ describe('fetchWithColdStartRetry', () => {
     expect(setTimeoutSpy).toHaveBeenCalledTimes(2)
 
     setTimeoutSpy.mockRestore()
+  })
+
+  // TIR-1683: a cancelled load (route change) must surface as a normal abort,
+  // never as a cold start that keeps retrying.
+  it('surfaces a caller abort immediately without retrying', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const fn = vi.fn().mockResolvedValue('data')
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+    await expect(fetchWithColdStartRetry(fn, controller.signal)).rejects.toBeInstanceOf(AbortError)
+    expect(fn).not.toHaveBeenCalled()
+    expect(setTimeoutSpy).not.toHaveBeenCalled()
+
+    setTimeoutSpy.mockRestore()
+  })
+
+  it('treats a fetch rejection carrying an AbortError as a cancellation, not a cold start', async () => {
+    const controller = new AbortController()
+    const abortErr = new NetworkError('Network request failed', new DOMException('aborted', 'AbortError'))
+    const fn = vi.fn().mockRejectedValue(abortErr)
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+    await expect(fetchWithColdStartRetry(fn, controller.signal)).rejects.toBe(abortErr)
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(setTimeoutSpy).not.toHaveBeenCalled()
+
+    setTimeoutSpy.mockRestore()
+  })
+
+  it('cuts a retry backoff short when the caller aborts mid-sleep', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const error = new NetworkError('fail', new TypeError('fetch failed'))
+    const fn = vi.fn().mockRejectedValue(error)
+
+    const pending = fetchWithColdStartRetry(fn, controller.signal).catch((err) => err)
+    // First attempt failed; the 15s backoff is running.
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(fn).toHaveBeenCalledTimes(1)
+
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    const err = await pending
+    expect(isAbortError(err)).toBe(true)
+    expect(fn).toHaveBeenCalledTimes(1) // the aborted load never retried
+    vi.useRealTimers()
   })
 })

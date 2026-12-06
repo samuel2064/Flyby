@@ -1,4 +1,4 @@
-import { ApiError, NetworkError } from '../api/client'
+import { ApiError, AbortError, isAbortError, NetworkError } from '../api/client'
 import { isOffline } from './connectivity'
 
 export { isOffline }
@@ -14,9 +14,17 @@ const RETRY_DELAYS_MS = [15_000, 30_000]
 // Retries ONLY on NetworkError. 4xx/5xx responses (ApiError) surface immediately.
 // If the device itself is offline, throws immediately - never shows "waking up"
 // for a real network outage.
-export async function fetchWithColdStartRetry<T>(fn: () => Promise<T>): Promise<T> {
+//
+// TIR-1683: an optional caller signal (e.g. the route-level AbortController in
+// AirportDetail) makes a cancelled load surface as a normal abort: it never
+// enters the retry backoff, and a backoff already underway is cut short.
+export async function fetchWithColdStartRetry<T>(
+  fn: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   let lastError: unknown
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    if (signal?.aborted) throw new AbortError()
     try {
       return await fn()
     } catch (err) {
@@ -25,12 +33,35 @@ export async function fetchWithColdStartRetry<T>(fn: () => Promise<T>): Promise<
       if (err instanceof ApiError) throw err
       // Only network-level failures (fetch rejected / timeout / abort) can be cold starts
       if (!(err instanceof NetworkError)) throw err
+      // A cancelled load is not a cold start - surface the abort immediately
+      if (isAbortError(err) || signal?.aborted) throw err
       // A real device outage is not a cold start - keep existing offline behaviour
       if (isOffline()) throw err
       // No more retries left
       if (attempt === MAX_ATTEMPTS - 1) break
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+      await sleep(RETRY_DELAYS_MS[attempt], signal)
     }
   }
   throw lastError
+}
+
+// Backoff sleep that a caller abort cuts short, so an abandoned load never
+// keeps a retry timer alive.
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new AbortError('Backoff aborted'))
+    }
+    if (signal?.aborted) {
+      clearTimeout(timer)
+      reject(new AbortError('Backoff aborted'))
+      return
+    }
+    signal?.addEventListener('abort', onAbort)
+  })
 }
