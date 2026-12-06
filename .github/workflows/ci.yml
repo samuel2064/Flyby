@@ -469,19 +469,19 @@ jobs:
           npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
         env:
           DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
-      - name: Build API
-        run: npm run build --workspace=packages/api
-        env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
       - name: Start API and verify health
         # TIR-364: boot with a valid test VAPID key so the "configured"
         # push-notification contract is exercised; MOCK_REDIS=1 replaces the
-        # redis service (health reports redis ok).
+        # redis service (health reports redis ok). Boot via tsx like the e2e
+        # suite does - the package is ESM ("type": "module") while tsc emits
+        # CommonJS, so `node dist/server.js` crashes with "exports is not
+        # defined in ES module scope".
+        working-directory: packages/api
         run: |
           export VAPID_PUBLIC_KEY="BCk8ZxoXeDsnZCZYoBqkjUpE6hXCSqd1pYbbB-VDdQlfpQ3HApmBuhqFyX6SCpZzVI5BvBrloTVdjOiT3bw3k7E"
           export MOCK_REDIS=1
           export DATABASE_URL="file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db"
-          node packages/api/dist/server.js &
+          npx tsx src/server.ts &
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3001/api/health -o /tmp/health.json; then
               cat /tmp/health.json
@@ -542,6 +542,7 @@ jobs:
           grep -q '"Checkpoint not found"' /tmp/pred_unk.json
           echo "Contract endpoints OK"
       - name: Verify VAPID fail-closed contract (TIR-364)
+        working-directory: packages/api
         env:
           MOCK_REDIS: 1
           DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
@@ -549,7 +550,7 @@ jobs:
           # Second boot with NO VAPID_PUBLIC_KEY: the endpoint must answer 503
           # naming the missing config - never a fabricated key, never a crash.
           unset VAPID_PUBLIC_KEY
-          PORT=3789 node packages/api/dist/server.js &
+          PORT=3789 npx tsx src/server.ts &
           SERVER3_PID=$!
           trap 'kill $SERVER3_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
@@ -565,11 +566,12 @@ jobs:
           grep -q 'VAPID_PUBLIC_KEY is not set' /tmp/vapid_unconf.json
           echo "VAPID fail-closed contract OK"
       - name: Verify admin delete contract with a key configured (TIR-299)
+        working-directory: packages/api
         env:
           MOCK_REDIS: 1
           DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
         run: |
-          ADMIN_API_KEY=ci-admin-key PORT=3788 node packages/api/dist/server.js &
+          ADMIN_API_KEY=ci-admin-key PORT=3788 npx tsx src/server.ts &
           SERVER2_PID=$!
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:3788/api/health >/dev/null && break
@@ -624,18 +626,15 @@ jobs:
           npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
         env:
           DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
-      - name: Build API
-        run: npm run build --workspace=packages/api
-        env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
       - name: Verify flag -> queue -> hide -> clear against a real database
+        working-directory: packages/api
         env:
           DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
           ADMIN_API_KEY: ci-admin-key
           MOCK_REDIS: 1
           PORT: 3790
         run: |
-          node packages/api/dist/server.js &
+          npx tsx src/server.ts &
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:3790/api/health >/dev/null && break
             sleep 1
