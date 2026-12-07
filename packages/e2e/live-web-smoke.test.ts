@@ -9,6 +9,7 @@ import {
   checkConvergedMarkers,
   checkManifestIcons,
   classifyDeployedBuild,
+  classifyTouchTargets,
   classifyCheckpointSurface,
   DEFAULT_URL,
   isIgnorableConsoleError,
@@ -166,6 +167,32 @@ describe("live-web-smoke converged-build gate", () => {
     const result = checkConvergedMarkers({ hasAppFooter: false, hasSearchLink: false });
     expect(result.ok).toBe(false);
     expect(result.problems).toHaveLength(2);
+  });
+});
+
+describe("live-web-smoke touch-target floor (TIR-368)", () => {
+  it("accepts controls that are at least 44px with no nested interactive elements", () => {
+    const result = classifyTouchTargets({ small: [], nested: [] });
+    expect(result.ok).toBe(true);
+    expect(result.problems).toHaveLength(0);
+  });
+
+  it("fails a control under 44px and names it", () => {
+    const result = classifyTouchTargets({
+      small: [{ tag: "BUTTON", name: "Close", width: 40, height: 40 }],
+      nested: [],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.problems[0]).toContain("Close (40x40)");
+  });
+
+  it("fails a control nested inside another control", () => {
+    const result = classifyTouchTargets({
+      small: [],
+      nested: [{ tag: "BUTTON", name: "Report" }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.problems[0]).toContain("nested interactive");
   });
 });
 

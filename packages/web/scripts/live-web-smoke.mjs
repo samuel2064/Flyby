@@ -139,6 +139,28 @@ export function resolveCustomMinutes(value, { min = 1, max = 120 } = {}) {
 }
 
 /**
+ * The touch-target floor and the nested-interactive rule (design spec
+ * TIR-368: every control is at least 44px, and a button inside a button is
+ * a defect - it breaks both the tap target and the accessible name).
+ */
+export function classifyTouchTargets({ small = [], nested = [] } = {}) {
+  const problems = [];
+  if (small.length > 0) {
+    problems.push(
+      `control(s) under 44px: ${small
+        .map((entry) => `${entry.name || entry.tag} (${entry.width}x${entry.height})`)
+        .join(", ")}`,
+    );
+  }
+  if (nested.length > 0) {
+    problems.push(
+      `nested interactive element(s): ${nested.map((entry) => entry.name || entry.tag).join(", ")}`,
+    );
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+/**
  * PWA installability floor: the manifest must ship a 192px, a 512px and a
  * 512px maskable icon, and every icon it points at must actually resolve.
  */
@@ -541,6 +563,60 @@ async function checkReportSheet(page, config) {
 }
 
 /**
+ * The design spec's floor for the sheet the traveler reports from: every
+ * control is at least 44px, and no control is nested inside another control.
+ */
+async function checkReportSheetA11y(page, config) {
+  // The lifecycle check closes the sheet (the post-submit auto-close), so
+  // this check opens its own.
+  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
+  if ((await page.getByRole("dialog").count()) === 0) {
+    await trigger.click();
+  }
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const audit = await dialog.evaluate((node) => {
+    const elements = Array.from(
+      node.querySelectorAll(
+        'button, a[href], input, select, textarea, [role="button"], [role="radio"]',
+      ),
+    );
+    const small = [];
+    const nested = [];
+    for (const element of elements) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const name =
+        (element.getAttribute("aria-label") || element.textContent || element.tagName)
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 40);
+      if (rect.height < 44 || rect.width < 44) {
+        small.push({
+          tag: element.tagName,
+          name,
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        });
+      }
+      if (element.parentElement && element.parentElement.closest("button, a[href], [role='button']")) {
+        nested.push({ tag: element.tagName, name });
+      }
+    }
+    return { small, nested };
+  });
+  const result = classifyTouchTargets(audit);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
+  return {
+    ok: result.ok,
+    detail: result.ok
+      ? "every control is at least 44px and none is nested inside another"
+      : result.problems.join("; "),
+  };
+}
+
+/**
  * The checkpoint drill must mount and label its data honestly: a checkpoint
  * with no reports says so, never "live".
  */
@@ -771,6 +847,9 @@ export async function runChecks(config, deps = {}) {
 
     const sheet = await checkReportSheet(page, config);
     record("report sheet lifecycle", sheet.ok, sheet.detail);
+
+    const sheetA11y = await checkReportSheetA11y(page, config);
+    record("report sheet touch targets", sheetA11y.ok, sheetA11y.detail);
 
     const checkpoint = await checkCheckpointDrill(page, config);
     record("checkpoint drill", checkpoint.ok, checkpoint.detail);
