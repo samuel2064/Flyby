@@ -57,15 +57,17 @@ test.describe("Airport detail stats page", () => {
     await expect(page.getByRole("heading", { name: "Wait-time dashboard" })).toBeVisible();
   });
 
-  test("shows an error state for an unknown airport code", async ({ page }) => {
+  test("says an unknown airport does not exist instead of offering a retry", async ({ page }) => {
     await page.goto("/airport/ZZZ");
 
-    // The stats drill error state includes a Retry control (TIR-363 UX
-    // follow-up, now closed — mirrors the PublicDashboard error card).
-    await expect(page.getByText(/Could not load stats for ZZZ/)).toBeVisible({ timeout: 30_000 });
-    // TIR-1663: a non-2xx answer is an explicit HTTP error branch, distinct
-    // from the cold-start copy used for network-level failures and timeouts.
-    await expect(page.getByText(/^The API responded with an error \(HTTP \d+\)\. Try again in a moment\.$/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    // The API answers 404 for an airport Flyby does not know, so the honest
+    // state is "this does not exist" - not a retry that can never succeed.
+    await expect(page.getByText(/couldn't find that airport/i)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/isn't in Flyby yet, or the link may be wrong/)).toBeVisible();
+    // No retry that can never succeed, and no action the API cannot complete.
+    await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Report wait time" })).toHaveCount(0);
+    // A way out.
+    await expect(page.getByRole("button", { name: /Search airports/i })).toBeVisible();
   });
 });
