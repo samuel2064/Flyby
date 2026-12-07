@@ -118,4 +118,40 @@ describe("ReportSheetContext reported-handler wiring", () => {
       { timeout: 5_000 }
     );
   });
+
+  it("auto-closes the sheet when NO reported handler was registered", async () => {
+    mockSubmitOk();
+
+    render(
+      <ReportSheetProvider>
+        <Harness onRegister={() => {}} />
+      </ReportSheetProvider>
+    );
+
+    // Deliberately NOT clicking "register": this is the airport-detail path
+    // (the "Report wait time" button on /airports/:code), where nothing ever
+    // registers a handler. The provider's default handler used to be stored
+    // as `undefined` (React calls a function passed to useState as a lazy
+    // initializer), so onReported() threw, the auto-close timer was never
+    // scheduled and the sheet stayed open over its own confirmation.
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("radio", { name: /^15$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit report/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Thanks! Your report is live/)).toBeInTheDocument();
+    });
+
+    await waitFor(
+      () => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      },
+      { timeout: 5_000 }
+    );
+  });
 });

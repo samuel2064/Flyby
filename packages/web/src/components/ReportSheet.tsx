@@ -49,7 +49,7 @@ export function ReportSheet({
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const prevOpen = useRef<boolean>(open)
 
@@ -74,7 +74,15 @@ export function ReportSheet({
 
   useEffect(() => {
     if (!open) return
-    setReturnFocus(document.activeElement as HTMLElement | null)
+    // The element that had focus when the sheet opened - kept in a REF, never
+    // in state: a state value here would put the effect's own dependency in
+    // its dependency array, and every re-run would capture the focused
+    // element back into state, re-triggering the effect. That loop never
+    // settled: the sheet burned CPU, focus ping-ponged between the trigger
+    // and the dialog, the post-submit auto-close timer never got to run (the
+    // sheet stayed open over its own confirmation), and a test that rendered
+    // the sheet never finished.
+    returnFocusRef.current = document.activeElement as HTMLElement | null
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose()
@@ -99,9 +107,11 @@ export function ReportSheet({
     window.addEventListener('keydown', handler)
     return () => {
       window.removeEventListener('keydown', handler)
-      if (returnFocus) returnFocus.focus()
+      const target = returnFocusRef.current
+      returnFocusRef.current = null
+      target?.focus()
     }
-  }, [open, onClose, returnFocus])
+  }, [open, onClose])
 
   useEffect(() => {
     if (!open || !dialogRef.current) return

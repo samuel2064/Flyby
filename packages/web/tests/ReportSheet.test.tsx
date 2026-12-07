@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import '@testing-library/jest-dom'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { ReportSheet } from '../src/components/ReportSheet'
 
 const originalFetch = globalThis.fetch
@@ -135,5 +135,80 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
     rerender(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
 
     expect(screen.getByRole('radio', { name: /^15$/ })).toHaveAttribute('aria-checked', 'true')
+  })
+})
+
+// The focus bookkeeping used to live in state, which put the effect's own
+// dependency in its dependency array: every re-run captured the focused
+// element back into state, re-triggering the effect. The loop never settled -
+// the sheet burned CPU, focus ping-ponged between the trigger and the dialog,
+// and the post-submit auto-close timer never got to run, so the sheet stayed
+// open over its own confirmation.
+describe('ReportSheet focus management (no re-render loop)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    globalThis.fetch = vi.fn()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('restores focus to the element that opened the sheet when it closes', () => {
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+
+    const { rerender } = render(
+      <ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(dialog)
+
+    rerender(<ReportSheet open={false} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    expect(document.activeElement).toBe(trigger)
+    trigger.remove()
+  })
+
+  it('keeps focus inside the dialog when the form re-renders', () => {
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    const dialog = screen.getByRole('dialog')
+
+    // A form update re-renders the sheet. Focus must stay in the dialog
+    // instead of being yanked back to the trigger by a runaway effect.
+    fireEvent.click(screen.getByRole('radio', { name: /^120$/ }))
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    trigger.remove()
+  })
+
+  it('closes itself two seconds after a successful report', async () => {
+    vi.useFakeTimers()
+    globalThis.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: () => Promise.resolve({ id: 'rep-1', airport: 'JFK', checkpoint: 'Main', waitMinutes: 15, receivedAt: '2026-09-23T12:00:00Z' }),
+    } as Response)
+
+    const onClose = vi.fn()
+    render(<ReportSheet open={true} airportCode="JFK" onClose={onClose} onReported={() => {}} />)
+
+    fireEvent.click(screen.getByRole('radio', { name: /^15$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/i }))
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByText(/Thanks! Your report is live./)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -23,7 +23,12 @@ export function ReportSheetProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [airportCode, setAirportCode] = useState('')
   const [checkpoint, setCheckpoint] = useState<string | undefined>()
-  const [reportedHandler, setReportedHandlerState] = useState<() => void>(() => {})
+  // The handler starts as a no-op. The double arrow matters: React treats a
+  // FUNCTION passed to useState as a lazy initializer and calls it, so
+  // `useState(() => {})` stored `undefined` - the sheet's onReported() then
+  // threw on every successful submission, the post-submit auto-close timer
+  // was never scheduled, and the sheet stayed open over its own confirmation.
+  const [reportedHandler, setReportedHandlerState] = useState<() => void>(() => () => {})
 
   const openReportSheet = useCallback((code: string, cp?: string) => {
     setAirportCode(code)
