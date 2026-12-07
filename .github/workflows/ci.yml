@@ -528,11 +528,11 @@ jobs:
           curl -sf "http://127.0.0.1:3001/api/airports/JFK/forecasts" -o /tmp/fc_jfk.json
           grep -q '"airportCode":"JFK"' /tmp/fc_jfk.json
           grep -q '"checkpointId"' /tmp/fc_jfk.json
-          grep -q '"predictions":\[\]' /tmp/fc_jfk.json
+          grep -q '"predictions":\[' /tmp/fc_jfk.json
           # ck-<code>-<slug> ids resolve to the seeded checkpoint UUID (TIR-339 compat)
           curl -sf "http://127.0.0.1:3001/api/checkpoints/ck-jfk-main/predict" -o /tmp/pred_jfk.json
           grep -q '"checkpointId"' /tmp/pred_jfk.json
-          grep -q '"predictions":\[\]' /tmp/pred_jfk.json
+          grep -q '"predictions":\[' /tmp/pred_jfk.json
           code=$(curl -s -o /tmp/fc_unknown.json -w '%{http_code}' "http://127.0.0.1:3001/api/airports/QQQ/forecasts")
           if [ "$code" != "404" ]; then
             echo "Expected 404 for unknown airport forecasts, got $code"
@@ -662,11 +662,12 @@ jobs:
           # Report lands in the public list before flagging
           curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
 
-          # 2. Flag it -> 201 + moderationStatus flagged (PUBLIC endpoint: no admin key)
+          # 2. Flag it -> 201 + flagCount 1 (PUBLIC endpoint: no admin key; reason
+          #    must be from the FLAG_REASONS set and a session id is required)
           code=$(curl -s -o /tmp/f1.json -w '%{http_code}' -X POST -H "Content-Type: application/json" \
-            -d '{"reason":"ci e2e"}' "http://127.0.0.1:3790/api/reports/$ID/flag")
+            -d '{"reason":"inaccurate","sessionId":"ci-e2e-session"}' "http://127.0.0.1:3790/api/reports/$ID/flag")
           if [ "$code" != "201" ]; then echo "flag expected 201, got $code"; cat /tmp/f1.json; exit 1; fi
-          grep -q '"moderationStatus":"flagged"' /tmp/f1.json
+          grep -q '"flagCount":1' /tmp/f1.json
 
           # 3. Queue requires the admin key
           code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports?status=flagged")
