@@ -106,6 +106,47 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
     expect(screen.getByText(/Enter 1–120 minutes/)).toBeInTheDocument()
   })
 
+  // The trust contract: the number in the field is the number that gets
+  // reported. An out-of-range custom value used to leave the submit button
+  // enabled and sent the previously selected preset (15) while the field
+  // showed 999.
+  it('blocks the submit while the custom value is out of range', () => {
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/i }))
+    const input = screen.getByLabelText(/Custom wait time in minutes/i)
+    fireEvent.change(input, { target: { value: '999' } })
+
+    expect(screen.getByRole('button', { name: /Enter a valid wait time/i })).toBeDisabled()
+  })
+
+  it('blocks the submit while the custom field is empty', () => {
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/i }))
+
+    expect(screen.getByRole('button', { name: /Enter a valid wait time/i })).toBeDisabled()
+    expect(screen.getByText(/Enter 1–120 minutes/)).toBeInTheDocument()
+  })
+
+  it('never submits a number other than the typed custom value', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: () => Promise.resolve({ id: 'rep-1', airport: 'JFK', checkpoint: 'Main', waitMinutes: 45, receivedAt: '2026-09-23T12:00:00Z' }),
+    } as Response)
+    globalThis.fetch = fetchMock
+
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/i }))
+    const input = screen.getByLabelText(/Custom wait time in minutes/i)
+    fireEvent.change(input, { target: { value: '45' } })
+    fireEvent.click(screen.getByRole('button', { name: /Submit report/i }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+    expect(body.waitMinutes).toBe(45)
+  })
+
   it('announces lane options as a radiogroup', () => {
     render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
     expect(screen.getByRole('radiogroup', { name: /Security lane/i })).toBeInTheDocument()
