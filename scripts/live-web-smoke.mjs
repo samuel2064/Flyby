@@ -1,0 +1,794 @@
+#!/usr/bin/env node
+/**
+ * Live web DOM smoke (converged tree - packages/web).
+ *
+ * Where scripts/live-smoke.mjs proves the API write path end-to-end, this
+ * harness proves the WEB app at DOM level: the class of breakage a
+ * status-code probe cannot see (a stale bundle, a JS runtime error, a view
+ * that renders neither data nor an honest empty state, a report flow that
+ * no longer opens). Those defects have only ever been caught by hand.
+ *
+ * Ported from the deploy tree's apps/web/scripts/live-web-smoke.mjs (PR #119)
+ * and retargeted at the converged tree's DOM contract:
+ *  - no "Search & Report" tab here; /search is a route (nav link "Search")
+ *  - the airport surface is a checkpoint LINK list, not <article> cards
+ *  - the report sheet's wait presets are role="radio" buttons
+ *  - the custom-minutes input rejects out-of-range values (it does not clamp)
+ *  - the app boots behind an onboarding gate, so the smoke seeds the
+ *    completion flag before the first paint
+ *
+ * Design rules (both directions matter):
+ *  - Real failures MUST fail the job (a broken PWA is not launch-quality).
+ *  - Trust-contract variation (an airport with no checkpoints yet, so no
+ *    rows) must NOT fail the job - that is a data state, not a defect, and
+ *    the view must say so honestly (PR #119).
+ *  - Render cold starts / transient deploys are tolerated with 3 attempts
+ *    (45s apart), matching scripts/live-smoke.mjs.
+ *
+ * The harness also refuses to report green against anything that is not the
+ * converged build: the app-footer and the /search nav link exist only in
+ * packages/web, so a pre-cutover deploy-tree origin fails loudly instead of
+ * passing a smoke that never exercised the shipped bundle.
+ *
+ * Usage:
+ *   node scripts/live-web-smoke.mjs --url https://flyby-web.onrender.com
+ *   LIVE_WEB_URL=http://127.0.0.1:4173 node scripts/live-web-smoke.mjs
+ *
+ * Exit 0 = every check passed. Exit 1 = at least one check failed.
+ */
+import { pathToFileURL } from "node:url";
+
+export const DEFAULT_URL = "https://flyby-web.onrender.com";
+export const DEFAULT_ATTEMPTS = 3;
+export const DEFAULT_ATTEMPT_DELAY_MS = 45_000;
+export const DEFAULT_TIMEOUT_MS = 60_000;
+export const ONBOARDING_STORAGE_KEY = "flyby.onboarding.complete";
+export const REPORT_ROUTE = "**/api/wait-times/report";
+export const EMPTY_STATE_PATTERNS = {
+  airports: /No airports match/i,
+  checkpoints: /No checkpoints found/i,
+};
+export const ERROR_STATE_PATTERNS = {
+  stats: /Could not load stats for/i,
+};
+export const REQUIRED_MANIFEST_ICONS = [
+  { sizes: "192x192" },
+  { sizes: "512x512" },
+  { sizes: "512x512", purpose: "maskable" },
+];
+
+export function parseArgs(argv) {
+  // Same guard as scripts/live-smoke.mjs: a flag's value must not swallow the
+  // NEXT flag (PowerShell drops empty-string values).
+  const arg = (flag, dflt) => {
+    const i = argv.indexOf(flag);
+    if (i < 0) return dflt;
+    const next = argv[i + 1];
+    return next !== undefined && !next.startsWith("--") ? next : dflt;
+  };
+  const has = (flag) => {
+    const i = argv.indexOf(flag);
+    return i >= 0 && (argv[i + 1] === undefined || argv[i + 1].startsWith("--"));
+  };
+  return {
+    url: arg("--url", process.env.LIVE_WEB_URL || DEFAULT_URL).replace(/\/+$/, ""),
+    attempts: Number(arg("--attempts", String(DEFAULT_ATTEMPTS))),
+    attemptDelayMs: Number(arg("--attempt-delay-ms", String(DEFAULT_ATTEMPT_DELAY_MS))),
+    timeoutMs: Number(arg("--timeout-ms", String(DEFAULT_TIMEOUT_MS))),
+    requireDeployedContract:
+      has("--require-deployed-contract") ||
+      process.env.LIVE_WEB_REQUIRE_DEPLOYED_CONTRACT === "true",
+  };
+}
+
+/**
+ * The PR #119 rule, retargeted at the converged tree: a view resolves when it
+ * shows rows, an honest empty state, or an honest error state. A view that
+ * shows NONE of those is the defect the deploy tree's smoke kept failing on
+ * (a swept-empty wait-times table used to time out and fail unrelated PRs).
+ *
+ * `blank` is the only non-resolving outcome and the negative control the unit
+ * test pins: zero rows with no honest state must FAIL.
+ */
+export function classifyCheckpointSurface({
+  rowCount = 0,
+  hasEmptyState = false,
+  hasErrorState = false,
+} = {}) {
+  if (rowCount > 0) {
+    return { state: "data", resolved: true, detail: `${rowCount} row(s) rendered` };
+  }
+  if (hasErrorState) {
+    return { state: "error", resolved: true, detail: "honest error state" };
+  }
+  if (hasEmptyState) {
+    return { state: "empty", resolved: true, detail: "honest empty state" };
+  }
+  return {
+    state: "blank",
+    resolved: false,
+    detail: "no rows and no honest empty/error state",
+  };
+}
+
+/**
+ * The converged report sheet's custom-minutes contract: an out-of-range value
+ * is REJECTED with an inline error and never silently clamped, so the number
+ * the traveler submits always matches the number they typed.
+ */
+export function resolveCustomMinutes(value, { min = 1, max = 120 } = {}) {
+  const raw = String(value ?? "").trim();
+  if (raw === "") {
+    return { valid: false, empty: true, minutes: null, error: null };
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    return {
+      valid: false,
+      empty: false,
+      minutes: null,
+      error: `Enter ${min}\u2013${max} minutes`,
+    };
+  }
+  return { valid: true, empty: false, minutes: parsed, error: null };
+}
+
+/**
+ * PWA installability floor: the manifest must ship a 192px, a 512px and a
+ * 512px maskable icon, and every icon it points at must actually resolve.
+ */
+export function checkManifestIcons(manifest, required = REQUIRED_MANIFEST_ICONS) {
+  const problems = [];
+  const advisories = [];
+  const icons = Array.isArray(manifest?.icons) ? manifest.icons : [];
+  if (icons.length === 0) problems.push("manifest has no icons");
+  for (const req of required) {
+    const match = icons.find(
+      (icon) =>
+        icon.sizes === req.sizes && (!req.purpose || icon.purpose === req.purpose),
+    );
+    if (!match) {
+      problems.push(
+        `manifest is missing a ${req.sizes}${req.purpose ? ` ${req.purpose}` : ""} icon`,
+      );
+    }
+  }
+  if (!icons.some((icon) => icon.type === "image/png")) {
+    advisories.push("manifest has no PNG icon - Chrome install prompts prefer PNG");
+  }
+  return { problems, advisories };
+}
+
+/**
+ * Chromium logs a failed resource as a console error. GET
+ * /api/notifications/preferences answers 401 for anonymous travelers by
+ * design (the checkpoint page falls back to the default threshold), so that
+ * one message is an auth state, not a runtime failure. Everything else -
+ * including every pageerror - fails the run.
+ */
+export function isIgnorableConsoleError(entry) {
+  const text = String(entry?.text ?? "");
+  const url = String(entry?.location?.url ?? "");
+  if (
+    /Failed to load resource/i.test(text) &&
+    /\b401\b/.test(text) &&
+    /\/api\/notifications\/preferences/.test(url)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The converged-build markers. Both exist only in packages/web: the deploy
+ * tree has no app-footer and no /search route, so a pre-cutover origin fails
+ * this gate instead of passing a smoke that never touched the new bundle.
+ */
+export function checkConvergedMarkers({ hasAppFooter = false, hasSearchLink = false } = {}) {
+  const problems = [];
+  if (!hasAppFooter) problems.push('no footer[data-testid="app-footer"]');
+  if (!hasSearchLink) problems.push('no /search navigation link');
+  return { ok: problems.length === 0, problems };
+}
+
+async function loadChromium(deps = {}) {
+  if (deps.chromium) return deps.chromium;
+  const { chromium } = await import("playwright");
+  return chromium;
+}
+
+async function bodyText(page) {
+  return (await page.locator("body").innerText()) || "";
+}
+
+/**
+ * Settle before measuring: React applies the sheet's open/reset effects one
+ * commit after the dialog is in the DOM, so a single attribute read can
+ * catch the pre-reset state. Poll until the attribute settles.
+ */
+async function waitForAttribute(locator, name, expected, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  let current = null;
+  while (Date.now() < deadline) {
+    current = await locator.getAttribute(name);
+    if (current === expected) return current;
+    await locator.page().waitForTimeout(50);
+  }
+  return current;
+}
+
+/** Poll until a locator's match count settles on the expected value. */
+async function waitForCount(locator, expected, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  let count = await locator.count();
+  while (count !== expected && Date.now() < deadline) {
+    await locator.page().waitForTimeout(50);
+    count = await locator.count();
+  }
+  return count;
+}
+
+async function checkConvergedBuild(page) {
+  const hasAppFooter = (await page.locator('footer[data-testid="app-footer"]').count()) > 0;
+  const hasSearchLink = (await page.locator('nav a[href="/search"]').count()) > 0;
+  return checkConvergedMarkers({ hasAppFooter, hasSearchLink });
+}
+
+/**
+ * The dashboard must mount and resolve to rows, an honest empty state or an
+ * honest error state. The loading skeleton also renders a
+ * data-testid="dashboard-list" list, so rows are counted as the buttons
+ * inside it - the skeleton has none.
+ */
+async function checkDashboard(page, config) {
+  await page.waitForSelector("#dashboard-filter", { state: "visible", timeout: config.timeoutMs });
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('ul[data-testid="dashboard-list"]');
+      if (!list) return false;
+      if (list.querySelector("li button")) return true;
+      const text = document.body.innerText || "";
+      if (/No airports match/.test(text)) return true;
+      if (document.querySelector('[role="alert"]')) return true;
+      return false;
+    },
+    undefined,
+    { timeout: config.timeoutMs },
+  );
+  const rowCount = await page.locator('ul[data-testid="dashboard-list"] li button').count();
+  const text = await bodyText(page);
+  const hasErrorState = (await page.locator('[role="alert"]').count()) > 0;
+  const classification = classifyCheckpointSurface({
+    rowCount,
+    hasEmptyState: EMPTY_STATE_PATTERNS.airports.test(text),
+    hasErrorState,
+  });
+  return {
+    ok: classification.resolved,
+    detail: `dashboard ${classification.state}: ${classification.detail}`,
+    classification,
+  };
+}
+
+/**
+ * The airport detail must resolve: the checkpoint list renders its links, or
+ * the view says honestly that there are no checkpoints, or the stats load
+ * failed visibly. Nothing else counts - a silently empty section is the
+ * defect PR #119 was about.
+ */
+async function checkAirportDetail(page, config, code = "ATL") {
+  await page.goto(`${config.url}/airports/${code}`, {
+    waitUntil: "domcontentloaded",
+    timeout: config.timeoutMs,
+  });
+  await page.waitForSelector("#detail-heading", { state: "visible", timeout: config.timeoutMs });
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('ul[data-testid="checkpoint-links"]');
+      if (list && list.querySelector("li a")) return true;
+      const text = document.body.innerText || "";
+      if (/No checkpoints found/.test(text)) return true;
+      if (/Could not load stats for/.test(text)) return true;
+      return false;
+    },
+    undefined,
+    { timeout: config.timeoutMs },
+  );
+  const rowCount = await page.locator('ul[data-testid="checkpoint-links"] > li > a').count();
+  const text = await bodyText(page);
+  const classification = classifyCheckpointSurface({
+    rowCount,
+    hasEmptyState: EMPTY_STATE_PATTERNS.checkpoints.test(text),
+    hasErrorState: ERROR_STATE_PATTERNS.stats.test(text),
+  });
+  const heading = ((await page.locator("#detail-heading").innerText()) || "").trim();
+  if (rowCount > 0 && !heading.toUpperCase().includes(code.toUpperCase())) {
+    return {
+      ok: false,
+      detail: `detail heading "${heading}" does not name ${code}`,
+      classification,
+    };
+  }
+  return {
+    ok: classification.resolved,
+    detail: `${code} detail ${classification.state}: ${classification.detail}`,
+    classification,
+  };
+}
+
+/**
+ * Search must reach the airport drill. The converged drill URL is lowercase
+ * (/airports/atl) because Search.tsx lowercases the code it navigates to.
+ */
+async function checkSearchDrill(page, config) {
+  await page.getByRole("link", { name: "Search", exact: true }).click();
+  await page.waitForURL(/\/search$/, { timeout: config.timeoutMs });
+  const combobox = page.getByPlaceholder("Airport code, name, city...");
+  await combobox.waitFor({ state: "visible", timeout: config.timeoutMs });
+  await combobox.fill("ATL");
+  const option = page.locator('li[role="option"]').first();
+  await option.waitFor({ state: "visible", timeout: config.timeoutMs });
+  await option.click();
+  await page.waitForURL(/\/airports\/atl$/, { timeout: config.timeoutMs });
+  await page.waitForSelector("#detail-heading", { state: "visible", timeout: config.timeoutMs });
+  const heading = ((await page.locator("#detail-heading").innerText()) || "").trim();
+  if (!heading.toUpperCase().includes("ATL")) {
+    return { ok: false, detail: `search drill landed on "${heading}"` };
+  }
+  return { ok: true, detail: "search result -> /airports/atl -> ATL detail" };
+}
+
+/**
+ * The report sheet lifecycle against the converged contract: the checkpoint
+ * picker lists the airport's real checkpoints, the wait presets are radios,
+ * an out-of-range custom value is rejected (never silently clamped), focus
+ * stays trapped in the dialog, Escape restores focus to the trigger, the form
+ * resets on reopen and a submission confirms.
+ */
+async function checkReportSheet(page, config) {
+  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
+
+  const title = ((await page.locator("#report-sheet-title").innerText()) || "").trim();
+  if (!/report wait time/i.test(title)) {
+    return { ok: false, detail: `report sheet title was "${title}"` };
+  }
+
+  const picker = page.locator('select[data-testid="checkpoint-picker"]');
+  await picker.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const options = await picker.locator("option").allTextContents();
+  if (options.length < 1) {
+    return { ok: false, detail: "checkpoint picker opened with zero options" };
+  }
+  if (!options.some((option) => option.includes("Domestic"))) {
+    return {
+      ok: false,
+      detail: `checkpoint picker options mismatch ATL data: ${JSON.stringify(options.slice(0, 3))}`,
+    };
+  }
+
+  // Custom minutes: reject out of range, do not clamp.
+  await dialog.getByRole("radio", { name: "Custom", exact: true }).click();
+  const customMinutes = dialog.locator("#custom-minutes");
+  await customMinutes.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const min = await customMinutes.getAttribute("min");
+  const max = await customMinutes.getAttribute("max");
+  if (min !== "1" || max !== "120") {
+    return { ok: false, detail: `custom minutes bounds are ${min}-${max}, expected 1-120` };
+  }
+  await customMinutes.fill("999");
+  const rejected = resolveCustomMinutes("999");
+  if (!rejected.error) {
+    return { ok: false, detail: "custom minutes contract did not reject 999" };
+  }
+  await dialog.getByText(rejected.error, { exact: true }).waitFor({
+    state: "visible",
+    timeout: config.timeoutMs,
+  });
+  const typed = await customMinutes.inputValue();
+  if (typed !== "999") {
+    return {
+      ok: false,
+      detail: `custom minutes silently changed the typed value to "${typed}"`,
+    };
+  }
+  await customMinutes.fill("75");
+  if ((await dialog.getByText(rejected.error, { exact: true }).count()) > 0) {
+    return { ok: false, detail: "custom minutes error did not clear for a valid value" };
+  }
+
+  // Focus trap.
+  for (let i = 0; i < 20; i += 1) {
+    await page.keyboard.press("Tab");
+    const focusInside = await page.evaluate(() => {
+      const reportDialog = document.querySelector('[role="dialog"]');
+      return Boolean(reportDialog && reportDialog.contains(document.activeElement));
+    });
+    if (!focusInside) {
+      return { ok: false, detail: `focus escaped the report dialog after ${i + 1} Tab presses` };
+    }
+  }
+
+  // Escape closes and restores focus to the trigger.
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
+  // The focus restore happens in the effect cleanup, one commit after the
+  // dialog leaves the DOM - settle before reading it.
+  const focusRestored = await page
+    .waitForFunction(
+      (element) => document.activeElement === element,
+      await trigger.elementHandle(),
+      { timeout: config.timeoutMs },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!focusRestored) {
+    return { ok: false, detail: "focus did not return to the report trigger after Escape" };
+  }
+
+  // Reopen resets the form.
+  await trigger.click();
+  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const defaultChecked = await waitForAttribute(
+    dialog.getByRole("radio", { name: "15", exact: true }),
+    "aria-checked",
+    "true",
+    config.timeoutMs,
+  );
+  if (defaultChecked !== "true") {
+    return { ok: false, detail: "report sheet did not reset to the 15 minute preset on reopen" };
+  }
+  const customFields = await waitForCount(
+    dialog.locator("#custom-minutes"),
+    0,
+    config.timeoutMs,
+  );
+  if (customFields !== 0) {
+    return { ok: false, detail: "report sheet reopened with the custom minutes field still open" };
+  }
+
+  // Submission (intercepted - the smoke never writes a real report).
+  await page.route(REPORT_ROUTE, async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "live-web-smoke",
+        airport: payload.airport,
+        checkpoint: payload.checkpoint,
+        waitMinutes: payload.waitMinutes,
+        receivedAt: new Date().toISOString(),
+      }),
+    });
+  });
+  try {
+    await dialog.getByRole("radio", { name: "10", exact: true }).click();
+    await dialog.getByRole("button", { name: "Submit report", exact: true }).click();
+    await page.locator("#report-sheet-confirmation").waitFor({
+      state: "visible",
+      timeout: config.timeoutMs,
+    });
+    const confirmation = (
+      (await page.locator("#report-sheet-confirmation").innerText()) || ""
+    ).trim();
+    if (!/Thanks! Your report is live\./i.test(confirmation)) {
+      return { ok: false, detail: `report confirmation was "${confirmation}"` };
+    }
+  } finally {
+    await page.unroute(REPORT_ROUTE);
+  }
+  await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
+
+  return {
+    ok: true,
+    detail: `picker ${options.length} options, range rejection, focus trap, focus restore, reset and submit verified`,
+  };
+}
+
+/**
+ * The checkpoint drill must mount and label its data honestly: a checkpoint
+ * with no reports says so, never "live".
+ */
+async function checkCheckpointDrill(page, config) {
+  // A sheet left open by an earlier check would swallow the click.
+  if ((await page.getByRole("dialog").count()) > 0) {
+    await page.keyboard.press("Escape");
+  }
+  const links = page.locator('ul[data-testid="checkpoint-links"] > li > a');
+  const count = await links.count();
+  if (count > 0) {
+    const labels = await links.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("aria-label") || ""),
+    );
+    const dishonest = labels.filter(
+      (label) => !/latest wait|no reports yet/i.test(label),
+    );
+    if (dishonest.length > 0) {
+      return {
+        ok: false,
+        detail: `checkpoint links with an unlabelled wait state: ${JSON.stringify(dishonest.slice(0, 2))}`,
+      };
+    }
+  }
+  await links.first().click();
+  await page.waitForURL(/\/checkpoint\//, { timeout: config.timeoutMs });
+  await page.waitForSelector('[data-testid="checkpoint-view"]', {
+    state: "visible",
+    timeout: config.timeoutMs,
+  });
+  if ((await page.locator('[data-testid="checkpoint-wait"]').count()) === 0) {
+    return { ok: false, detail: "checkpoint view rendered without a wait reading" };
+  }
+  return { ok: true, detail: "checkpoint drill mounted with an honest wait reading" };
+}
+
+async function checkPwaAssets(page, config) {
+  const manifestResponse = await page.request.get(`${config.url}/manifest.webmanifest`);
+  if (!manifestResponse.ok()) {
+    return {
+      ok: false,
+      detail: `manifest.webmanifest returned HTTP ${manifestResponse.status()}`,
+      advisories: [],
+    };
+  }
+  const manifest = await manifestResponse.json();
+  const { problems, advisories } = checkManifestIcons(manifest);
+  for (const icon of Array.isArray(manifest.icons) ? manifest.icons : []) {
+    const response = await page.request.get(new URL(icon.src, config.url).href);
+    if (!response.ok()) {
+      problems.push(`manifest icon ${icon.src} returned HTTP ${response.status()}`);
+    }
+  }
+  const sw = await page.request.get(`${config.url}/sw.js`);
+  if (!sw.ok()) {
+    problems.push(`sw.js returned HTTP ${sw.status()}`);
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.length === 0 ? "manifest icons and service worker resolve" : problems.join("; "),
+    advisories,
+  };
+}
+
+/**
+ * The offline contract: the shell must still mount with the network gone,
+ * and nothing may be presented as live while it is not. The converged tree
+ * keeps API responses out of the service-worker cache (TIR-1796), so the
+ * dashboard resolves to an honest error state instead of stale wait times.
+ */
+async function checkOffline(page, config) {
+  try {
+    await page.waitForFunction(() => navigator.serviceWorker?.controller != null, undefined, {
+      timeout: config.timeoutMs,
+    });
+  } catch (err) {
+    // Report why the worker never took control - "the page is offline" and
+    // "the worker never claimed the client" look identical from the outside.
+    const swState = await page
+      .evaluate(async () => {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        return JSON.stringify({
+          controller: Boolean(navigator.serviceWorker?.controller),
+          registrations: regs.map((reg) => ({
+            scope: reg.scope,
+            active: reg.active ? reg.active.state : null,
+            waiting: reg.waiting ? reg.waiting.state : null,
+            installing: reg.installing ? reg.installing.state : null,
+          })),
+        });
+      })
+      .catch(() => "unavailable");
+    throw new Error(
+      `service worker never took control of the page (${swState}): ${err?.message ?? err}`,
+    );
+  }
+  // A reload issued right after the worker claims the client is aborted by
+  // the claim itself (net::ERR_ABORTED). A fresh navigation to the same URL
+  // is deterministic and still exercises the SW-controlled load.
+  await page.waitForTimeout(1000);
+  // The dashboard is the offline contract's subject, so navigate to the app
+  // root - not to wherever the previous check left the page.
+  await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+  await page.waitForSelector("#dashboard-filter", { state: "visible", timeout: config.timeoutMs });
+  await page.context().setOffline(true);
+  try {
+    await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+    await page.waitForSelector("#dashboard-filter", { state: "visible", timeout: config.timeoutMs });
+    await page.waitForFunction(
+      () => {
+        const text = document.body.innerText || "";
+        if (/Could not load the dashboard/.test(text)) return true;
+        if (/No airports match/.test(text)) return true;
+        const list = document.querySelector('ul[data-testid="dashboard-list"]');
+        return Boolean(list && list.querySelector("li button"));
+      },
+      undefined,
+      { timeout: config.timeoutMs },
+    );
+    const text = await bodyText(page);
+    if (!/You are offline/i.test(text)) {
+      return { ok: false, detail: "offline state was not announced to the traveler" };
+    }
+    if (/Waking up the service/i.test(text)) {
+      return { ok: false, detail: "offline state was represented as a cold start" };
+    }
+    const liveBadges = await page.getByText("Live", { exact: true }).count();
+    if (liveBadges > 0) {
+      return { ok: false, detail: "offline data was represented as live" };
+    }
+    const rows = await page.locator('ul[data-testid="dashboard-list"] li button').count();
+    if (rows > 0) {
+      return {
+        ok: false,
+        detail: `offline rendered ${rows} dashboard row(s) without a live response`,
+      };
+    }
+    return { ok: true, detail: "offline: shell mounted, offline state announced, no stale data shown" };
+  } finally {
+    await page.context().setOffline(false);
+  }
+}
+
+async function checkMobileViewport(browser, config) {
+  const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  try {
+    await mobile.addInitScript(
+      ([key]) => {
+        window.localStorage.setItem(key, "true");
+      },
+      [ONBOARDING_STORAGE_KEY],
+    );
+    await mobile.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+    await mobile.waitForSelector("#dashboard-filter", {
+      state: "visible",
+      timeout: config.timeoutMs,
+    });
+    await mobile.getByRole("link", { name: "Search", exact: true }).click();
+    await mobile.waitForURL(/\/search$/, { timeout: config.timeoutMs });
+    await mobile
+      .getByPlaceholder("Airport code, name, city...")
+      .waitFor({ state: "visible", timeout: config.timeoutMs });
+    const overflow = await mobile.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    if (overflow > 1) {
+      return { ok: false, detail: `mobile viewport overflows horizontally by ${overflow}px` };
+    }
+    return { ok: true, detail: "mobile 375px: dashboard lands, search reachable, no overflow" };
+  } finally {
+    await mobile.close();
+  }
+}
+
+export async function runChecks(config, deps = {}) {
+  const chromium = await loadChromium(deps);
+  const browser = await chromium.launch();
+  const rows = [];
+  const record = (label, ok, detail, skipped = false) =>
+    rows.push({ label, status: skipped ? "skip" : ok ? "pass" : "fail", detail });
+
+  const errors = [];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(
+    ([key]) => {
+      window.localStorage.setItem(key, "true");
+    },
+    [ONBOARDING_STORAGE_KEY],
+  );
+  const page = await context.newPage();
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const entry = { text: message.text(), location: message.location() };
+    if (isIgnorableConsoleError(entry)) return;
+    errors.push(entry.text);
+  });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+
+  try {
+    await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+
+    const markers = await checkConvergedBuild(page);
+    record(
+      "converged build served",
+      markers.ok,
+      markers.ok
+        ? "app-footer and /search nav present (packages/web bundle)"
+        : `not the converged build: ${markers.problems.join("; ")}`,
+    );
+    if (!markers.ok) {
+      return rows;
+    }
+
+    const dashboard = await checkDashboard(page, config);
+    record("dashboard resolves", dashboard.ok, dashboard.detail);
+
+    const detail = await checkAirportDetail(page, config, "ATL");
+    record("airport detail resolves", detail.ok, detail.detail);
+
+    const search = await checkSearchDrill(page, config);
+    record("search drills into the airport detail", search.ok, search.detail);
+
+    const sheet = await checkReportSheet(page, config);
+    record("report sheet lifecycle", sheet.ok, sheet.detail);
+
+    const checkpoint = await checkCheckpointDrill(page, config);
+    record("checkpoint drill", checkpoint.ok, checkpoint.detail);
+
+    const pwa = await checkPwaAssets(page, config);
+    record("pwa assets resolve", pwa.ok, pwa.detail);
+    for (const advisory of pwa.advisories ?? []) {
+      rows.push({ label: "pwa advisory", status: "skip", detail: advisory });
+    }
+
+    record(
+      "no console errors",
+      errors.length === 0,
+      errors.length === 0 ? "no console errors or page errors" : errors.join(" | "),
+    );
+
+    if (config.requireDeployedContract) {
+      const offline = await checkOffline(page, config);
+      record("offline honesty", offline.ok, offline.detail);
+    }
+
+    const mobile = await checkMobileViewport(browser, config);
+    record("mobile viewport", mobile.ok, mobile.detail);
+  } catch (err) {
+    // A thrown error (a selector that never appeared, a click that timed out)
+    // is a failure too - record it so the report still shows what passed
+    // before the run broke.
+    record("smoke run", false, err?.message ? err.message : String(err));
+  } finally {
+    await context.close();
+    await browser.close();
+  }
+
+  return rows;
+}
+
+async function main() {
+  const config = parseArgs(process.argv.slice(2));
+  console.log(
+    `Live web smoke: url=${config.url} attempts=${config.attempts} deployedContract=${config.requireDeployedContract}`,
+  );
+  let rows = [];
+  let lastError = "";
+  for (let attempt = 1; attempt <= Math.max(1, config.attempts); attempt += 1) {
+    console.log(`[attempt ${attempt}] loading ${config.url} ...`);
+    try {
+      rows = await runChecks(config);
+      const failed = rows.filter((row) => row.status === "fail");
+      if (failed.length === 0) break;
+      lastError = failed.map((row) => `${row.label}: ${row.detail}`).join("; ");
+      console.error(`attempt ${attempt} failed: ${lastError}`);
+    } catch (err) {
+      lastError = err?.message ?? String(err);
+      console.error(`attempt ${attempt} failed: ${lastError}`);
+    }
+    if (attempt < Math.max(1, config.attempts)) {
+      await new Promise((resolve) => setTimeout(resolve, config.attemptDelayMs));
+    }
+  }
+  for (const row of rows) {
+    const tag = row.status === "fail" ? "FAIL" : row.status === "skip" ? "SKIP" : "OK  ";
+    console.log(`${tag}  ${row.label} - ${row.detail}`);
+  }
+  const failed = rows.filter((row) => row.status === "fail").length;
+  const passed = rows.filter((row) => row.status === "pass").length;
+  const skipped = rows.filter((row) => row.status === "skip").length;
+  console.log(`passed=${passed} failed=${failed} skipped=${skipped}`);
+  if (failed > 0) console.error(`::error::live web smoke failed - ${lastError}`);
+  // Set the exit code instead of calling process.exit(); an immediate exit
+  // while a browser handle is still closing trips a libuv assertion on
+  // Windows.
+  process.exitCode = failed > 0 ? 1 : 0;
+}
+
+// Only run when executed directly (imported by tests otherwise).
+const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (invokedDirectly) {
+  await main();
+}
