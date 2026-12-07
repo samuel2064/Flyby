@@ -594,8 +594,8 @@ jobs:
             exit 1
           fi
           grep -q 'admin key' /tmp/del1.json || grep -qi 'admin' /tmp/del1.json
-          # Authenticated DELETE of an unknown id -> 404 Report not found
-          code=$(curl -s -o /tmp/del2.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/rpt_123")
+          # Authenticated DELETE of an unknown (but well-formed) id -> 404 Report not found
+          code=$(curl -s -o /tmp/del2.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/00000000-0000-4000-8000-000000000000")
           if [ "$code" != "404" ]; then
             echo "Expected 404 for authenticated DELETE of unknown id, got $code"
             cat /tmp/del2.json
@@ -680,6 +680,7 @@ jobs:
 
           # 4. Flagged-but-unactioned report still counts in public surfaces
           curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+          S_BEFORE=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
           code=$(curl -s -X POST -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports/$ID/hide")
           if [ "$code" != "401" ]; then echo "hide without key expected 401, got $code"; exit 1; fi
           curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/hide" -o /tmp/h1.json
@@ -689,8 +690,8 @@ jobs:
           if curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'; then
             echo "hidden report still visible in public list"; exit 1
           fi
-          curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" -o /tmp/s1.json
-          if grep -q '"sampleSize":1' /tmp/s1.json; then echo "hidden report still counted in stats"; exit 1; fi
+          S_AFTER=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
+          if [ "$S_AFTER" -ge "$S_BEFORE" ]; then echo "hidden report still counted in stats (before=$S_BEFORE after=$S_AFTER)"; exit 1; fi
 
           # 6. Clear restores it
           curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/clear" -o /tmp/c1.json
