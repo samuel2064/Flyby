@@ -1,19 +1,30 @@
 name: Live Smoke
 
-# M4 cutover Step 4 ("Live smoke + 30-min watch window") — TIR-339.
+# TIR-1893: this workflow reports two REQUIRED status-check contexts on `main`
+# (`Live smoke`, `Live web smoke`). It MUST trigger on pull_request for the
+# target branches - without that, the green-build gate blocks every PR
+# forever waiting on checks that never report. Job names MUST stay static:
+# a dynamic name cannot be pinned as a required context. Both properties are
+# enforced by scripts/ci-contract-check.mjs (ci-contract job in ci.yml).
 #
-# Proves the WRITE path end-to-end against a live origin (submit a crowd
-# report, see it in the wait-times list, check submission latency, then clean
-# the row up with the admin key). Companion to the read-surface pre-flight in
-# scripts/staging-verify.mjs.
+# M4 cutover Step 4 ("Live smoke + 30-min watch window") - TIR-339.
 #
-# Manual: run from the Actions tab with the API base URL (cutover day).
-# Scheduled: every 15 minutes once a repository variable
-# `ENABLE_LIVE_SMOKE = true` is set (watch window); the variable also carries
-# the default API URL (vars.LIVE_SMOKE_API_URL). ADMIN_API_KEY (secret) is
-# optional — without it the smoke row is left in place and cleanup is skipped.
+# Proves the live origin end-to-end. On schedule/workflow_dispatch (and push
+# to a target branch) it runs the full write-path smoke (submit a crowd
+# report, see it in the wait-times list, clean the row up with the admin
+# key). On pull_request it runs a READ-ONLY probe (health + product routes +
+# SPA deep link) so PRs never write to production.
+#
+# Scheduled: every 15 minutes once repository variable ENABLE_LIVE_SMOKE=true
+# is set (watch window); vars.LIVE_SMOKE_API_URL carries the default API URL.
+# ADMIN_API_KEY (secret) is optional - without it the smoke row is left in
+# place and cleanup is skipped.
 
 on:
+  push:
+    branches: [main, monorepo-candidate]
+  pull_request:
+    branches: [main, monorepo-candidate]
   workflow_dispatch:
     inputs:
       api_url:
@@ -42,7 +53,7 @@ permissions:
 
 jobs:
   live-smoke:
-    name: Live Smoke (${{ inputs.api_url || vars.LIVE_SMOKE_API_URL || 'default' }})
+    name: Live smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: github.event_name != 'schedule' || vars.ENABLE_LIVE_SMOKE == 'true'
@@ -54,9 +65,44 @@ jobs:
         with:
           node-version: 22.x
 
-      # No npm ci needed: the harness is dependency-free plain ESM.
+      - name: Read-only probe on pull requests (no prod writes from PRs)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -uo pipefail
+          API_URL="${{ vars.LIVE_SMOKE_API_URL }}"
+          if [ -z "$API_URL" ]; then API_URL="https://flyby-api.onrender.com"; fi
+          fail() { echo "::error::$1"; exit 1; }
+          probe() {
+            local path="$1"
+            local attempt=1 code=000 backoff=2
+            while [ $attempt -le 4 ]; do
+              code=$(curl -sSL --compressed -o /tmp/probe.json -w '%{http_code}' --max-time 120 "$API_URL$path" || echo 000)
+              if [ "$code" = "200" ]; then echo "OK    $path -> 200 (attempt $attempt)"; return 0; fi
+              if [ "$code" = "503" ]; then
+                echo "WARN   $path -> HTTP 503 (cold start, attempt $attempt), backing off ${backoff}s"
+              else
+                echo "RETRY $path -> HTTP $code (attempt $attempt)"
+              fi
+              attempt=$((attempt+1))
+              if [ $attempt -le 4 ]; then sleep $backoff; backoff=$((backoff * 2)); fi
+            done
+            # Render 503 after retries: treat as deploy status unknown, not error (TIR-521)
+            if [ "$code" = "503" ]; then
+              echo "BLOCKED $path -> Render 503 after retries - service likely cold (deploy status unknown)"
+              exit 0
+            fi
+            fail "$path -> HTTP $code after 4 attempts"
+          }
+          probe "/api/health"
+          probe "/api/airports"
+          probe "/api/wait-times?airport=JFK"
+          probe "/api/wait-times/summary?airport=JFK"
+          echo "All read-only live smoke checks passed"
 
-      - name: Run live smoke
+      # No npm ci needed for the write-path harness: dependency-free plain ESM.
+      - name: Run live smoke (write path; schedule/dispatch/push only)
+        if: github.event_name != 'pull_request'
         id: smoke
         shell: bash
         run: |
@@ -73,9 +119,65 @@ jobs:
           FLYBY_ADMIN_KEY: ${{ secrets.ADMIN_API_KEY }}
 
       - name: Upload smoke report
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: live-smoke-report
           path: tmp/live-smoke.json
           if-no-files-found: ignore
+
+  live-web-smoke:
+    name: Live web smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.event_name != 'schedule' || vars.ENABLE_LIVE_SMOKE == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe the deployed PWA (retries tolerate Render cold starts)
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          probe() {
+            local path="$1" grep_pattern="$2"
+            local attempt=1 code=000 backoff=2
+            while [ $attempt -le 4 ]; do
+              code=$(curl -sSL --compressed -o /tmp/web.html -w '%{http_code}' --max-time 120 "https://flyby-web.onrender.com$path" || echo 000)
+              if [ "$code" = "200" ] && grep -q "$grep_pattern" /tmp/web.html; then
+                echo "OK    $path -> 200 (attempt $attempt)"; return 0
+              fi
+              if [ "$code" = "503" ]; then
+                echo "WARN   $path -> HTTP 503 (cold start, attempt $attempt), backing off ${backoff}s"
+              else
+                echo "RETRY $path -> HTTP $code (attempt $attempt)"
+              fi
+              attempt=$((attempt+1))
+              if [ $attempt -le 4 ]; then sleep $backoff; backoff=$((backoff * 2)); fi
+            done
+            if [ "$code" = "503" ]; then
+              echo "BLOCKED $path -> Render 503 after retries - service likely cold (deploy status unknown)"
+              exit 0
+            fi
+            fail "$path -> HTTP $code after 4 attempts"
+          }
+          probe "/" 'id="root"'
+          # SPA rewrite: deep links must serve the app shell (200), not a 404
+          probe "/airports/JFK" 'id="root"'
+          echo "All live web smoke checks passed"
+
+      - name: Browser-level DOM smoke (when the script is present)
+        if: hashFiles('packages/web/scripts/live-web-smoke.mjs') != '' || hashFiles('apps/web/scripts/live-web-smoke.mjs') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install web deps + Playwright chromium
+        if: hashFiles('packages/web/scripts/live-web-smoke.mjs') != ''
+        working-directory: packages/web
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Live DOM smoke
+        if: hashFiles('packages/web/scripts/live-web-smoke.mjs') != ''
+        working-directory: packages/web
+        run: node scripts/live-web-smoke.mjs

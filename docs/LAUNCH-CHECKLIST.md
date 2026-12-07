@@ -56,6 +56,20 @@ Then the 32-probe corpus: `node scripts/contract-compare.mjs --candidate <stagin
       Evidence: `test-output/contract-compare-full-2026-11-07.json` (prod was the
       live baseline - prod restore happened before this run).
 - [ ] CEO go/no-go recorded on TIR-339
+- [ ] **Branch-protection / required-check reconciliation (TIR-1893) - hard gate, do not skip.**
+      Branch protection on `main` requires 7 status-check contexts (`API smoke test`,
+      `Moderation end-to-end (TIR-325)`, `Docker build validation`, `Web unit tests and
+      production build`, `Web typecheck & build`, `Live smoke`, `Live web smoke`). Before
+      repointing anything, run on the converged tree:
+      ```bash
+      node scripts/ci-contract-check.mjs   # exit 0 = every required context is produced
+                                            # by a stable job name with a pull_request trigger
+      ```
+      and confirm via the GitHub API that `GET /repos/samuel2064/Flyby/branches/main/protection`
+      lists exactly those contexts. If they diverge, either rename the converged workflow jobs
+      to match protection (preferred - done in TIR-1893) or re-point protection as a recorded
+      cutover step. A PR that cannot report a required context blocks forever - this is a
+      hard stop on all shipping if missed.
 - [ ] Flip: web `VITE_API_BASE_URL` -> monorepo API URL (blueprint env or dashboard)
 - [ ] Old flyby-api service stays warm through the window (rollback = flip the env var back)
 - [ ] Live smoke + 30-min watch window:

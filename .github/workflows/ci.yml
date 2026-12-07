@@ -500,3 +500,120 @@ jobs:
       #   run: echo "Production deploy status: ${{ steps.deploy.outputs.deploy_status }}"
       #   env:
       #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+
+  # ---- Branch-protection gate parity (TIR-1893) -------------------------
+  # `main` branch protection requires these exact status-check contexts
+  # (verified 2026-12-06 via GET /branches/main/protection). The converged
+  # tree must report them under the SAME names, or every PR blocks forever at
+  # the M4 cutover. scripts/ci-contract-check.mjs (ci-contract job below)
+  # fails CI if any required context is missing, dynamic, or has no
+  # pull_request trigger.
+
+  ci-contract:
+    name: CI contract check (TIR-1893)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required status-check contexts must be produced by this tree
+        run: node scripts/ci-contract-check.mjs
+
+  api-smoke-test:
+    name: API smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Run API smoke tests (packages/api)
+        run: npm run test --workspace=packages/api
+
+  moderation-e2e:
+    name: Moderation end-to-end (TIR-325)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Setup test database
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+      - name: Run moderation end-to-end tests (TIR-325)
+        run: npx vitest run packages/api/tests/deploy-compat-qa.test.ts
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+
+  docker-build:
+    name: Docker build validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build api service image
+        run: docker build -f packages/api/Dockerfile .
+
+  web-test-build:
+    name: Web unit tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run web unit tests
+        run: npm run test --workspace=packages/web
+      - name: Production build
+        run: npm run build --workspace=packages/web
+
+  web-typecheck-build:
+    name: Web typecheck & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/web
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+          cache-dependency-path: packages/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Build PWA
+        run: npm run build
