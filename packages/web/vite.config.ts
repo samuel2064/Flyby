@@ -7,17 +7,18 @@ import { VitePWA } from 'vite-plugin-pwa'
 const apiProxyTarget = `http://localhost:${process.env.E2E_API_PORT || '3001'}`
 const webPort = Number(process.env.E2E_WEB_PORT || 3000)
 
-// When the app is built against a remote API (VITE_API_BASE_URL, e.g. the
-// production static deploy), the service worker's runtime-cache patterns must
-// match the absolute API origin instead of relative /api paths.
-const apiBase = (process.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
-const escapedBase = apiBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const apiReportsPattern = apiBase
-  ? new RegExp(`^${escapedBase}/api/(?:reports|checkpoints/.*/wait-times)`)
-  : /\/api\/(?:reports|checkpoints\/.*\/wait-times)/
-const apiAnyPattern = apiBase
-  ? new RegExp(`^${escapedBase}/api/`)
-  : /\/api\/.*/
+// The service worker never intercepts the API - not even when the app is
+// built against a remote API (VITE_API_BASE_URL, e.g. the production static
+// deploy), where the API lives on another origin.
+//
+// TIR-1796 parity with the deploy tree's hand-written service worker: live
+// wait-time responses are NEVER cached. The old NetworkFirst rule for /api/*
+// served stale wait times to an offline traveler as if they were current -
+// exactly what the deploy tree's worker refuses to do. It also handed API
+// POSTs to a GET-only workbox handler, which throws, so a report submitted
+// from a controlled page failed. Leaving the API to the network fixes both,
+// and keeps the browser smoke's intercepted report submission from ever
+// reaching a real API.
 
 export default defineConfig({
   // TIR-469: no `css.transformer` override - the default PostCSS pipeline must
@@ -37,38 +38,35 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: '/icon-192.svg', sizes: '192x192', type: 'image/svg+xml' },
-          { src: '/icon-512.svg', sizes: '512x512', type: 'image/svg+xml' },
+          // PNG first: Chrome's install prompt needs a raster icon, and the
+          // maskable variant is what Android's adaptive launcher crops.
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icon-192.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
+          { src: '/icon-512.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
         ],
       },
     workbox: {
       globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+      // The deploy tree's hand-written worker calls clients.claim() and
+      // skipWaiting(). Without clientsClaim the generated worker stays
+      // dormant until the *next* navigation, so a first-time visitor is not
+      // under SW control and offline support is missing exactly when a
+      // traveler is most likely to lose signal (before the first reload).
+      clientsClaim: true,
+      skipWaiting: true,
+      // The precache carries the app shell; hashed assets are immutable per
+      // build. The API is deliberately absent from the runtime cache: live
+      // wait times must never be served from a cache.
       runtimeCaching: [
-          {
-            urlPattern: apiReportsPattern,
-            handler: 'NetworkOnly',
-            method: 'POST',
-            options: {
-              backgroundSync: {
-                name: 'wait-time-reports',
-                options: {
-                  maxRetentionTime: 24 * 60,
-                },
-              },
-            },
-          },
-          {
-            urlPattern: apiAnyPattern,
-            handler: 'NetworkFirst',
-            options: { cacheName: 'api-cache' },
-          },
           {
             urlPattern: /\.(?:png|jpg|svg|css|js)$/,
             handler: 'CacheFirst',
             options: { cacheName: 'static-assets' },
           },
         ],
-      },
+    },
       devOptions: {
         enabled: true,
         type: 'module',
