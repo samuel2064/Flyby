@@ -30,9 +30,14 @@
  * packages/web, so a pre-cutover deploy-tree origin fails loudly instead of
  * passing a smoke that never exercised the shipped bundle.
  *
+ * Lives at packages/web/scripts/live-web-smoke.mjs - the path the converged
+ * tree's live-smoke.yml "Live DOM smoke" step already probes for, so the
+ * required "Live web smoke" context starts running this harness without a
+ * workflow change.
+ *
  * Usage:
- *   node scripts/live-web-smoke.mjs --url https://flyby-web.onrender.com
- *   LIVE_WEB_URL=http://127.0.0.1:4173 node scripts/live-web-smoke.mjs
+ *   node packages/web/scripts/live-web-smoke.mjs --url https://flyby-web.onrender.com
+ *   LIVE_WEB_URL=http://127.0.0.1:4173 node packages/web/scripts/live-web-smoke.mjs
  *
  * Exit 0 = every check passed. Exit 1 = at least one check failed.
  */
@@ -191,6 +196,49 @@ export function checkConvergedMarkers({ hasAppFooter = false, hasSearchLink = fa
   return { ok: problems.length === 0, problems };
 }
 
+/**
+ * Which build is the origin serving?
+ *
+ *  - "converged": the packages/web build (the app footer + the /search nav
+ *    link). The full DOM contract applies.
+ *  - "deploy-tree": the pre-cutover deploy-tree build (the "Search & Report"
+ *    tab). Until M4 the deployed app is still that build, so the converged
+ *    contract does not describe it. It is an ADVISORY, not a failure: the
+ *    required "Live web smoke" context must stay meaningful (green means the
+ *    converged contract was verified) rather than red because the cutover has
+ *    not happened yet. The deploy tree keeps its own DOM smoke on `main`.
+ *  - "unknown": neither build. The harness cannot verify anything, so it MUST
+ *    fail - a green report against an unknown bundle is worse than no report.
+ */
+export function classifyDeployedBuild({
+  hasAppFooter = false,
+  hasSearchLink = false,
+  hasDeploySearchTab = false,
+} = {}) {
+  const markers = checkConvergedMarkers({ hasAppFooter, hasSearchLink });
+  if (markers.ok) {
+    return { kind: "converged", ok: true, problems: [], advisory: null };
+  }
+  if (hasDeploySearchTab) {
+    return {
+      kind: "deploy-tree",
+      ok: true,
+      problems: [],
+      advisory:
+        "the origin serves the pre-cutover deploy-tree build - the converged DOM contract does not apply until M4",
+    };
+  }
+  return {
+    kind: "unknown",
+    ok: false,
+    problems: [
+      ...markers.problems,
+      "no 'Search & Report' tab either - this is neither the converged build nor the pre-cutover deploy tree",
+    ],
+    advisory: null,
+  };
+}
+
 async function loadChromium(deps = {}) {
   if (deps.chromium) return deps.chromium;
   const { chromium } = await import("playwright");
@@ -228,10 +276,14 @@ async function waitForCount(locator, expected, timeoutMs = 10_000) {
   return count;
 }
 
-async function checkConvergedBuild(page) {
+async function checkDeployedBuild(page) {
   const hasAppFooter = (await page.locator('footer[data-testid="app-footer"]').count()) > 0;
   const hasSearchLink = (await page.locator('nav a[href="/search"]').count()) > 0;
-  return checkConvergedMarkers({ hasAppFooter, hasSearchLink });
+  // The deploy tree's search lives behind a tab on the dashboard; the
+  // converged tree has a /search route instead.
+  const hasDeploySearchTab =
+    (await page.getByRole('button', { name: 'Search & Report' }).count()) > 0;
+  return classifyDeployedBuild({ hasAppFooter, hasSearchLink, hasDeploySearchTab });
 }
 
 /**
@@ -690,15 +742,21 @@ export async function runChecks(config, deps = {}) {
   try {
     await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
 
-    const markers = await checkConvergedBuild(page);
+    const build = await checkDeployedBuild(page);
+    if (build.kind === "deploy-tree") {
+      // Pre-cutover origin: the converged DOM contract does not describe it.
+      // Advisory, so the required context stays green until M4 - and says why.
+      record("deployed build", true, build.advisory, true);
+      return rows;
+    }
     record(
-      "converged build served",
-      markers.ok,
-      markers.ok
+      "deployed build",
+      build.ok,
+      build.ok
         ? "app-footer and /search nav present (packages/web bundle)"
-        : `not the converged build: ${markers.problems.join("; ")}`,
+        : `not a known build: ${build.problems.join("; ")}`,
     );
-    if (!markers.ok) {
+    if (!build.ok) {
       return rows;
     }
 

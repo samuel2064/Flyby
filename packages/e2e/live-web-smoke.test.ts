@@ -2,26 +2,27 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-// The harness is plain ESM at the repo root; importing it here exercises the
-// exact functions the `node scripts/live-web-smoke.mjs` CLI runs. Playwright is
+// The harness is plain ESM; importing it here exercises the exact functions
+// the `node packages/web/scripts/live-web-smoke.mjs` CLI runs. Playwright is
 // imported lazily inside the runner, so this test stays hermetic.
 import {
   checkConvergedMarkers,
   checkManifestIcons,
+  classifyDeployedBuild,
   classifyCheckpointSurface,
   DEFAULT_URL,
   isIgnorableConsoleError,
   parseArgs,
   REQUIRED_MANIFEST_ICONS,
   resolveCustomMinutes,
-} from "../../scripts/live-web-smoke.mjs";
+} from "../web/scripts/live-web-smoke.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
  * Live web DOM smoke harness test (converged tree - packages/web).
  *
- * scripts/live-web-smoke.mjs is the post-cutover browser smoke that proves the
+ * packages/web/scripts/live-web-smoke.mjs is the post-cutover browser smoke that proves the
  * shipped PWA resolves to data, an honest empty state or an honest error
  * state - the rule PR #119 introduced in the deploy tree. These tests lock the
  * decision logic (including the negative control that keeps a silently empty
@@ -168,6 +169,43 @@ describe("live-web-smoke converged-build gate", () => {
   });
 });
 
+describe("live-web-smoke deployed-build classification", () => {
+  it("classifies the converged build", () => {
+    const result = classifyDeployedBuild({
+      hasAppFooter: true,
+      hasSearchLink: true,
+      hasDeploySearchTab: false,
+    });
+    expect(result.kind).toBe("converged");
+    expect(result.ok).toBe(true);
+    expect(result.advisory).toBeNull();
+  });
+
+  it("treats the pre-cutover deploy-tree build as an advisory, not a failure", () => {
+    // The required "Live web smoke" context must stay meaningful until M4:
+    // red because the cutover has not happened yet would block every PR.
+    const result = classifyDeployedBuild({
+      hasAppFooter: false,
+      hasSearchLink: false,
+      hasDeploySearchTab: true,
+    });
+    expect(result.kind).toBe("deploy-tree");
+    expect(result.ok).toBe(true);
+    expect(result.advisory).toMatch(/M4/);
+  });
+
+  it("fails an unknown build - a green report against an unknown bundle is worse than none", () => {
+    const result = classifyDeployedBuild({
+      hasAppFooter: false,
+      hasSearchLink: false,
+      hasDeploySearchTab: false,
+    });
+    expect(result.kind).toBe("unknown");
+    expect(result.ok).toBe(false);
+    expect(result.problems.length).toBeGreaterThan(0);
+  });
+});
+
 describe("live-web-smoke argument parsing", () => {
   it("defaults to the production web origin", () => {
     const config = parseArgs([]);
@@ -199,11 +237,18 @@ describe("live-web-smoke argument parsing", () => {
 describe("live-web-smoke wiring (the M4 smoke cannot drift)", () => {
   it("exposes the harness as the root `smoke:live:web` npm script", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
-    expect(pkg.scripts["smoke:live:web"]).toBe("node scripts/live-web-smoke.mjs");
+    expect(pkg.scripts["smoke:live:web"]).toBe(
+      "node packages/web/scripts/live-web-smoke.mjs",
+    );
   });
 
-  it("ships the harness next to the other root smoke scripts", () => {
-    expect(existsSync(resolve(repoRoot, "scripts", "live-web-smoke.mjs"))).toBe(true);
+  it("ships the harness where the live-smoke.yml DOM step already looks for it", () => {
+    // live-smoke.yml (DevOps, PR #121) runs the DOM smoke only when
+    // packages/web/scripts/live-web-smoke.mjs exists - the harness has to live
+    // there or the required "Live web smoke" context never exercises it.
+    expect(
+      existsSync(resolve(repoRoot, "packages", "web", "scripts", "live-web-smoke.mjs")),
+    ).toBe(true);
     expect(existsSync(resolve(repoRoot, "scripts", "live-smoke.mjs"))).toBe(true);
   });
 

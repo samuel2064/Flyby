@@ -14,7 +14,7 @@
     "test:e2e:ui": "npm run e2e:ui --workspace=packages/e2e",
     "verify:staging": "node scripts/staging-verify.mjs",
     "smoke:live": "node scripts/live-smoke.mjs",
-    "smoke:live:web": "node scripts/live-web-smoke.mjs",
+    "smoke:live:web": "node packages/web/scripts/live-web-smoke.mjs",
     "lint": "npm run lint --workspace=packages/api --if-present && npm run lint --workspace=packages/web --if-present",
     "db:generate": "cd packages/api && npx prisma generate",
     "db:migrate": "cd packages/api && npx prisma migrate dev",
