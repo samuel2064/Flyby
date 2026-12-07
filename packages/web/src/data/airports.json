@@ -14,6 +14,7 @@
     { "id": "apt-evr", "code": "EWR", "name": "Newark Liberty International", "city": "Newark", "timezone": "America/New_York" },
     { "id": "apt-phx", "code": "PHX", "name": "Phoenix Sky Harbor International", "city": "Phoenix", "timezone": "America/Phoenix" },
     { "id": "apt-mia", "code": "MIA", "name": "Miami International", "city": "Miami", "timezone": "America/New_York" },
+    { "id": "apt-iah", "code": "IAH", "name": "George Bush Intercontinental", "city": "Houston", "timezone": "America/Chicago" },
     { "id": "apt-bos", "code": "BOS", "name": "Logan International", "city": "Boston", "timezone": "America/New_York" }
   ],
   "checkpointsByAirport": {
@@ -31,6 +32,7 @@
     "EWR": ["Terminal A Security", "Terminal B Security", "Terminal C Security"],
     "PHX": ["Terminal 3 Security A", "Terminal 3 Security B", "Terminal 4 Security", "Terminal 4 Security B"],
     "MIA": ["North Checkpoint", "South Checkpoint", "Central Lobby B"],
+    "IAH": ["Main", "Terminal A Checkpoint", "Terminal B Checkpoint", "Terminal C Checkpoint", "Terminal E Checkpoint"],
     "BOS": ["Terminal A Security", "Terminal B Security", "Terminal C Security", "Terminal E Security"]
   }
 }

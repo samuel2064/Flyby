@@ -56,8 +56,16 @@ describe("Join landing page (TIR-1779)", () => {
       expect(within(card).getByText(a.name)).toBeDefined();
       expect(within(card).getByText(`${a.checkpointCount} checkpoints`)).toBeDefined();
     }
-    // A mission code the shared data does not track must not render a card.
-    expect(screen.queryByRole("link", { name: /IAH/i })).toBeNull();
+    // TIR-1780: IAH is now in the shared data, so all 10 mission airports
+    // render a card - and the card can report, because the shared data
+    // carries its checkpoints.
+    expect(expected.map((a) => a.code)).toEqual(
+      expect.arrayContaining(["ATL", "LAX", "JFK", "ORD", "SFO", "DEN", "SEA", "MIA", "IAH", "BOS"]),
+    );
+    expect(screen.getByRole("link", { name: /IAH/i })).toBeDefined();
+    // An airport the product tracks but that is not a mission airport must
+    // not get a card.
+    expect(screen.queryByRole("link", { name: /DFW/i })).toBeNull();
   });
 
   it("links every airport into the deep-linked report flow", () => {
