@@ -409,6 +409,48 @@ async function checkAirportDetail(page, config, code = "ATL") {
 }
 
 /**
+ * The install prompt is the one piece of chrome the traveler can dismiss, so
+ * it has to behave: it appears when the browser offers an install, and it
+ * steps aside while the report sheet owns the screen. The browser event is
+ * synthetic here - headless Chromium does not fire it without the
+ * engagement criteria - so the behaviour is driven deliberately.
+ */
+async function checkInstallPrompt(page, config) {
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt");
+    event.prompt = async () => {};
+    Object.defineProperty(event, "userChoice", {
+      value: Promise.resolve({ outcome: "dismissed" }),
+    });
+    window.dispatchEvent(event);
+  });
+  const prompt = page.getByTestId("install-prompt");
+  await prompt.waitFor({ state: "visible", timeout: config.timeoutMs });
+
+  await page.getByRole("button", { name: "Report wait time", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const duringSheet = await prompt.isVisible().catch(() => false);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
+  const afterSheet = await prompt.isVisible().catch(() => false);
+
+  // Leave the page as we found it.
+  if (afterSheet) {
+    await prompt.getByRole("button", { name: "Not now" }).click();
+    await prompt.waitFor({ state: "detached", timeout: config.timeoutMs });
+  }
+
+  return {
+    ok: !duringSheet && afterSheet,
+    detail:
+      !duringSheet && afterSheet
+        ? "the prompt appears when the browser offers an install and steps aside for the report sheet"
+        : `prompt during the report sheet: ${duringSheet}, after closing it: ${afterSheet}`,
+  };
+}
+
+/**
  * A link to something that does not exist must say so. The API answers 404
  * for an unknown checkpoint or airport, and 400 for an id that cannot be a
  * checkpoint id - both are dead links. "Could not load, try again" is a
@@ -960,6 +1002,9 @@ export async function runChecks(config, deps = {}) {
 
     const targets = await checkTouchTargets(page, config);
     record("touch targets and nested controls", targets.ok, targets.detail);
+
+    const install = await checkInstallPrompt(page, config);
+    record("install prompt behaves", install.ok, install.detail);
 
     const checkpoint = await checkCheckpointDrill(page, config);
     record("checkpoint drill", checkpoint.ok, checkpoint.detail);
