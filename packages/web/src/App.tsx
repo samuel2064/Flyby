@@ -19,6 +19,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 import { OnboardingFlow } from './onboarding/OnboardingFlow'
 import { ReportSheetProvider, useReportSheet } from './contexts/ReportSheetContext'
+import OfflineStatus from './components/OfflineStatus'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -82,6 +83,8 @@ function AirportDetailRoute() {
     <AirportDetail
       code={airportCode}
       onBack={() => navigate('/')}
+      onSearchAgain={() => navigate('/search')}
+      onBrowsePopular={() => navigate('/')}
     />
   )
 }
@@ -140,6 +143,7 @@ function App() {
         </div>
       </header>
       <InstallPrompt />
+      <OfflineStatus />
       <main className="max-w-3xl mx-auto p-4">
         <ErrorBoundary>
           <Routes>

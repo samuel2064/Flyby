@@ -25,6 +25,7 @@ import {
 import { FreshnessBadge } from './FreshnessBadge'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 import { useReportSheet } from '../contexts/ReportSheetContext'
+import NoCheckpointsState from './states/NoCheckpointsState'
 
 interface AirportDetailProps {
   // Airport code (from the URL param). When arriving via the dashboard drill,
@@ -32,6 +33,11 @@ interface AirportDetailProps {
   code: string
   summary?: AirportSummary
   onBack: () => void
+  // The honest no-checkpoints state needs somewhere to send the traveler
+  // (PR #119: a view that shows neither data nor an honest empty state is
+  // the defect; a zero-checkpoint airport is a data state, not a failure).
+  onSearchAgain?: () => void
+  onBrowsePopular?: () => void
 }
 
 // API-failure gate (TIR-1663): every request now settles one way or the other
@@ -74,7 +80,7 @@ function failureDetail(failure: LoadFailure): string {
 // Per-airport drill (TIR-317): Avg / Median / P90 strip plus busiest-hours and
 // day-of-week CSS bar charts. Bars are divs, not a chart lib; color is never
 // the sole signal (values are printed next to every bar).
-export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
+export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePopular }: AirportDetailProps) {
   const { openReportSheet, setReportedHandler } = useReportSheet()
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
@@ -388,6 +394,22 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
               )
             })}
           </ul>
+        </section>
+      )}
+
+      {/* PR #119 (converged port): an airport with zero checkpoints is a data
+          state, not a defect - but the view must say so honestly. Without this
+          the section simply vanished, leaving a traveler with a stats drill
+          and no way to tell "no checkpoints yet" from "the list failed". */}
+      {checkpoints && checkpoints.length === 0 && (
+        <section aria-labelledby="checkpoints-heading" className="mt-8">
+          <h2 id="checkpoints-heading" className="text-lg font-semibold text-slate-900">
+            Checkpoints
+          </h2>
+          <NoCheckpointsState
+            onSearchAgain={onSearchAgain ?? onBack}
+            onBrowsePopular={onBrowsePopular ?? onBack}
+          />
         </section>
       )}
     </section>
