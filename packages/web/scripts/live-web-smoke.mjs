@@ -193,6 +193,18 @@ export function checkManifestIcons(manifest, required = REQUIRED_MANIFEST_ICONS)
  * one message is an auth state, not a runtime failure. Everything else -
  * including every pageerror - fails the run.
  */
+/**
+ * The dead links the smoke walks on purpose. Their API calls answer 404/400
+ * by design, and the browser logs each one as a failed resource - which is
+ * expected, not a console error.
+ */
+export const DEAD_LINK_PROBE_PATHS = [
+  "/api/checkpoints/00000000-0000-4000-8000-000000000000",
+  "/api/checkpoints/not-a-checkpoint-id",
+  "/api/airports/ZZZ",
+  "/api/checkpoints/airport/ZZZ",
+];
+
 export function isIgnorableConsoleError(entry) {
   const text = String(entry?.text ?? "");
   const url = String(entry?.location?.url ?? "");
@@ -200,6 +212,12 @@ export function isIgnorableConsoleError(entry) {
     /Failed to load resource/i.test(text) &&
     /\b401\b/.test(text) &&
     /\/api\/notifications\/preferences/.test(url)
+  ) {
+    return true;
+  }
+  if (
+    /Failed to load resource/i.test(text) &&
+    DEAD_LINK_PROBE_PATHS.some((path) => url.includes(path))
   ) {
     return true;
   }
@@ -387,6 +405,77 @@ async function checkAirportDetail(page, config, code = "ATL") {
     ok: classification.resolved,
     detail: `${code} detail ${classification.state}: ${classification.detail}`,
     classification,
+  };
+}
+
+/**
+ * A link to something that does not exist must say so. The API answers 404
+ * for an unknown checkpoint or airport, and 400 for an id that cannot be a
+ * checkpoint id - both are dead links. "Could not load, try again" is a
+ * promise the app cannot keep: the retry can never succeed. This check
+ * walks the dead links and requires the honest state.
+ */
+async function checkNotFoundStates(page, config) {
+  const problems = [];
+
+  const deadLinks = [
+    {
+      path: "/checkpoint/00000000-0000-4000-8000-000000000000",
+      label: "checkpoint (unknown id)",
+      absent: /Failed to load checkpoint data/i,
+      present: /couldn't find that checkpoint/i,
+    },
+    {
+      path: "/checkpoint/not-a-checkpoint-id",
+      label: "checkpoint (malformed id)",
+      absent: /Failed to load checkpoint data/i,
+      present: /couldn't find that checkpoint/i,
+    },
+    {
+      path: "/airports/ZZZ",
+      label: "airport",
+      absent: /Could not load stats|Try again in a moment/i,
+      present: /couldn't find that airport/i,
+    },
+  ];
+
+  for (const link of deadLinks) {
+    await page.goto(`${config.url}${link.path}`, {
+      waitUntil: "domcontentloaded",
+      timeout: config.timeoutMs,
+    });
+    await page.waitForFunction(
+      (patterns) =>
+        new RegExp(patterns.present, "i").test(document.body.innerText || "") ||
+        new RegExp(patterns.absent, "i").test(document.body.innerText || ""),
+      { present: link.present.source, absent: link.absent.source },
+      { timeout: config.timeoutMs },
+    );
+    const text = await bodyText(page);
+    if (!link.present.test(text)) {
+      problems.push(`${link.label}: did not say it does not exist`);
+    }
+    if (link.absent.test(text)) {
+      problems.push(`${link.label}: offered a retry that can never succeed`);
+    }
+    if (link.label === "airport" && /Report wait time/i.test(text)) {
+      problems.push("airport: still offered to report a wait time for an airport that does not exist");
+    }
+  }
+
+  // Leave the browser on a page the next check can work with.
+  await page.goto(`${config.url}/airports/ATL`, {
+    waitUntil: "domcontentloaded",
+    timeout: config.timeoutMs,
+  });
+  await page.waitForSelector("#detail-heading", { state: "visible", timeout: config.timeoutMs });
+
+  return {
+    ok: problems.length === 0,
+    detail:
+      problems.length === 0
+        ? "dead checkpoint and airport links say what is true and offer a way out"
+        : problems.join("; "),
   };
 }
 
@@ -862,6 +951,9 @@ export async function runChecks(config, deps = {}) {
 
     const search = await checkSearchDrill(page, config);
     record("search drills into the airport detail", search.ok, search.detail);
+
+    const notFound = await checkNotFoundStates(page, config);
+    record("honest not-found states", notFound.ok, notFound.detail);
 
     const sheet = await checkReportSheet(page, config);
     record("report sheet lifecycle", sheet.ok, sheet.detail);

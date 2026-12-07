@@ -148,6 +148,32 @@ describe("live-web-smoke console-error filter", () => {
     ).toBe(false);
   });
 
+  it("ignores the failed resources the dead-link probes cause on purpose", () => {
+    for (const url of [
+      "https://api.test/api/checkpoints/00000000-0000-4000-8000-000000000000",
+      "https://api.test/api/checkpoints/not-a-checkpoint-id/history?hours=6",
+      "https://api.test/api/checkpoints/not-a-checkpoint-id/stream",
+      "https://api.test/api/airports/ZZZ/wait-stats",
+      "https://api.test/api/checkpoints/airport/ZZZ",
+    ]) {
+      expect(
+        isIgnorableConsoleError({
+          text: "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          location: { url },
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it("does not ignore a 404 from an endpoint the smoke did not probe", () => {
+    expect(
+      isIgnorableConsoleError({
+        text: "Failed to load resource: the server responded with a status of 404 (Not Found)",
+        location: { url: "https://api.test/api/checkpoints/real-id" },
+      }),
+    ).toBe(false);
+  });
+
   it("does not ignore a runtime error", () => {
     expect(
       isIgnorableConsoleError({

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   LineChart,
   Line,
@@ -30,6 +30,7 @@ import {
   SkeletonHeading,
 } from "../components/Skeleton";
 import NotifyToggle from "../components/NotifyToggle";
+import NotFoundState from "../components/states/NotFoundState";
 import { useReportSheet } from "../contexts/ReportSheetContext";
 
 interface WaitTimeEntry {
@@ -126,6 +127,7 @@ function formatDateTime(iso: string) {
 
 export default function Checkpoint() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [historyHours, setHistoryHours] = useState(6);
   const { isOnline, pendingCount, syncQueue } = useOfflineQueue();
   const { openReportSheet, setReportedHandler } = useReportSheet();
@@ -134,6 +136,8 @@ export default function Checkpoint() {
     data,
     loading,
     error,
+    status,
+    errorDetail,
     refetch,
   } = useApi<CheckpointData>(id ? `/api/checkpoints/${id}` : null, [id]);
 
@@ -231,6 +235,23 @@ export default function Checkpoint() {
   }
 
   if (error) {
+    // The API answers 404 for a checkpoint that does not exist and 400 for
+    // an id that cannot be a checkpoint id. Both mean the link points at
+    // nothing, so "Failed to load" plus a Retry would be a false promise -
+    // the retry can never succeed. A 404 gets its own honest state with a
+    // way forward.
+    const notFound =
+      status === 404 || (status === 400 && /invalid id|not found/i.test(errorDetail ?? ""));
+    if (notFound) {
+      return (
+        <NotFoundState
+          title="We couldn't find that checkpoint."
+          description="It may have been removed, or the link may be wrong. Search for an airport to report a wait time."
+          onSearchAgain={() => navigate('/search')}
+          searchLabel="Search airports"
+        />
+      );
+    }
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
         <p className="text-sm font-semibold text-slate-900">Failed to load checkpoint data.</p>

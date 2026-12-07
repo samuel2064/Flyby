@@ -150,8 +150,116 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("renders checkpoint name and terminal details", async () => {
-    mockFetchSuccess(mockCheckpointData);
+  it("says the checkpoint does not exist when the API answers 404", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      if (url.includes("/history")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockHistoryData),
+        });
+      }
+      if (url.includes("/predict")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockPredictData),
+        });
+      }
+      return Promise.resolve({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        json: () => Promise.resolve({ error: "Checkpoint not found" }),
+      });
+    });
+    renderCheckpoint("missing-checkpoint");
+
+    // A 404 is not a transient failure: "Failed to load" plus a Retry would
+    // be a promise the app cannot keep.
+    await waitFor(() => {
+      expect(screen.getByText(/couldn't find that checkpoint/i)).toBeDefined();
+    });
+    expect(screen.queryByText("Failed to load checkpoint data.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // A way out for the traveler.
+    expect(screen.getByRole("button", { name: /Search airports/i })).toBeDefined();
+  });
+
+  it("says the checkpoint does not exist when the API rejects the id format", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      if (url.includes("/history")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockHistoryData),
+        });
+      }
+      if (url.includes("/predict")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockPredictData),
+        });
+      }
+      // The API answers 400 "Invalid ID format" for an id that cannot be a
+      // checkpoint id. That is a dead link too, not a transient failure.
+      return Promise.resolve({
+        ok: false,
+        status: 400,
+        statusText: "Bad Request",
+        json: () => Promise.resolve({ error: "Invalid ID format" }),
+      });
+    });
+    renderCheckpoint("not-a-checkpoint-id");
+
+    await waitFor(() => {
+      expect(screen.getByText(/couldn't find that checkpoint/i)).toBeDefined();
+    });
+    expect(screen.queryByText("Failed to load checkpoint data.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("keeps the retry card for a failure that could recover", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      if (url.includes("/history")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockHistoryData),
+        });
+      }
+      if (url.includes("/predict")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: () => Promise.resolve(mockPredictData),
+        });
+      }
+      return Promise.resolve({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        json: () => Promise.resolve({ error: "cold" }),
+      });
+    });
+    renderCheckpoint("cp-1");
+
+    // 503 is transient: the retry is the honest response here.
+    await waitFor(() => {
+      expect(screen.getByText("Failed to load checkpoint data.")).toBeDefined();
+    });
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+    expect(screen.queryByText(/couldn't find that checkpoint/i)).toBeNull();
+  });
+
+  it("renders checkpoint name and terminal details", async () => {    mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
