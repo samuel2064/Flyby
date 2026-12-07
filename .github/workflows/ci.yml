@@ -815,3 +815,16 @@ jobs:
       #   run: echo "Production deploy status: ${{ steps.deploy.outputs.deploy_status }}"
       #   env:
       #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+
+  # ---- CI contract regression gate (TIR-1893 acceptance #4) -------------
+  # Fails any PR that removes a required status-check context, makes one
+  # dynamic, or drops the pull_request trigger from live-smoke.yml.
+  ci-contract:
+    name: CI contract check (TIR-1893)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required status-check contexts must be produced by this tree
+        run: node scripts/ci-contract-check.mjs
