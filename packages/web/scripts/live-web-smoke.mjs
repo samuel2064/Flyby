@@ -563,22 +563,14 @@ async function checkReportSheet(page, config) {
 }
 
 /**
- * The design spec's floor for the sheet the traveler reports from: every
- * control is at least 44px, and no control is nested inside another control.
+ * Collect the touch-target and nesting facts for one element (a locator).
+ * A disabled control is not a tap target, so it is not measured.
  */
-async function checkReportSheetA11y(page, config) {
-  // The lifecycle check closes the sheet (the post-submit auto-close), so
-  // this check opens its own.
-  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
-  if ((await page.getByRole("dialog").count()) === 0) {
-    await trigger.click();
-  }
-  const dialog = page.getByRole("dialog");
-  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
-  const audit = await dialog.evaluate((node) => {
+async function auditElement(locator) {
+  return locator.evaluate((node) => {
     const elements = Array.from(
       node.querySelectorAll(
-        'button, a[href], input, select, textarea, [role="button"], [role="radio"]',
+        'button, a[href], input, select, textarea, [role="button"], [role="radio"], [role="tab"]',
       ),
     );
     const small = [];
@@ -586,6 +578,9 @@ async function checkReportSheetA11y(page, config) {
     for (const element of elements) {
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility === "hidden" || style.display === "none") continue;
+      if (element.disabled || element.getAttribute("aria-hidden") === "true") continue;
       const name =
         (element.getAttribute("aria-label") || element.textContent || element.tagName)
           .trim()
@@ -605,14 +600,37 @@ async function checkReportSheetA11y(page, config) {
     }
     return { small, nested };
   });
-  const result = classifyTouchTargets(audit);
+}
+
+/**
+ * The design spec's floor (TIR-368): every control is at least 44px, and no
+ * control is nested inside another control. Audited on the page the traveler
+ * is on and on the report sheet - the surface they report from.
+ */
+async function checkTouchTargets(page, config) {
+  const problems = [];
+  const pageResult = classifyTouchTargets(await auditElement(page.locator("body")));
+  problems.push(...pageResult.problems);
+
+  // The lifecycle check closes the sheet (the post-submit auto-close), so
+  // this check opens its own.
+  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
+  if ((await page.getByRole("dialog").count()) === 0) {
+    await trigger.click();
+  }
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
+  const sheetResult = classifyTouchTargets(await auditElement(dialog));
+  problems.push(...sheetResult.problems);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
+
   return {
-    ok: result.ok,
-    detail: result.ok
-      ? "every control is at least 44px and none is nested inside another"
-      : result.problems.join("; "),
+    ok: problems.length === 0,
+    detail:
+      problems.length === 0
+        ? "page and report sheet: every control is at least 44px and none is nested inside another"
+        : problems.join("; "),
   };
 }
 
@@ -848,8 +866,8 @@ export async function runChecks(config, deps = {}) {
     const sheet = await checkReportSheet(page, config);
     record("report sheet lifecycle", sheet.ok, sheet.detail);
 
-    const sheetA11y = await checkReportSheetA11y(page, config);
-    record("report sheet touch targets", sheetA11y.ok, sheetA11y.detail);
+    const targets = await checkTouchTargets(page, config);
+    record("touch targets and nested controls", targets.ok, targets.detail);
 
     const checkpoint = await checkCheckpointDrill(page, config);
     record("checkpoint drill", checkpoint.ok, checkpoint.detail);
