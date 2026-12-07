@@ -1,14 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
 import type { AirportSelectorProps } from './types'
-
-const POPULAR_AIRPORTS = [
-  { code: 'JFK', name: 'John F. Kennedy International', city: 'New York' },
-  { code: 'LAX', name: 'Los Angeles International', city: 'Los Angeles' },
-  { code: 'ORD', name: "O'Hare International", city: 'Chicago' },
-  { code: 'ATL', name: 'Hartsfield-Jackson Atlanta International', city: 'Atlanta' },
-  { code: 'DFW', name: 'Dallas/Fort Worth International', city: 'Dallas' },
-  { code: 'DEN', name: 'Denver International', city: 'Denver' },
-]
+import {
+  POPULAR_AIRPORT_CODES,
+  popularAirports,
+  trackedAirports,
+} from '../data/airports'
 
 const LISTBOX_ID = 'airport-selector-results'
 
@@ -28,13 +24,27 @@ export default function AirportSelector({
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
+  // The quick chips stay a short, curated list, but the searchable results
+  // cover every airport the app actually tracks. The picker used to offer
+  // six hardcoded airports only, so a traveler at SEA, SFO, MIA, BOS or IAH
+  // had no way to pick their own airport and had to skip the step.
+  const popular = popularAirports()
+  const searchable = [
+    ...popular,
+    ...trackedAirports().filter(
+      (a) =>
+        !POPULAR_AIRPORT_CODES.includes(
+          a.code as (typeof POPULAR_AIRPORT_CODES)[number],
+        ),
+    ),
+  ]
   const results = query
-    ? POPULAR_AIRPORTS.filter((a) =>
+    ? searchable.filter((a) =>
         [a.code, a.name, a.city].some((s) =>
           s.toLowerCase().includes(query.toLowerCase())
         )
       )
-    : POPULAR_AIRPORTS
+    : searchable
 
   const listVisible = isOpen && results.length > 0
   const activeOption = activeIndex >= 0 ? results[activeIndex] : undefined
@@ -141,7 +151,7 @@ export default function AirportSelector({
       </p>
 
       <div className="flex flex-wrap gap-2 w-full justify-center">
-        {POPULAR_AIRPORTS.map((airport) => {
+        {popular.map((airport) => {
           const isPressed = selected === airport.code
           return (
             <button
@@ -245,7 +255,7 @@ export default function AirportSelector({
                   </div>
                   {isSelected && (
                     <svg className="w-5 h-5 text-brand-600" viewBox="0 0 20 20" fill="currentColor">
-                      <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                      <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                     </svg>
                   )}
                 </li>

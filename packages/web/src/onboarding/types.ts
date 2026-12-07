@@ -27,7 +27,10 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
   {
     key: 'airport-permission',
     title: 'Find your nearest airport.',
-    subhead: 'Flyby uses your location to show wait times at nearby checkpoints. You can change this anytime in Settings.',
+    // The old copy pointed at a Settings screen the app does not have. The
+    // browser's site settings is where a traveler really can change the
+    // location permission.
+    subhead: 'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.',
     primaryCta: 'Allow Location',
     secondaryCta: 'Not Now',
     skipAllowed: true,

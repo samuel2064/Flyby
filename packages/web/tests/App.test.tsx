@@ -17,9 +17,15 @@ function renderApp(initialEntries?: string[]) {
   );
 }
 
+const ONBOARDING_KEY = "flyby.onboarding.complete";
+
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  // The first-run onboarding gates the app. These tests cover the global
+  // shell, so the visitor is treated as one who already onboarded - the gate
+  // itself is covered by firstRunOnboarding.test.tsx.
+  localStorage.setItem(ONBOARDING_KEY, "true");
   // App mounts the PublicDashboard on "/" whose fetch may resolve before the
   // assertion runs; stub fetch as pending and stub EventSource (used by the
   // live-status hook) so the shell renders deterministically.

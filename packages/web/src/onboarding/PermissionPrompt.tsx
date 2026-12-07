@@ -1,5 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { PermissionPromptProps } from './types'
+import {
+  requestLocationPermission,
+  requestNotificationPermission,
+  type PermissionOutcome,
+} from './permissions'
 
 const LOCATION_ILLUSTRATION = (
   <svg aria-hidden="true" className="h-16 w-16 mx-auto text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -7,6 +12,9 @@ const LOCATION_ILLUSTRATION = (
     <circle cx="12" cy="10" r="3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 )
+
+// How long the outcome stays on screen before the onboarding moves on.
+const OUTCOME_VISIBLE_MS = 1200
 
 const NOTIFICATION_ILLUSTRATION = (
   <svg aria-hidden="true" className="h-16 w-16 mx-auto text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -20,29 +28,45 @@ export default function PermissionPrompt({
   onAllow,
   onDeny,
 }: PermissionPromptProps) {
-  const [status, setStatus] = useState<'default' | 'granted' | 'denied'>('default')
+  const [status, setStatus] = useState<'default' | 'requesting' | PermissionOutcome>('default')
   const isLocation = type === 'location'
+  // The outcome has to be on screen before the flow moves on, otherwise the
+  // traveler never learns what the browser actually answered.
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    const timer = setTimeout(() => setStatus('default'), 0)
-    return () => clearTimeout(timer)
+    return () => {
+      if (advanceTimer.current) clearTimeout(advanceTimer.current)
+    }
   }, [])
 
   const illustration = isLocation ? LOCATION_ILLUSTRATION : NOTIFICATION_ILLUSTRATION
   const headline = isLocation ? 'Find your nearest airport.' : 'Get alerted when waits spike.'
+  // The location promise used to point at a Settings screen the app does not
+  // have. The browser's site settings is where a traveler really can change
+  // it, so that is where the copy points.
   const subhead = isLocation
-    ? 'Flyby uses your location to show wait times at nearby checkpoints. You can change this anytime in Settings.'
-    : "We'll notify you when a saved checkpoint's wait time jumps above your threshold."
+    ? 'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.'
+    : "We'll notify you when a saved checkpoint's wait time jumps above your threshold. You can change this anytime in your browser’s site settings."
   const primaryLabel = isLocation ? 'Allow Location' : 'Allow Alerts'
   const secondaryLabel = 'Not Now'
 
-  const handleAllow = () => {
-    setStatus('granted')
-    onAllow()
+  // Ask the browser for the permission, then say what actually happened. A
+  // local label is not a permission.
+  const handleAllow = async () => {
+    if (status === 'requesting') return
+    setStatus('requesting')
+    const outcome = isLocation
+      ? await requestLocationPermission()
+      : await requestNotificationPermission()
+    setStatus(outcome)
+    advanceTimer.current = setTimeout(onAllow, OUTCOME_VISIBLE_MS)
   }
 
   const handleDeny = () => {
-    setStatus('denied')
+    // "Not Now" is not a denial: the browser was never asked, so the prompt
+    // must not claim the traveler refused a permission. The "denied" state
+    // belongs to the browser's own refusal, and only that.
     onDeny()
   }
 
@@ -69,10 +93,11 @@ export default function PermissionPrompt({
         <button
           type="button"
           onClick={handleAllow}
-          className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] ${status === 'granted' ? 'opacity-100 ring-2 ring-green-500' : ''}`}
+          disabled={status === 'requesting'}
+          className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] disabled:opacity-70 ${status === 'granted' ? 'opacity-100 ring-2 ring-green-500' : ''}`}
           aria-label={isLocation ? 'Allow location access' : 'Allow push notifications for wait-time alerts'}
         >
-          {primaryLabel}
+          {status === 'requesting' ? 'Requesting…' : primaryLabel}
         </button>
         <button
           type="button"
@@ -83,16 +108,28 @@ export default function PermissionPrompt({
           {secondaryLabel}
         </button>
       </div>
-      {status === 'granted' && (
-        <p className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-          {isLocation ? 'Location access granted' : 'Notifications enabled'}
-        </p>
-      )}
-      {status === 'denied' && (
-        <p className="text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
-          {isLocation ? 'Location access denied' : 'Notifications disabled'}
-        </p>
-      )}
+      <p
+        className={`text-sm min-h-[1.25rem] ${
+          status === 'granted'
+            ? 'text-green-600 dark:text-green-400'
+            : 'text-slate-500 dark:text-slate-400'
+        }`}
+        aria-live="polite"
+      >
+        {status === 'granted'
+          ? isLocation
+            ? 'Location access granted'
+            : 'Notifications enabled'
+          : status === 'denied'
+            ? isLocation
+              ? 'Location access denied'
+              : 'Notifications disabled'
+            : status === 'unavailable'
+              ? isLocation
+                ? 'This browser will not share your location - you can still search for airports by name.'
+                : 'This browser cannot show alerts - you can still see wait times while Flyby is open.'
+              : ''}
+      </p>
     </section>
   )
 }

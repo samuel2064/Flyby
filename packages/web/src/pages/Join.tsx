@@ -1,22 +1,12 @@
 import { Link } from 'react-router-dom'
-import { AIRPORTS, checkpointOptions } from '../data/airports'
+import { AIRPORTS, checkpointOptions, MISSION_AIRPORT_CODES } from '../data/airports'
 
 // Launch set for the reporter campaign (TIR-1779): the 10 high-traffic
-// airports recruitment targets. Resolved against the shared airport data so a
-// card only ever renders for an airport the product actually tracks — a code
-// that is not tracked yet is skipped instead of linking to a dead route.
-export const LAUNCH_AIRPORT_CODES = [
-  'ATL',
-  'LAX',
-  'JFK',
-  'ORD',
-  'SFO',
-  'DEN',
-  'SEA',
-  'MIA',
-  'IAH',
-  'BOS',
-] as const
+// airports recruitment targets, shared with the onboarding picker so the two
+// cannot drift apart. Resolved against the shared airport data so a card only
+// ever renders for an airport the product actually tracks — a code that is not
+// tracked yet is skipped instead of linking to a dead route.
+export const LAUNCH_AIRPORT_CODES = MISSION_AIRPORT_CODES
 
 export interface LaunchAirport {
   code: string
