@@ -438,6 +438,321 @@ jobs:
       #   env:
       #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
+  # ── Required-context jobs (TIR-1893) ──────────────────────────────
+  # Branch protection on `main` requires these EXACT status-check context
+  # names (verified via GET /branches/main/protection):
+  #   API smoke test, Moderation end-to-end (TIR-325), Docker build
+  #   validation, Web unit tests and production build, Web typecheck & build,
+  #   Live smoke, Live web smoke
+  # The converged tree must emit every one of them or, after the M4 cutover
+  # repoints `main` at this tree, no PR can ever merge. `Live smoke` /
+  # `Live web smoke` live in live-smoke.yml. Job `name:` is the check-run
+  # name, so it must stay byte-identical to the required context.
+
+  api-smoke:
+    name: API smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Setup smoke database
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+      - name: Seed airports and checkpoints
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: npx tsx prisma/seed.ts
+      - name: Start API and verify health
+        # TIR-364: boot with a valid test VAPID key so the "configured"
+        # push-notification contract is exercised; MOCK_REDIS=1 replaces the
+        # redis service (health reports redis ok). Boot via tsx like the e2e
+        # suite does - the package is ESM ("type": "module") while tsc emits
+        # CommonJS, so `node dist/server.js` crashes with "exports is not
+        # defined in ES module scope".
+        working-directory: packages/api
+        run: |
+          export VAPID_PUBLIC_KEY="BIOUiNqkphrY7i3dlmTlMgXv1979012Q1K4wQiHEgEr-KclrSV0V7rlMv5ebEP-3U7g5mZ3f3_Nx0fFDNMEH90E"
+          export VAPID_PRIVATE_KEY="4vnRyGY6tKqgCAaim8pDr8M1DSrBVx-dwVNaDAnaDM4"
+          export MOCK_REDIS=1
+          export DATABASE_URL="file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db"
+          npx tsx src/server.ts &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3001/api/health -o /tmp/health.json; then
+              cat /tmp/health.json
+              grep -q '"status":"ok"' /tmp/health.json && exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not become healthy in time"
+          exit 1
+      - name: Verify contract endpoints
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          # TIR-298: unknown airports must 404, never fabricate wait-time records
+          code=$(curl -s -o /tmp/wt_unknown.json -w '%{http_code}' "http://127.0.0.1:3001/api/wait-times?airport=YYY")
+          if [ "$code" != "404" ]; then
+            echo "Expected 404 for unknown airport, got $code"
+            cat /tmp/wt_unknown.json
+            exit 1
+          fi
+          grep -q '"Airport not found"' /tmp/wt_unknown.json
+          # Known airports still respond 200 (report data only, possibly empty)
+          curl -sf "http://127.0.0.1:3001/api/wait-times?airport=SEA" -o /tmp/wt_sea.json
+          # Configured path: boot sets a VALID VAPID key pair, so the endpoint
+          # must serve exactly that public key - not an ephemeral fallback.
+          curl -sf http://127.0.0.1:3001/api/notifications/vapid-public-key | grep -q '"publicKey":"BIOUiNqkphrY7i3dlmTlMgXv1979012Q1K4wQiHEgEr-KclrSV0V7rlMv5ebEP-3U7g5mZ3f3_Nx0fFDNMEH90E"'
+          # TIR-299: admin delete route must exist and be fail-closed. This boot
+          # has no ADMIN_API_KEY, so DELETE must answer 503 (never 404 catch-all).
+          code=$(curl -s -o /tmp/del_unauth.json -w '%{http_code}' -X DELETE "http://127.0.0.1:3001/api/reports/rpt_123")
+          if [ "$code" != "503" ]; then
+            echo "Expected 503 for DELETE without ADMIN_API_KEY, got $code"
+            cat /tmp/del_unauth.json
+            exit 1
+          fi
+          grep -q 'ADMIN_API_KEY' /tmp/del_unauth.json
+          # TIR-300: forecast endpoints must exist and honor the contract.
+          curl -sf "http://127.0.0.1:3001/api/airports/JFK/forecasts" -o /tmp/fc_jfk.json
+          grep -q '"airportCode":"JFK"' /tmp/fc_jfk.json
+          grep -q '"checkpointId"' /tmp/fc_jfk.json
+          grep -q '"predictions":\[' /tmp/fc_jfk.json
+          # ck-<code>-<slug> ids resolve to the seeded checkpoint UUID (TIR-339 compat)
+          curl -sf "http://127.0.0.1:3001/api/checkpoints/ck-jfk-main/predict" -o /tmp/pred_jfk.json
+          grep -q '"checkpointId"' /tmp/pred_jfk.json
+          grep -q '"predictions":\[' /tmp/pred_jfk.json
+          code=$(curl -s -o /tmp/fc_unknown.json -w '%{http_code}' "http://127.0.0.1:3001/api/airports/QQQ/forecasts")
+          if [ "$code" != "404" ]; then
+            echo "Expected 404 for unknown airport forecasts, got $code"
+            cat /tmp/fc_unknown.json
+            exit 1
+          fi
+          grep -q '"Airport not found"' /tmp/fc_unknown.json
+          code=$(curl -s -o /tmp/pred_unk.json -w '%{http_code}' "http://127.0.0.1:3001/api/checkpoints/ck-jfk-north/predict")
+          if [ "$code" != "404" ]; then
+            echo "Expected 404 for unknown checkpoint predict, got $code"
+            cat /tmp/pred_unk.json
+            exit 1
+          fi
+          grep -q '"Checkpoint not found"' /tmp/pred_unk.json
+          echo "Contract endpoints OK"
+      - name: Verify VAPID unconfigured contract
+        working-directory: packages/api
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          # Second boot with NO VAPID keys: the converged API generates ephemeral
+          # keys and answers 200 with a non-empty publicKey - never a crash, never
+          # a hardcoded fallback. (Prod sets a real pair, so prod serves the real key.)
+          unset VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY
+          PORT=3789 npx tsx src/server.ts &
+          SERVER3_PID=$!
+          trap 'kill $SERVER3_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3789/api/health >/dev/null && break
+            sleep 1
+          done
+          code=$(curl -s -o /tmp/vapid_unconf.json -w '%{http_code}' http://127.0.0.1:3789/api/notifications/vapid-public-key)
+          if [ "$code" != "200" ]; then
+            echo "Expected 200 for vapid-public-key without VAPID keys (ephemeral), got $code"
+            cat /tmp/vapid_unconf.json
+            exit 1
+          fi
+          grep -q '"publicKey":"[^"]\{20,\}"' /tmp/vapid_unconf.json
+          echo "VAPID unconfigured contract OK (ephemeral key served, no crash)"
+      - name: Verify admin delete contract with a key configured (TIR-299)
+        working-directory: packages/api
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          ADMIN_API_KEY=ci-admin-key PORT=3788 npx tsx src/server.ts &
+          SERVER2_PID=$!
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3788/api/health >/dev/null && break
+            sleep 1
+          done
+          # Unauthenticated DELETE -> 401
+          code=$(curl -s -o /tmp/del1.json -w '%{http_code}' -X DELETE "http://127.0.0.1:3788/api/reports/rpt_123")
+          if [ "$code" != "401" ]; then
+            echo "Expected 401 for unauthenticated DELETE, got $code"
+            cat /tmp/del1.json
+            kill $SERVER2_PID 2>/dev/null || true
+            exit 1
+          fi
+          grep -q 'admin key' /tmp/del1.json || grep -qi 'admin' /tmp/del1.json
+          # Authenticated DELETE of an unknown (but well-formed) id -> 404 Report not found
+          code=$(curl -s -o /tmp/del2.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/00000000-0000-4000-8000-000000000000")
+          if [ "$code" != "404" ]; then
+            echo "Expected 404 for authenticated DELETE of unknown id, got $code"
+            cat /tmp/del2.json
+            kill $SERVER2_PID 2>/dev/null || true
+            exit 1
+          fi
+          grep -q '"Report not found"' /tmp/del2.json
+          # Invalid id format -> 400
+          code=$(curl -s -o /tmp/del3.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/bad%20id%21")
+          if [ "$code" != "400" ]; then
+            echo "Expected 400 for invalid report id, got $code"
+            cat /tmp/del3.json
+            kill $SERVER2_PID 2>/dev/null || true
+            exit 1
+          fi
+          kill $SERVER2_PID 2>/dev/null || true
+          echo "Admin delete contract OK"
+
+  moderation-e2e:
+    name: Moderation end-to-end (TIR-325)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Setup e2e database (sqlite)
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+      - name: Seed airports and checkpoints
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: npx tsx prisma/seed.ts
+      - name: Verify flag -> queue -> hide -> clear against a real database
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+          ADMIN_API_KEY: ci-admin-key
+          MOCK_REDIS: 1
+          PORT: 3790
+        run: |
+          npx tsx src/server.ts &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3790/api/health >/dev/null && break
+            sleep 1
+          done
+
+          # 1. Create a report
+          ID=$(curl -sf -X POST -H "Content-Type: application/json" \
+            -d '{"airport":"JFK","waitMinutes":42,"checkpoint":"Main"}' \
+            http://127.0.0.1:3790/api/wait-times | node -p "JSON.parse(require('fs').readFileSync(0)).id")
+          echo "created $ID"
+
+          # Report lands in the public list before flagging
+          curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+
+          # 2. Flag it -> 201 + flagCount 1 (PUBLIC endpoint: no admin key; reason
+          #    must be from the FLAG_REASONS set and a session id is required)
+          code=$(curl -s -o /tmp/f1.json -w '%{http_code}' -X POST -H "Content-Type: application/json" \
+            -d '{"reason":"inaccurate","sessionId":"ci-e2e-session"}' "http://127.0.0.1:3790/api/reports/$ID/flag")
+          if [ "$code" != "201" ]; then echo "flag expected 201, got $code"; cat /tmp/f1.json; exit 1; fi
+          grep -q '"flagCount":1' /tmp/f1.json
+
+          # 3. Queue requires the admin key
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports?status=flagged")
+          if [ "$code" != "401" ]; then echo "queue without key expected 401, got $code"; exit 1; fi
+          curl -sf -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports?status=flagged" -o /tmp/q1.json
+          grep -q "$ID" /tmp/q1.json
+          grep -q '"moderationStatus":"flagged"' /tmp/q1.json
+          # Redaction: the queue must not leak session ids / reporter identity
+          if grep -q '"sessionId"\|"reporter"' /tmp/q1.json; then echo "session/reporter leaked in queue"; cat /tmp/q1.json; exit 1; fi
+
+          # 4. Flagged-but-unactioned report still counts in public surfaces
+          curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+          S_BEFORE=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
+          code=$(curl -s -X POST -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports/$ID/hide")
+          if [ "$code" != "401" ]; then echo "hide without key expected 401, got $code"; exit 1; fi
+          curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/hide" -o /tmp/h1.json
+          grep -q '"moderationStatus":"hidden"' /tmp/h1.json
+
+          # 5. Hidden report drops out of every public surface
+          if curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'; then
+            echo "hidden report still visible in public list"; exit 1
+          fi
+          S_AFTER=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
+          if [ "$S_AFTER" -ge "$S_BEFORE" ]; then echo "hidden report still counted in stats (before=$S_BEFORE after=$S_AFTER)"; exit 1; fi
+
+          # 6. Clear restores it
+          curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/clear" -o /tmp/c1.json
+          grep -q '"moderationStatus":"none"' /tmp/c1.json
+          curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+          echo "Moderation end-to-end OK"
+
+  docker-build:
+    name: Docker build validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build api service image
+        run: docker compose build api
+
+  web-test-build:
+    name: Web unit tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run unit tests
+        run: npm run test --workspace=packages/web
+      - name: Production build
+        env:
+          # Render injects the real API base URL for the deployed static site.
+          VITE_API_BASE_URL: https://flyby-api.onrender.com
+        run: npm run build --workspace=packages/web
+
+  web-typecheck-build:
+    name: Web typecheck & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm exec --workspace=packages/web -- tsc --noEmit
+      - name: Build PWA
+        env:
+          VITE_API_BASE_URL: https://flyby-api.onrender.com
+        run: npm run build --workspace=packages/web
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flyby-web-dist
+          path: packages/web/dist
+          retention-days: 7
+
   # ─── Production deploy — Skeleton (DevOps/TIR-102) ──────────────────
   # placeholder job.
   deploy-prod:
