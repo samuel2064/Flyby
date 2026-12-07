@@ -172,3 +172,6 @@ function App() {
 }
 
 export default App
+
+// TIR-1893 red-PR proof: deliberate type error to fail Web typecheck & build
+export const RED_PR_PROOF: number = "not a number";
