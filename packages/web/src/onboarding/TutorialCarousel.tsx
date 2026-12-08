@@ -63,16 +63,26 @@ export default function TutorialCarousel({
       <p className="text-lg text-slate-600 dark:text-slate-300 max-w-lg mx-auto leading-relaxed">
         {current.body}
       </p>
-      <div className="flex items-center space-x-1.5">
+      <div className="flex items-center">
         {[0, 1, 2].map((i) => (
+          // TIR-1933: the dots were 8x8 <button>s, so the hit area was the
+          // dot. The button now carries a 44x44 hit area with the visible
+          // dot drawn inside it, so the control is reachable with a thumb
+          // without changing what the traveler sees.
           <button
             key={i}
             type="button"
             aria-label={`Slide ${i + 1} of 3`}
             aria-current={slide === i ? 'true' : undefined}
-            className={`w-2 h-2 rounded-full transition-colors duration-200 ${slide === i ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-600'}`}
+            data-testid="tutorial-slide-indicator"
+            className="h-11 w-11 min-h-[44px] min-w-[44px] grid place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
             onClick={() => setSlide(i)}
-          />
+          >
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full transition-colors duration-200 ${slide === i ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-600'}`}
+            />
+          </button>
         ))}
       </div>
       <div className="flex w-full gap-3 pt-4">
