@@ -408,9 +408,15 @@ describe("Checkpoint page", () => {
 
     // Legacy sky #0ea5e9 must never return (TIR-463 ramp).
     expect(document.body.innerHTML.includes("#0ea5e9")).toBe(false);
-    expect(
-      document.querySelector(".recharts-line-curve")?.getAttribute("stroke")
-    ).toBe("#0b72d9");
+    // Recharts creates the curve element first and writes the stroke onto it
+    // a frame later, so under a loaded parallel suite the attribute was
+    // sometimes not there yet and the assertion saw undefined. Poll for the
+    // attribute instead of reading it once.
+    await waitFor(() => {
+      expect(
+        document.querySelector(".recharts-line-curve")?.getAttribute("stroke")
+      ).toBe("#0b72d9");
+    });
   });
 
   it("renders real time labels on the history axis (time contract, not bucket)", async () => {

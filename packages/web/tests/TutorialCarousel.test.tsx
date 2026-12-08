@@ -37,4 +37,50 @@ describe("TutorialCarousel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Skip tutorial/ }));
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
+
+  // TIR-1933: the slide indicators were 8x8 <button>s, so the hit area was
+  // the dot itself - a third of the 44px minimum in both axes.
+  it("gives every slide indicator a 44px touch target in both dimensions", () => {
+    render(<TutorialCarousel onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const indicators = Array.from(
+      document.querySelectorAll('[data-testid="tutorial-slide-indicator"]'),
+    ) as HTMLElement[];
+    expect(indicators.length).toBe(3);
+    for (const indicator of indicators) {
+      const cls = indicator.getAttribute("class") ?? "";
+      expect(cls.includes("min-h-[44px]") || cls.includes("min-h-11")).toBe(true);
+      expect(cls.includes("min-w-[44px]") || cls.includes("min-w-11")).toBe(true);
+    }
+  });
+
+  it("keeps the visible slide dot small while the hit area grows", () => {
+    render(<TutorialCarousel onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const indicator = document.querySelector(
+      '[data-testid="tutorial-slide-indicator"]',
+    ) as HTMLElement;
+    const dot = indicator.querySelector("span") as HTMLElement;
+    expect(dot).not.toBeNull();
+    const dotClass = dot.getAttribute("class") ?? "";
+    expect(dotClass.includes("w-2")).toBe(true);
+    expect(dotClass.includes("h-2")).toBe(true);
+  });
+
+  it("keeps a visible focus indicator on the slide indicators", () => {
+    render(<TutorialCarousel onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const indicator = document.querySelector(
+      '[data-testid="tutorial-slide-indicator"]',
+    ) as HTMLElement;
+    expect(indicator.getAttribute("class") ?? "").toContain("focus-visible:ring-2");
+  });
+
+  it("still switches slides when an indicator is clicked", () => {
+    render(<TutorialCarousel onComplete={vi.fn()} onSkip={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Slide 2 of 3" }));
+    expect(screen.getByText("Choose Standard or PreCheck.")).toBeTruthy();
+    const indicators = Array.from(
+      document.querySelectorAll('[data-testid="tutorial-slide-indicator"]'),
+    ) as HTMLElement[];
+    expect(indicators[1].getAttribute("aria-current")).toBe("true");
+    expect(indicators[0].getAttribute("aria-current")).toBeNull();
+  });
 });
