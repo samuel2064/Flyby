@@ -143,7 +143,19 @@ export default function AirportSelector({
           className="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
           aria-label="Skip airport selection"
         >
-          ×
+          {/* The glyph is an icon, not a label: it is drawn the same way the
+              rest of the app draws icon-only buttons, so the accessible name
+              carries the action instead of the character. */}
+          <svg
+            aria-hidden="true"
+            className="h-5 w-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       <p className="text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
@@ -159,7 +171,7 @@ export default function AirportSelector({
               type="button"
               onClick={() => handleChipSelect(airport.code)}
               aria-pressed={isPressed}
-              aria-label={`${airport.code} ${airport.name}, ${airport.city}${isPressed ? ', selected' : 'not selected'}`}
+              aria-label={`${airport.code} ${airport.name}, ${airport.city}${isPressed ? ', selected' : ', not selected'}`}
               className={`min-h-[48px] min-w-[48px] px-4 py-2 rounded-xl text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 ${isPressed ? 'bg-brand-600 text-white focus-visible:ring-brand-600' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 focus-visible:ring-slate-500'}`}
             >
               {airport.code}
@@ -209,7 +221,7 @@ export default function AirportSelector({
                 setIsOpen(true)
                 setActiveIndex(-1)
               }}
-              className="text-sm text-brand-600 dark:text-brand-500 underline min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 text-sm text-brand-700 dark:text-brand-100 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
             >
               Retry
             </button>
@@ -271,7 +283,7 @@ export default function AirportSelector({
           onClick={handleConfirm}
           disabled={!selected}
           aria-label={`Select ${selected || 'airport'}`}
-          className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px]`}
+          className="w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:from-brand-700 hover:to-brand-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] disabled:bg-none disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 disabled:cursor-not-allowed"
         >
           {selected ? `Select ${selected}` : 'Select Airport'}
         </button>
@@ -279,7 +291,7 @@ export default function AirportSelector({
           type="button"
           onClick={onSkip}
           className="mt-3 w-full text-sm text-slate-500 dark:text-slate-400 underline hover:no-underline px-8 py-2 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
-          aria-label="Skip airport selection"
+          aria-label="Skip choosing an airport"
         >
           Skip
         </button>

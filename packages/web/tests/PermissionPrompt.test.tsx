@@ -30,7 +30,7 @@ describe("PermissionPrompt", () => {
       />,
     );
     expect(screen.getByText("Get alerted when waits spike.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Allow push notifications for wait-time alerts/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /allow push notifications for wait-time alerts/i })).toBeTruthy();
   });
 
   // The old copy pointed at a Settings screen the app does not have.
@@ -109,7 +109,7 @@ describe("PermissionPrompt", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: /Allow push notifications/ }),
+      screen.getByRole("button", { name: /allow push notifications/i }),
     );
 
     await waitFor(() => {
