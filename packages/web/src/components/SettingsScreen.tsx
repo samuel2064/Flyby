@@ -65,7 +65,7 @@ export function SettingsScreen({
         <button
           type="button"
           onClick={onManageSubscription}
-          className="mt-4 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-4 py-2 rounded-lg hover:opacity-90 transition-opacity min-h-11 focus:outline-none focus:ring-2 focus:ring-white"
+          className="mt-4 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-4 py-2 rounded-lg hover:from-brand-700 hover:to-brand-900 transition-colors min-h-11 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Manage subscription
         </button>

@@ -99,7 +99,7 @@ export default function Signup() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full min-h-[44px] bg-brand text-white font-semibold rounded-lg hover:bg-brandDark transition disabled:opacity-50"
+          className="w-full min-h-[44px] bg-brand text-white font-semibold rounded-lg hover:bg-brandDark transition disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
         >
           {loading ? "Creating account..." : "Sign up"}
         </button>

@@ -234,7 +234,7 @@ export default function NotificationPreferences() {
             type="button"
             onClick={handleSave}
             disabled={!dirty || saving}
-            className="min-h-[44px] bg-brand text-white px-4 py-2 rounded-md disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand/90"
+            className="min-h-[44px] bg-brand text-white px-4 py-2 rounded-md disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 disabled:cursor-not-allowed hover:bg-brand/90"
             aria-label="Save notification preferences"
           >
             {saving ? "Saving…" : "Save preferences"}

@@ -55,7 +55,7 @@ export function SubscriptionCheckout({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-50"
+            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:text-slate-500 dark:disabled:text-slate-400"
             disabled={isLoading}
           />
         </div>
@@ -92,8 +92,10 @@ export function SubscriptionCheckout({
         <button
           type="submit"
           disabled={isLoading}
-          className={`w-full px-6 py-3 rounded-lg text-white font-medium transition-opacity disabled:opacity-50 disabled:cursor-not-allowed ${
-            isLoading ? 'opacity-70 pointer-events-none' : 'bg-gradient-to-r from-brand-600 to-brand-700 hover:opacity-90'
+          className={`w-full px-6 py-3 rounded-lg text-white font-medium transition-colors disabled:cursor-not-allowed ${
+            isLoading
+              ? 'bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-300 pointer-events-none'
+              : 'bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-700 hover:to-brand-900'
           }`}
         >
           {isLoading ? 'Processing…' : 'Pay now'}

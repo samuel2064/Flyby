@@ -34,7 +34,7 @@ export function ErrorState({
         <button
           type="button"
           onClick={retryAction.onClick}
-          className="bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+          className="bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:from-brand-700 hover:to-brand-900 transition-colors disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 disabled:cursor-not-allowed"
         >
           {retryAction.label}
         </button>
@@ -43,7 +43,7 @@ export function ErrorState({
         <button
           type="button"
           onClick={secondaryAction.onClick}
-          className="mt-3 block text-gray-600 dark:text-gray-300 underline hover:no-underline disabled:opacity-50 disabled:cursor-not-allowed"
+          className="mt-3 block text-gray-600 dark:text-gray-300 underline hover:no-underline disabled:text-slate-500 dark:disabled:text-slate-400 disabled:cursor-not-allowed"
         >
           {secondaryAction.label}
         </button>

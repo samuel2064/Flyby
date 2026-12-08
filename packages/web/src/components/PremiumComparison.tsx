@@ -62,7 +62,7 @@ export function PremiumComparison({
               <button
                 type="button"
                 onClick={primaryCta.onClick}
-                className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:opacity-90 transition-opacity ${isHighlighted ? 'shadow-md ring-2 ring-brand-500/40' : ''}`}
+                className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:from-brand-700 hover:to-brand-900 transition-colors ${isHighlighted ? 'shadow-md ring-2 ring-brand-500/40' : ''}`}
               >
                 {primaryCta.label}
               </button>
