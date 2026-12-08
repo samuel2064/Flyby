@@ -46,6 +46,43 @@ describe("OnboardingFlow", () => {
     expect(screen.getAllByRole("button", { name: /Skip/ }).length).toBeGreaterThan(0);
   });
 
+  // TIR-1932: the top-right Skip control rendered 58x20 - the text was 20px
+  // tall with no minimum height, so it was half the 44px touch-target
+  // standard in the vertical axis.
+  it("keeps the top-right Skip control at a 44px touch target in BOTH dimensions", () => {
+    const { container } = render(<OnboardingFlow onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const skip = container.querySelector('[data-testid="onboarding-skip"]');
+    expect(skip).not.toBeNull();
+    const cls = skip?.getAttribute("class") ?? "";
+    expect(cls.includes("min-h-[44px]") || cls.includes("min-h-11")).toBe(true);
+    expect(cls.includes("min-w-[44px]") || cls.includes("min-w-11")).toBe(true);
+  });
+
+  it("keeps a visible focus indicator on the top-right Skip control", () => {
+    const { container } = render(<OnboardingFlow onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const cls =
+      container.querySelector('[data-testid="onboarding-skip"]')?.getAttribute("class") ?? "";
+    expect(cls).toContain("focus-visible:ring-2");
+  });
+
+  it("keeps every interactive element in the onboarding flow at a 44px touch target", () => {
+    const { container } = render(<OnboardingFlow onComplete={vi.fn()} onSkip={vi.fn()} />);
+    const interactive = Array.from(
+      container.querySelectorAll("button, a, [role='button']")
+    ) as HTMLElement[];
+    expect(interactive.length).toBeGreaterThan(0);
+    for (const el of interactive) {
+      const cls = el.getAttribute("class") ?? "";
+      const hasMinHeight =
+        cls.includes("min-h-[44px]") ||
+        cls.includes("min-h-11") ||
+        cls.includes("min-h-[48px]") ||
+        cls.includes("h-11") ||
+        cls.includes("h-12");
+      expect(hasMinHeight).toBe(true);
+    }
+  });
+
   it("advances from welcome to airport permission when Get Started clicked", () => {
     render(<OnboardingFlow onComplete={vi.fn()} onSkip={vi.fn()} />);
     fireEvent.click(screen.getAllByRole("button", { name: "Get Started" })[0]);
