@@ -103,8 +103,9 @@ export function OnboardingFlow({
         <button
           type="button"
           onClick={handleSkip}
-          className="self-end text-slate-500 dark:text-slate-400 text-sm underline hover:no-underline px-4"
+          className="self-end inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-500 dark:text-slate-400 text-sm underline hover:no-underline px-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
           aria-label="Skip onboarding"
+          data-testid="onboarding-skip"
         >
           Skip
         </button>
