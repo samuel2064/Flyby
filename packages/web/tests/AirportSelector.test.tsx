@@ -6,14 +6,14 @@ import { trackedAirports } from "../src/data/airports";
 describe("AirportSelector", () => {
   it("renders popular airport chips", () => {
     render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /JFK John F. Kennedy International, New Yorknot selected/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /LAX Los Angeles International, Los Angelesnot selected/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /JFK John F. Kennedy International, New York, not selected/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /LAX Los Angeles International, Los Angeles, not selected/ })).toBeTruthy();
   });
 
   it("selects an airport chip and enables confirm", () => {
     const onSelect = vi.fn();
     render(<AirportSelector onSelect={onSelect} onSkip={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /JFK John F. Kennedy International, New Yorknot selected/ }));
+    fireEvent.click(screen.getByRole("button", { name: /JFK John F. Kennedy International, New York, not selected/ }));
     expect(screen.getByRole("button", { name: "Select JFK" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Select JFK" }));
     expect(onSelect).toHaveBeenCalledWith("JFK");
@@ -23,7 +23,7 @@ describe("AirportSelector", () => {
     render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
     const input = screen.getByLabelText("Search airports by code or city");
     fireEvent.change(input, { target: { value: "LAX" } });
-    expect(screen.getByRole("button", { name: /LAX Los Angeles International, Los Angelesnot selected/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /LAX Los Angeles International, Los Angeles, not selected/ })).toBeTruthy();
   });
 
   // The picker used to offer six hardcoded airports, so a traveler at SEA,

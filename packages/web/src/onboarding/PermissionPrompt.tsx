@@ -94,8 +94,14 @@ export default function PermissionPrompt({
           type="button"
           onClick={handleAllow}
           disabled={status === 'requesting'}
-          className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] disabled:opacity-70 ${status === 'granted' ? 'opacity-100 ring-2 ring-green-500' : ''}`}
-          aria-label={isLocation ? 'Allow location access' : 'Allow push notifications for wait-time alerts'}
+          className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:from-brand-700 hover:to-brand-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] disabled:bg-none disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 ${status === 'granted' ? 'ring-2 ring-green-500' : ''}`}
+          aria-label={
+            status === 'requesting'
+              ? `Requesting… ${isLocation ? 'allow location access' : 'allow push notifications for wait-time alerts'}`
+              : isLocation
+                ? 'Allow location access'
+                : 'Allow Alerts, allow push notifications for wait-time alerts'
+          }
         >
           {status === 'requesting' ? 'Requesting…' : primaryLabel}
         </button>
