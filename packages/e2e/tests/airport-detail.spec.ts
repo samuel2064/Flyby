@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 /**
  * Airport detail E2E (rewritten for the TIR-363 stats drill surface).

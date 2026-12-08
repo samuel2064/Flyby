@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   ONBOARDING_STEPS,
   type OnboardingFlowProps,
@@ -9,6 +9,10 @@ import PermissionPrompt from './PermissionPrompt'
 import TutorialCarousel from './TutorialCarousel'
 
 const STORAGE_KEY = 'flyby.onboarding.complete'
+// The airport the traveler picks here has to survive the onboarding, or the
+// step is decorative: the app's dashboard reads this key for the reporter's
+// airport.
+const SELECTED_AIRPORT_KEY = 'flyby.selected-airport'
 
 export function OnboardingFlow({
   onComplete,
@@ -19,13 +23,26 @@ export function OnboardingFlow({
     initialStep ? ONBOARDING_STEPS.findIndex((s) => s.key === initialStep) : 0
   )
   const [airportCode, setAirportCode] = useState<string | null>(null)
+  // The flow reports completion exactly once, no matter how many renders or
+  // prop identities happen along the way.
+  const notified = useRef(false)
 
   const currentStep = ONBOARDING_STEPS[stepIndex]
+  const finished = stepIndex >= ONBOARDING_STEPS.length
 
+  // The onboarding only ends when the traveler reaches the last step. The
+  // effect used to run on mount, which dismissed the whole flow on the first
+  // paint - so the first-run screens were never actually shown.
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, 'true')
+    if (!finished || notified.current) return
+    notified.current = true
+    try {
+      localStorage.setItem(STORAGE_KEY, 'true')
+    } catch {
+      // private mode etc. - the flow still ends, it just cannot be remembered
+    }
     void onComplete()
-  }, [stepIndex >= ONBOARDING_STEPS.length, onComplete])
+  }, [finished, onComplete])
 
   const handleNext = useCallback(() => {
     if (!currentStep) return
@@ -33,12 +50,25 @@ export function OnboardingFlow({
   }, [currentStep])
 
   const handleSkip = useCallback(() => {
+    // Skipping ends the flow too - and it must be remembered, or the next
+    // visit puts the traveler back in a flow they already declined.
+    notified.current = true
+    try {
+      localStorage.setItem(STORAGE_KEY, 'true')
+    } catch {
+      // private mode etc.
+    }
     void onSkip()
     setStepIndex(ONBOARDING_STEPS.length)
   }, [onSkip])
 
   const handleAirportSelect = useCallback((code: string) => {
     setAirportCode(code)
+    try {
+      localStorage.setItem(SELECTED_AIRPORT_KEY, code)
+    } catch {
+      // private mode etc. - the pick is session-only, acceptable.
+    }
     setStepIndex((i) => i + 1)
   }, [])
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import AirportSelector from "../src/onboarding/AirportSelector";
+import { trackedAirports } from "../src/data/airports";
 
 describe("AirportSelector", () => {
   it("renders popular airport chips", () => {
@@ -23,6 +24,32 @@ describe("AirportSelector", () => {
     const input = screen.getByLabelText("Search airports by code or city");
     fireEvent.change(input, { target: { value: "LAX" } });
     expect(screen.getByRole("button", { name: /LAX Los Angeles International, Los Angelesnot selected/ })).toBeTruthy();
+  });
+
+  // The picker used to offer six hardcoded airports, so a traveler at SEA,
+  // SFO, MIA, BOS or IAH had no way to pick their own airport.
+  it("lists every airport the app tracks, so no traveler is left out", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const options = screen.getAllByRole("option");
+    const codes = options.map((o) =>
+      o.getAttribute("id")?.replace("airport-selector-option-", ""),
+    );
+    // Derived from the shared data, so the expectation follows the airports
+    // the product actually serves instead of freezing a list here.
+    const tracked = trackedAirports().map((a) => a.code);
+    expect(tracked.length).toBeGreaterThan(10);
+    for (const code of tracked) {
+      expect(codes).toContain(code);
+    }
+  });
+
+  it("finds a mission airport that used to be missing", () => {
+    render(<AirportSelector onSelect={vi.fn()} onSkip={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search airports by code or city" });
+    fireEvent.change(input, { target: { value: "SEA" } });
+    const option = screen.getByRole("option", { name: /SEA Seattle-Tacoma International, Seattle/ });
+    fireEvent.click(option);
+    fireEvent.click(screen.getByRole("button", { name: "Select SEA" }));
   });
 
   it("calls onSkip when Skip clicked", () => {
@@ -56,8 +83,10 @@ describe("AirportSelector option list (design Pattern L)", () => {
     expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-LAX");
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
+    // End jumps to the last option in the list, which is the last tracked
+    // airport - the picker now covers every airport the app serves.
     fireEvent.keyDown(input, { key: "End" });
-    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-DEN");
+    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-BOS");
     fireEvent.keyDown(input, { key: "Home" });
     expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
   });
