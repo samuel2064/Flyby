@@ -43,7 +43,7 @@ export function OnboardingStep({
       <button
         type="button"
         onClick={primaryAction.onClick}
-        className="mt-6 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:opacity-90 transition-opacity"
+        className="mt-6 w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-6 py-3 rounded-lg hover:from-brand-700 hover:to-brand-900 transition-colors"
       >
         {primaryAction.label}
       </button>

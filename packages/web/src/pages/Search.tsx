@@ -75,7 +75,7 @@ export default function Search() {
           <button
             onClick={requestLocation}
             disabled={geoLoading || !navigator.geolocation}
-            className="w-full min-h-[44px] bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200 transition disabled:opacity-50 flex items-center justify-center gap-2"
+            className="w-full min-h-[44px] bg-gray-100 text-gray-700 font-semibold rounded-lg hover:bg-gray-200 transition disabled:bg-slate-200 disabled:text-slate-700 disabled:hover:bg-slate-200 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 flex items-center justify-center gap-2"
           >
           {geoLoading ? "Locating..." : "📍 Find nearby airports"}
         </button>

@@ -7,7 +7,7 @@ type Size = 'sm' | 'md' | 'lg'
 // fill: white on the brand-filled primary, brand-500 on the light variants
 // (4.75:1 on either surface).
 const VARIANT_CLASSES: Record<Variant, string> = {
-  primary: 'bg-gradient-to-r from-brand-600 to-brand-700 text-white hover:opacity-90 focus:ring-2 focus:ring-white',
+  primary: 'bg-gradient-to-r from-brand-600 to-brand-700 text-white hover:from-brand-700 hover:to-brand-900 focus:ring-2 focus:ring-white',
   secondary: 'bg-transparent text-brand-600 hover:text-brand-700/80 focus:ring-2 focus:ring-brand-500',
   outline: 'border border-brand-600/20 text-brand-600 hover:bg-brand-50 focus:ring-2 focus:ring-brand-500',
 }
@@ -40,7 +40,7 @@ export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(
         ref={ref}
         onClick={onClick}
         disabled={disabled || isLoading}
-        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-opacity duration-200 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]}`}
+        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg transition-colors duration-200 focus:outline-none disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]}`}
       >
         {isLoading ? (
           <svg
