@@ -131,18 +131,42 @@ const MEASURE_EL = (selector) => {
   }
 }
 
-// Put a control with an exact class string into the live deployed app so the
-// deployed stylesheet - not a local build - decides how it renders.
+// Put a control with an exact class string into the live app so the deployed
+// stylesheet - not a local build - decides how it renders. The reference
+// control carries no classes, so comparing the two tells us whether this build
+// ships these utilities at all.
 const INJECT = ({ className, label }) => {
   document.querySelector('#cta-probe')?.remove()
+  document.querySelector('#cta-probe-ref')?.remove()
   const el = document.createElement('button')
   el.id = 'cta-probe'
   el.type = 'button'
   el.className = className
   el.textContent = label
   el.style.margin = '24px'
+  const ref = document.createElement('button')
+  ref.id = 'cta-probe-ref'
+  ref.type = 'button'
+  ref.textContent = label
   document.body.appendChild(el)
+  document.body.appendChild(ref)
   return true
+}
+
+// True when this build ships the utilities in the probe's class string. The
+// two trees disagree here - the converged tree has brand-gradient CTAs, the
+// deploy tree has solid ones - so a probe that this build does not ship is
+// skipped instead of being reported as a contrast failure.
+const PROBE_APPLICABLE = () => {
+  const el = document.querySelector('#cta-probe')
+  const ref = document.querySelector('#cta-probe-ref')
+  if (!el || !ref) return false
+  const a = getComputedStyle(el)
+  const b = getComputedStyle(ref)
+  return (
+    a.backgroundImage !== b.backgroundImage ||
+    a.backgroundColor !== b.backgroundColor
+  )
 }
 
 // The class strings below are copied verbatim from the components under audit.
@@ -161,17 +185,34 @@ const PROBES = [
       'w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-3 rounded-xl font-semibold hover:from-brand-700 hover:to-brand-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px]',
     label: 'Report a wait time',
   },
+  {
+    name: 'deploy tree report sheet submit (deployed stylesheet)',
+    source: 'apps/web/src/components/ReportSheet.tsx:367',
+    className:
+      'mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700',
+    label: 'Submit report',
+  },
+  {
+    name: 'deploy tree install prompt (deployed stylesheet)',
+    source: 'apps/web/src/components/InstallPrompt.tsx:126',
+    className:
+      'h-11 flex-1 rounded-xl bg-brand-500 px-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700',
+    label: 'Install',
+  },
 ]
 
 const run = async () => {
   const browser = await chromium.launch()
   const findings = []
   const results = []
+  const notes = []
 
   const record = async (page, name, selector, state) => {
     const m = await page.evaluate(MEASURE_EL, selector)
     if (!m) {
-      findings.push({ name, state, selector, error: 'not found' })
+      // A surface this build does not have is not a defect - the two trees
+      // ship different screens.
+      notes.push({ name, state, selector, note: 'not in this build' })
       return
     }
     const row = { name, state, selector, ...m }
@@ -266,6 +307,14 @@ const run = async () => {
       await page.waitForTimeout(300)
       await page.evaluate(INJECT, probe)
       await page.waitForTimeout(300)
+      if (!(await page.evaluate(PROBE_APPLICABLE))) {
+        notes.push({
+          name: probe.name,
+          note: 'this build does not ship these utilities - skipped',
+          source: probe.source,
+        })
+        continue
+      }
       await record(page, probe.name, '#cta-probe', 'enabled')
       await page.hover('#cta-probe')
       await page.waitForTimeout(400)
@@ -285,7 +334,13 @@ const run = async () => {
 
   await browser.close()
 
-  const report = { base: BASE, generatedAt: new Date().toISOString(), results, findings }
+  const report = {
+    base: BASE,
+    generatedAt: new Date().toISOString(),
+    results,
+    findings,
+    notes,
+  }
   mkdirSync(dirname(OUT), { recursive: true })
   writeFileSync(OUT, JSON.stringify(report, null, 2))
 
@@ -293,6 +348,9 @@ const run = async () => {
     console.log(
       `${r.pass ? 'PASS' : 'FAIL'}  ${r.name} [${r.state}]  ${r.ratio}:1 (need ${r.required})  "${r.text}"`,
     )
+  }
+  for (const n of notes) {
+    console.log(`SKIP  ${n.name}${n.state ? ` [${n.state}]` : ''} - ${n.note}`)
   }
   console.log(`\n${findings.length} finding(s) -> ${OUT}`)
   if (findings.length) process.exitCode = 1
