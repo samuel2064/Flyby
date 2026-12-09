@@ -35,8 +35,10 @@ describe("Join landing page (TIR-1779)", () => {
   it("states the reporter trade without inventing coverage stats", () => {
     renderJoin();
     expect(screen.getByRole("heading", { name: "The trade" })).toBeDefined();
-    expect(screen.getByText(/Flyby Premium while you report/i)).toBeDefined();
-    expect(screen.getByText(/\$4\.99 a month/i)).toBeDefined();
+    expect(screen.getByText(/Reporting is free, forever/i)).toBeDefined();
+    expect(
+      screen.getByText(/You help every traveler behind you get an honest number/i)
+    ).toBeDefined();
     // No fabricated reporter counts anywhere on the page.
     expect(screen.queryByText(/reporters already/i)).toBeNull();
     expect(screen.queryByText(/\d+ reporters/i)).toBeNull();
@@ -79,20 +81,54 @@ describe("Join landing page (TIR-1779)", () => {
     expect(document.getElementById("airports")).not.toBeNull();
   });
 
-  it("explains spike alerts and routes to alert settings", () => {
+  it("does not promise spike alerts or an alert settings screen", () => {
     renderJoin();
-    expect(screen.getByRole("heading", { name: "Spike alerts that matter" })).toBeDefined();
-    expect(screen.getByText(/Quiet hours are on by default/i)).toBeDefined();
-    const manage = screen.getByRole("link", { name: "Manage alert settings" });
-    expect(manage).toHaveAttribute("href", "/profile");
+    // TIR-1975: the alerts section promised pings that never arrive. It is
+    // removed, so no alert surface may be advertised on this page.
+    expect(
+      screen.queryByRole("heading", { name: "Spike alerts that matter" })
+    ).toBeNull();
+    expect(screen.queryByText(/Quiet hours are on by default/i)).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Manage alert settings" })
+    ).toBeNull();
   });
 
-  it("answers reporter questions (anonymity, offline, cadence)", () => {
+  it("answers reporter questions (anonymity, cadence)", () => {
     renderJoin();
     expect(screen.getByRole("heading", { name: "Reporter questions" })).toBeDefined();
     expect(screen.getByText("Do I need an account to report?")).toBeDefined();
     expect(screen.getByText(/Reports are anonymous and free/i)).toBeDefined();
-    expect(screen.getByText(/queues on your device/i)).toBeDefined();
+    expect(screen.getByText(/no account needed/i)).toBeDefined();
+    // TIR-1975: the offline-queue FAQ pair is gone - nothing queues offline.
+    expect(
+      screen.queryByText("What if I have no signal at the airport?")
+    ).toBeNull();
+    expect(screen.queryByText(/queues on your device/i)).toBeNull();
+  });
+
+  it("makes no claim the product cannot deliver (TIR-1975)", () => {
+    renderJoin();
+    const text = document.body.textContent ?? "";
+    const forbidden = [
+      /Premium/i,
+      /\$4\.99/,
+      /30-day trial/i,
+      /free for active reporters/i,
+      /spike alert/i,
+      /ad-free/i,
+      /live map/i,
+      /journey planning/i,
+      /leave-now/i,
+      /pick your lane/i,
+      /queues offline/i,
+      /works offline/i,
+      /sends when you reconnect/i,
+      /offline/i,
+    ];
+    for (const pattern of forbidden) {
+      expect(text, `unsupported claim matched ${pattern}`).not.toMatch(pattern);
+    }
   });
 
   it("keeps every interactive element at a 44px touch target", () => {
