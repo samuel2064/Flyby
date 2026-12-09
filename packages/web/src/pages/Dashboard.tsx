@@ -21,10 +21,13 @@ import { DEFAULT_AIRPORT } from '../data/airports'
 import {
   formatAge,
   formatMinutes,
-  isStale,
+  formatObservationTime,
+  freshnessState,
+  isHistorical,
   severityFor,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
+import { FreshnessBadge } from '../components/FreshnessBadge'
 
 const STORAGE_KEY = 'flyby.selected-airport'
 
@@ -207,7 +210,8 @@ export default function Dashboard() {
                 const cpSeverity = severityFor(cp.latestWaitTimeMinutes)
                 const cpSpec = SEVERITY_SPECS[cpSeverity]
                 const cpHasWait = cp.latestWaitTimeMinutes !== null
-                const cpStale = cpHasWait && isStale(cp.latestReportedAt)
+                const cpStale = cpHasWait && isHistorical(cp.latestReportedAt)
+                const cpFreshness = freshnessState(cp.latestReportedAt, cpHasWait)
                 return (
                   <tr
                     key={cp.id}
@@ -236,12 +240,10 @@ export default function Dashboard() {
                       )}
                     </td>
                     <td className="p-3 text-right text-xs text-slate-600">
-                      {cpHasWait ? formatAge(cp.latestReportedAt) : "—"}
-                      {cpStale && (
-                        <span className="ml-2 inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                          Stale
-                        </span>
-                      )}
+                      {cpHasWait ? `${formatObservationTime(cp.latestReportedAt)} · ${formatAge(cp.latestReportedAt)}` : "—"}
+                      <span className="ml-2 inline-flex align-middle">
+                        <FreshnessBadge state={cpFreshness} />
+                      </span>
                     </td>
                   <td className="p-3 text-right text-slate-600">{cp.totalReports}</td>
                   <td className="p-3 text-right">

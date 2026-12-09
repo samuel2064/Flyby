@@ -232,7 +232,8 @@ describe("AirportDetail checkpoint card display conventions (TIR-465)", () => {
     // Color is never the sole signal: the link's accessible name carries the
     // severity label too.
     expect(
-      screen.getByRole("link", { name: /Bridge Security: Moderate, latest wait 25 min/ })
+      // The visible terminal is part of the accessible name (TIR-1962 a11y).
+      screen.getByRole("link", { name: /Bridge Security Terminal A: Moderate, latest wait 25 min/ })
     ).toBeDefined();
   });
 
@@ -310,10 +311,10 @@ describe("AirportDetail checkpoint card display conventions (TIR-465)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/reported 4h ago/)).toBeDefined();
+      expect(screen.getByText(/4h ago/)).toBeDefined();
     });
-    expect(screen.getByTestId("checkpoint-stale-badge")).toBeDefined();
-    expect(screen.getByRole("link", { name: /\(stale\)/ })).toBeDefined();
+    expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain("Historical");
+    expect(screen.getByRole("link", { name: /historical/ })).toBeDefined();
   });
 
   it("shows no severity chip or stale badge for checkpoints without reports", async () => {
@@ -331,6 +332,8 @@ describe("AirportDetail checkpoint card display conventions (TIR-465)", () => {
       expect(screen.getByText("No reports yet")).toBeDefined();
     });
     expect(screen.queryByTestId(/checkpoint-severity-/)).toBeNull();
-    expect(screen.queryByTestId("checkpoint-stale-badge")).toBeNull();
+    expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain(
+      "Waiting for first report",
+    );
   });
 });

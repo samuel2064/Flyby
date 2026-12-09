@@ -343,7 +343,8 @@ describe("Home page", () => {
       const value = screen.getByTestId("home-checkpoint-wait");
       expect(value.textContent).toBe("55 min");
       expect(value.classList.contains("text-red-800")).toBe(true);
-      expect(screen.queryByTestId("home-checkpoint-stale-badge")).toBeNull();
+      // A reading inside the 30-minute window is labelled Live now (TIR-1962).
+      expect(screen.getByTestId("home-checkpoint-freshness-badge").textContent).toBe("Live now");
     }, { timeout: 3000 });
   });
 
@@ -368,9 +369,10 @@ describe("Home page", () => {
       expect(value.textContent).toBe("20 min");
       expect(value.classList.contains("font-medium")).toBe(true);
       expect(value.classList.contains("text-slate-600")).toBe(true);
-      const staleBadge = screen.getByTestId("home-checkpoint-stale-badge");
-      expect(staleBadge.textContent).toBe("Stale");
-      expect(screen.getByText(/reported 4h ago/)).toBeDefined();
+      const freshnessBadge = screen.getByTestId("home-checkpoint-freshness-badge");
+      expect(freshnessBadge.textContent).toBe("Historical");
+      expect(screen.getByText(/4h ago/)).toBeDefined();
+      expect(screen.getByText(/observed/)).toBeDefined();
     }, { timeout: 3000 });
   });
 

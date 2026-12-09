@@ -221,7 +221,9 @@ describe("Airport page", () => {
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
       const caption = waitCard?.querySelector("p.text-xs.text-slate-600");
-      expect(caption?.textContent).toContain("reported");
+      // The observation time and the age are both stated (TIR-1962).
+      expect(caption?.textContent).toContain("observed");
+      expect(caption?.textContent).toContain("just now");
       expect(caption?.textContent).toContain("crowd");
     });
   });
@@ -459,10 +461,11 @@ describe("Airport page", () => {
       expect(waitTime?.classList.contains("font-medium")).toBe(true);
       expect(waitTime?.classList.contains("text-slate-600")).toBe(true);
       expect(waitTime?.textContent).toBe("15 min");
-      const staleBadge = waitCard?.querySelector('[data-testid="airport-checkpoint-stale-badge"]');
-      expect(staleBadge?.textContent).toBe("Stale");
-      // The age is stated, never hidden.
-      expect(waitCard?.textContent).toContain("reported 4h ago");
+      const freshnessBadge = waitCard?.querySelector('[data-testid="airport-checkpoint-freshness-badge"]');
+      expect(freshnessBadge?.textContent).toBe("Historical");
+      // The observation time and the age are stated, never hidden.
+      expect(waitCard?.textContent).toContain("4h ago");
+      expect(waitCard?.textContent).toContain("observed");
     });
   });
 

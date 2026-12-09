@@ -5,11 +5,13 @@ import {
   filterAirports,
   formatAge,
   formatMinutes,
-  isStale,
+  formatObservationTime,
+  freshnessState,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
+import { FreshnessBadge } from './FreshnessBadge'
 import { SkeletonCard } from '../components/Skeleton'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 
@@ -70,7 +72,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
         </div>
         <p aria-live="polite" role="status" className="text-xs text-slate-500">
           {state === 'ready' && lastUpdated
-            ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · refreshes every 60s`
+            ? `Checked ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s · each card shows when its report was observed`
             : state === 'loading'
               ? 'Waking up the service — this can take a few seconds on first load.'
               : ''}
@@ -122,14 +124,17 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           {visible.map((a) => {
             const severity = severityFor(a.latestWaitMinutes)
             const spec = SEVERITY_SPECS[severity]
-            const stale = isStale(a.latestReportedAt)
+            const hasReading = a.latestWaitMinutes !== null && a.latestWaitMinutes !== undefined
+            const state = freshnessState(a.latestReportedAt, hasReading)
             const age = formatAge(a.latestReportedAt)
+            const observed = formatObservationTime(a.latestReportedAt)
+            const historical = state === 'historical'
             return (
               <li key={a.airport}>
                 <button
                   type="button"
                   onClick={() => onSelectAirport(a)}
-                  aria-label={`${a.airportName}: ${spec.label}, latest wait ${formatMinutes(a.latestWaitMinutes)} reported ${age}${stale && a.latestReportedAt ? ' (stale)' : ''}, ${a.sampleSize} reports. View details.`}
+                  aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${state === 'live' ? 'live now' : state === 'historical' ? 'historical' : 'waiting for first report'}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <div className="min-w-0">
@@ -141,23 +146,16 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
                         {spec.label}
                       </span>
-                      {stale && severity !== 'no-data' && (
-                        <span
-                          data-testid="stale-badge"
-                          className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
-                        >
-                          Stale
-                        </span>
-                      )}
+                      <FreshnessBadge state={state} testId="dashboard-freshness-badge" />
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className={`text-lg font-bold ${stale ? 'text-slate-500' : 'text-slate-900'}`}>
+                    <p className={`text-lg font-bold ${historical ? 'text-slate-500' : 'text-slate-900'}`}>
                       {formatMinutes(a.latestWaitMinutes)}
                     </p>
-                    <p className={`text-xs ${stale ? 'font-medium text-slate-500' : 'text-slate-500'}`}>
-                      reported {age}
+                    <p className="text-xs text-slate-500">
+                      {observed} · {age}
                     </p>
                     <p className="text-[10px] text-slate-500">
                       {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}

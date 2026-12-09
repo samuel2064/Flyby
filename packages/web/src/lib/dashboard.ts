@@ -101,9 +101,21 @@ export function formatAverage(minutes: number | null): string {
   return `${Number(minutes.toFixed(1))} min`
 }
 
-// Staleness (TIR-343): crowd reports decay fast - a wait-time reading older
-// than STALE_AFTER_MS must be visibly de-emphasized, not presented as fresh.
-export const STALE_AFTER_MS = 3 * 60 * 60 * 1000 // 3h, matches the trend window
+// Freshness (TIR-1962): the API answering in 200ms says nothing about the age
+// of the data behind it. A dashboard can be "updated just now" and still be
+// showing a three-day-old reading, and calling that live is a lie. A reading
+// is live only while it is younger than FRESHNESS_THRESHOLD_MS; anything
+// older is historical, and an airport with no reading at all is waiting for
+// its first report.
+export const FRESHNESS_THRESHOLD_MS = 30 * 60 * 1000
+
+export type FreshnessState = 'live' | 'historical' | 'awaiting-first-report'
+
+export const FRESHNESS_LABELS: Record<FreshnessState, string> = {
+  live: 'Live now',
+  historical: 'Historical',
+  'awaiting-first-report': 'Waiting for first report',
+}
 
 export function ageMs(reportedAt: string | null, now: number = Date.now()): number | null {
   if (!reportedAt) return null
@@ -112,9 +124,20 @@ export function ageMs(reportedAt: string | null, now: number = Date.now()): numb
   return Math.max(0, now - t)
 }
 
-export function isStale(reportedAt: string | null, now: number = Date.now()): boolean {
+// A reading with no usable timestamp cannot be called live - the absence of
+// evidence is not evidence of freshness.
+export function isHistorical(reportedAt: string | null, now: number = Date.now()): boolean {
   const age = ageMs(reportedAt, now)
-  return age === null || age > STALE_AFTER_MS
+  return age === null || age > FRESHNESS_THRESHOLD_MS
+}
+
+export function freshnessState(
+  reportedAt: string | null,
+  hasReading: boolean,
+  now: number = Date.now(),
+): FreshnessState {
+  if (!hasReading) return 'awaiting-first-report'
+  return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
 export function formatAge(reportedAt: string | null, now: number = Date.now()): string {
@@ -126,4 +149,23 @@ export function formatAge(reportedAt: string | null, now: number = Date.now()): 
   const hours = Math.floor(minutes / 60)
   if (hours < 48) return `${hours}h ago`
   return `${Math.floor(hours / 24)}d ago`
+}
+
+// When the report was actually taken, next to the relative age. "reported 4m
+// ago" alone is ambiguous once the day rolls over, so the observation clock
+// time is shown too (with the date once it is not today).
+export function formatObservationTime(
+  reportedAt: string | null,
+  now: number = Date.now(),
+): string {
+  if (!reportedAt) return 'no observation'
+  const t = Date.parse(reportedAt)
+  if (!Number.isFinite(t)) return 'no observation'
+  const observed = new Date(t)
+  const clock = observed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (observed.toDateString() === new Date(now).toDateString()) {
+    return `observed ${clock}`
+  }
+  const day = observed.toLocaleDateString([], { month: 'short', day: 'numeric' })
+  return `observed ${day}, ${clock}`
 }

@@ -16,10 +16,13 @@ import { useOfflineQueue } from "../hooks/useOfflineQueue";
 import {
   formatAge,
   formatMinutes,
-  isStale,
+  formatObservationTime,
+  freshnessState,
+  isHistorical,
   severityFor,
   SEVERITY_SPECS,
 } from "../lib/dashboard";
+import { FreshnessBadge } from "../components/FreshnessBadge";
 import { laneBadgeClass, laneLabel } from "../lib/lane";
 import {
   SkeletonCard,
@@ -254,10 +257,13 @@ export default function Checkpoint() {
   const latest = data.latestWaitTimeMinutes;
   const severity = severityFor(latest);
   const spec = SEVERITY_SPECS[severity];
-  // Staleness (TIR-343): readings older than 3h are crowd history, not live
-  // signal - de-emphasized with a badge, never removed.
-  const stale = hasWait && isStale(data.latestReportedAt);
+  // Freshness (TIR-1962): a reading older than the 30-minute threshold is
+  // crowd history, not live signal - de-emphasized with a badge, never
+  // removed.
+  const freshness = freshnessState(data.latestReportedAt, hasWait);
+  const stale = hasWait && isHistorical(data.latestReportedAt);
   const age = formatAge(data.latestReportedAt);
+  const observed = formatObservationTime(data.latestReportedAt);
   const bestHour = predictData?.bestHours?.[0];
 
   const statusBadge =
@@ -343,16 +349,9 @@ export default function Checkpoint() {
               <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
               {spec.label}
             </span>
-            {stale && (
-              <span
-                data-testid="stale-badge"
-                className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
-              >
-                Stale
-              </span>
-            )}
+            <FreshnessBadge state={freshness} testId="checkpoint-freshness-badge" />
             <span className="text-xs text-slate-600">
-              {hasWait ? `reported ${age}` : "No reports yet"}
+              {hasWait ? `${observed} · ${age}` : "No reports yet"}
             </span>
           </p>
         </div>
@@ -445,7 +444,7 @@ onClick={() => openReportSheet(data.airportCode)}
                 history is never presented as live. */}
             {stale && data.latestReportedAt && (
               <p data-testid="history-stale-caption" className="mt-2 text-xs text-slate-600">
-                Crowd reports stopped {age} — showing history.
+                Crowd reports stopped {age} ({observed}) — showing history.
               </p>
             )}
           </>

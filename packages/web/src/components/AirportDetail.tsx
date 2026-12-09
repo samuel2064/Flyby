@@ -12,10 +12,13 @@ import {
   formatAge,
   formatAverage,
   formatMinutes,
-  isStale,
+  formatObservationTime,
+  freshnessState,
+  isHistorical,
   severityFor,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
+import { FreshnessBadge } from './FreshnessBadge'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 import { useReportSheet } from '../contexts/ReportSheetContext'
 
@@ -172,15 +175,13 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
             {code} · {airportName}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; latest reported ${formatAge(latestReportedAt)}` : ''}.
-            {isStale(latestReportedAt) && latestReportedAt && (
-              <span
-                data-testid="stale-badge"
-                className="ml-2 inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Stale - treat as historical
-              </span>
-            )}
+            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
+            <span className="ml-2 inline-flex align-middle">
+              <FreshnessBadge
+                state={freshnessState(latestReportedAt, latestReportedAt !== null)}
+                testId="airport-stats-freshness-badge"
+              />
+            </span>
           </p>
 
           <dl className="mt-5 grid grid-cols-3 gap-3">
@@ -223,16 +224,20 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
               const hasData = cp.latestWaitTimeMinutes !== null
               const severity = severityFor(cp.latestWaitTimeMinutes)
               const spec = SEVERITY_SPECS[severity]
-              const stale = isStale(cp.latestReportedAt)
+              const stale = isHistorical(cp.latestReportedAt)
               const age = formatAge(cp.latestReportedAt)
+              const freshness = freshnessState(cp.latestReportedAt, hasData)
+              const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
               return (
                 <li key={cp.id}>
                   <Link
                     to={`/checkpoint/${cp.id}`}
-                    aria-label={`${cp.name}: ${
+                    aria-label={`${cp.name}${terminalText ? ` ${terminalText}` : ''}: ${
                       hasData
-                        ? `${spec.label}, latest wait ${formatMinutes(cp.latestWaitTimeMinutes)} reported ${age}${stale ? ' (stale)' : ''}`
-                        : 'no reports yet'
+                        ? `${spec.label}, latest wait ${formatMinutes(cp.latestWaitTimeMinutes)}, ${
+                            freshness === 'live' ? 'live now' : 'historical'
+                          }, ${formatObservationTime(cp.latestReportedAt)} · ${age}`
+                        : 'no reports yet, waiting for first report'
                     }. Open checkpoint.`}
                     className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
@@ -247,14 +252,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                           {spec.label}
                         </span>
                       )}
-                      {hasData && stale && (
-                        <span
-                          data-testid="checkpoint-stale-badge"
-                          className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
-                        >
-                          Stale
-                        </span>
-                      )}
+                      <FreshnessBadge state={freshness} testId="checkpoint-freshness-badge" />
                     </span>
                     {cp.terminal && (
                       <span className="mt-0.5 block text-xs text-slate-500">Terminal {cp.terminal}</span>
