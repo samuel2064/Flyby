@@ -66,6 +66,8 @@ const SEVERITY_RANK: Record<Severity, number> = {
   'no-data': 4,
 }
 
+export { SEVERITY_RANK }
+
 // Longest waits first; within a bucket, larger samples first; airports with
 // no data sink to the bottom alphabetically.
 export function sortBySeverity(list: AirportSummary[]): AirportSummary[] {
@@ -108,6 +110,11 @@ export function formatAverage(minutes: number | null): string {
 // older is historical, and an airport with no reading at all is waiting for
 // its first report.
 export const FRESHNESS_THRESHOLD_MS = 30 * 60 * 1000
+
+// Minimum reports required before displaying percentile statistics.
+// Below this threshold, only the observed wait time and sample size are shown.
+// (P0 Finding 3: misleading statistics from insufficient observations.)
+export const MIN_REPORTS_FOR_STATS = 5
 
 export type FreshnessState = 'live' | 'historical' | 'awaiting-first-report'
 

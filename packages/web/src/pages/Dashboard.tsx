@@ -16,8 +16,7 @@ import { SkeletonCard, SkeletonHeading } from "../components/Skeleton";
 import EmptyState from '../components/states/EmptyState'
 import OfflineState from '../components/states/OfflineState'
 import NetworkErrorState from '../components/states/NetworkErrorState'
-import { useReportSheet } from '../contexts/ReportSheetContext'
-import { DEFAULT_AIRPORT } from '../data/airports'
+import { useReportSheet } from '../contexts/ReportSheetContext';
 import {
   formatAge,
   formatMinutes,
@@ -122,8 +121,8 @@ export default function Dashboard() {
       <NetworkErrorState
         onRetry={refetch}
         onReportAnyway={() => {
-          openReportSheet(selectedAirport ?? DEFAULT_AIRPORT.code)
-        }}
+                  openReportSheet(selectedAirport ?? '')
+                }}
       />
     )
   }
@@ -140,8 +139,8 @@ export default function Dashboard() {
     .sort((a, b) => b.accuracy - a.accuracy);
 
   const handleReport = () => {
-    openReportSheet(selectedAirport ?? DEFAULT_AIRPORT.code)
-  }
+      openReportSheet(selectedAirport ?? '')
+    }
 
   return (
     <div className="space-y-6">

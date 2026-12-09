@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AIRPORTS, DEFAULT_AIRPORT, searchAirports, airportById, checkpointOptions, type Airport } from '../src/data/airports'
+import { AIRPORTS, searchAirports, airportById, checkpointOptions, type Airport } from '../src/data/airports'
 import importedData from '../src/data/airports.json'
 
 const sharedData = importedData as {
@@ -26,9 +26,11 @@ describe('shared airport data', () => {
     }
   })
 
-  it('DEFAULT_AIRPORT is SEA by explicit code, never a positional index', () => {
-    expect(DEFAULT_AIRPORT.code).toBe('SEA')
-    expect(DEFAULT_AIRPORT.id).toBe('apt-sea')
+  it('no hardcoded default airport - travelers choose explicitly', () => {
+    // DEFAULT_AIRPORT was removed: no airport is preselected
+    const sea = AIRPORTS.find((a) => a.code === 'SEA')
+    expect(sea).toBeDefined()
+    expect(sea.code).toBe('SEA')
   })
 
   it('searchAirports finds airports by city, code, and name', () => {

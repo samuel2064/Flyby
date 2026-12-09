@@ -15,6 +15,7 @@ import {
   formatObservationTime,
   freshnessState,
   isHistorical,
+  MIN_REPORTS_FOR_STATS,
   severityFor,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
@@ -170,46 +171,59 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
       )}
 
       {stats && (
-        <>
-          <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {code} · {airportName}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
-            <span className="ml-2 inline-flex align-middle">
-              <FreshnessBadge
-                state={freshnessState(latestReportedAt, latestReportedAt !== null)}
-                testId="airport-stats-freshness-badge"
-              />
-            </span>
-          </p>
+              <>
+                <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                  {code} · {airportName}
+                </h1>
+                <p className="mt-1 text-xs text-slate-500">
+                  Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
+                  <span className="ml-2 inline-flex align-middle">
+                    <FreshnessBadge
+                      state={freshnessState(latestReportedAt, latestReportedAt !== null)}
+                      testId="airport-stats-freshness-badge"
+                    />
+                  </span>
+                </p>
 
-          <dl className="mt-5 grid grid-cols-3 gap-3">
-            <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
-            <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
-            <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
-          </dl>
+                {stats.sampleSize >= MIN_REPORTS_FOR_STATS ? (
+                  <>
+                    <dl className="mt-5 grid grid-cols-3 gap-3">
+                      <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
+                      <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
+                      <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
+                    </dl>
 
-          <BarChart
-            title="Busiest hours"
-            buckets={stats.byHourOfDay.map((h) => ({
-              key: String(h.hour),
-              label: `${h.hour}`,
-              bucket: h,
-            }))}
-          />
-          <BarChart
-            title="By day of week"
-            buckets={stats.byDayOfWeek.map((d) => ({
-              key: String(d.day),
-              label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
-              bucket: d,
-            }))}
-          />
-        </>
-      )}
-
-      {checkpoints && checkpoints.length > 0 && (
+                    <BarChart
+                      title="Busiest hours"
+                      buckets={stats.byHourOfDay.map((h) => ({
+                        key: String(h.hour),
+                        label: `${h.hour}`,
+                        bucket: h,
+                      }))}
+                    />
+                    <BarChart
+                      title="By day of week"
+                      buckets={stats.byDayOfWeek.map((d) => ({
+                        key: String(d.day),
+                        label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
+                        bucket: d,
+                      }))}
+                    />
+                  </>
+                ) : (
+                  <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+                    <p className="text-sm font-semibold text-slate-900">Insufficient data for statistics</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
+                    </p>
+                    <p className="mt-2 text-xs text-slate-500">
+                      Latest observed wait: {stats.overall.averageMinutes !== null ? formatMinutes(stats.overall.averageMinutes) : '—'}
+                    </p>
+                  </div>
+                    )
+                  }
+                  </>
+                  )}
         <section aria-labelledby="checkpoints-heading" className="mt-8">
           <h2 id="checkpoints-heading" className="text-lg font-semibold text-slate-900">
             Checkpoints
@@ -281,7 +295,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
             })}
           </ul>
         </section>
-      )}
+      )
     </section>
   )
 }
