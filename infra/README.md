@@ -53,8 +53,7 @@ it ran on every successful `CI` run on `main` it looked like a second deploy
 path. If per-service Render deploy hooks are ever added (they are dashboard-only
 in Render), a hook-based workflow can be reintroduced here or in the ops repo.
 
-Known limitation: the ops poll and the keep-alive schedule
-(`.github/workflows/keepalive.yml`) run on GitHub's scheduler, which drops most
+Known limitation: the ops poll runs on GitHub's scheduler, which drops most
 cron ticks on this account (2 scheduled runs in the 10 hours after
 2026-11-17T02:30Z, with no skipped runs and no Actions minutes overage). A
 merge can therefore take longer than the nominal 5 minutes to reach production.
@@ -62,6 +61,15 @@ The reliable unattended trigger is a Paperclip routine ("Flyby production
 deployer (ops repo)") that fires every 5 minutes and dispatches the ops
 workflow; the DevOps agent also dispatches it after merges. Re-authorizing the
 Render GitHub App for this repo would remove the dependency entirely.
+
+The former `.github/workflows/keepalive.yml` warm-ping schedule (5-minute
+cron against both services) was removed on 2026-12-09 (TIR-1999): artificial
+keep-alive traffic is explicitly out of acceptance for the cold-start work,
+and the client now treats Render cold starts as a first-class state — static
+shell in `index.html`, skeleton loading states, and retry-with-backoff on
+network-level failures (`apps/web/src/lib/coldStart.ts`). The SSE `: ping`
+frames in the API are unaffected: they are protocol-level keepalives for open
+streams, not traffic intended to prevent the instance from sleeping.
 
 Render's own auto-deploy is configured (`autoDeployTrigger: commit` in
 `render.yaml`, applied to both services) but does not fire for this repo: the

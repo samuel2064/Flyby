@@ -15,6 +15,7 @@ import {
   SEVERITY_SPECS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
+import { SkeletonCard } from './SkeletonCard'
 
 const AUTO_REFRESH_MS = 60_000
 
@@ -134,13 +135,25 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
         />
       </div>
 
-      {(state === 'loading' || state === 'waking' || state === 'offline') && (
+      {/* TIR-1999: skeleton cards while the first fetch is in flight, so a
+          cold Render instance shows an app-shaped loading state instead of a
+          bare "Loading…" line. Offline keeps text-only: nothing is loading. */}
+      {(state === 'loading' || state === 'waking') && (
+        <>
+          <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-hidden="true">
+            <li><SkeletonCard /></li>
+            <li><SkeletonCard /></li>
+            <li><SkeletonCard /></li>
+            <li><SkeletonCard /></li>
+          </ul>
+          <p className="mt-4 text-sm text-slate-500">
+            {state === 'waking' ? 'Waking up the service…' : 'Loading airport wait times…'}
+          </p>
+        </>
+      )}
+      {state === 'offline' && (
         <p className="mt-6 text-sm text-slate-500">
-          {state === 'waking'
-            ? 'Waking up the service…'
-            : state === 'offline'
-              ? 'You are offline. Wait for a connection, then try again.'
-              : 'Loading airport wait times…'}
+          You are offline. Wait for a connection, then try again.
         </p>
       )}
       {state === 'offline' && (
