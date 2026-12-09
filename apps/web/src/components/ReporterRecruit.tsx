@@ -26,7 +26,7 @@ const STEPS = [
   },
   {
     title: 'Keep it honest',
-    body: 'Every report you file makes the live number right for the next traveler in line. That is the whole deal.',
+    body: 'Every report you file makes the wait-time number right for the next traveler in line. That is the whole deal.',
   },
 ]
 
@@ -41,11 +41,11 @@ const FAQ = [
   },
   {
     q: 'How often should I report?',
-    a: 'Whenever you are at a checkpoint — even a few reports a month keep the live number honest. The app throttles rapid re-submits and tells you when to wait.',
+    a: 'Whenever you are at a checkpoint — even a few reports a month keep the wait-time number honest. The app throttles rapid re-submits and tells you when to wait.',
   },
   {
     q: 'Where does my report go?',
-    a: 'Straight into the live wait for that checkpoint, blended with recent reports and historical patterns so one unusual reading cannot skew the number.',
+    a: 'Straight into the reported wait for that checkpoint, blended with recent reports and historical patterns so one unusual reading cannot skew the number.',
   },
 ]
 
@@ -91,7 +91,7 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
             onClick={onViewDashboard}
             className="inline-flex min-h-11 items-center justify-center rounded-xl px-2 text-sm font-semibold text-brand-100 underline transition hover:text-white focus:outline-none focus:ring-2 focus:ring-white"
           >
-            See live waits first
+            See reported waits first
           </button>
         </div>
       </section>
@@ -153,7 +153,7 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
           Launch airports
         </h2>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">
-          Pick your airport to open its live board and the report sheet. Each
+          Pick your airport to open its wait-time board and the report sheet. Each
           airport opens for coverage as its reporter base grows.
         </p>
         <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="launch-airports">

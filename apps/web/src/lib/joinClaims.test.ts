@@ -58,7 +58,7 @@ const APPROVED_COPY: Array<[string, string]> = [
   ],
   [
     'step 3 body',
-    'Every report you file makes the live number right for the next traveler in line. That is the whole deal.',
+    'Every report you file makes the wait-time number right for the next traveler in line. That is the whole deal.',
   ],
   [
     'step 2 body',

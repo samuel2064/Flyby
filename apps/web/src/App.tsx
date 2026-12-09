@@ -297,10 +297,10 @@ function SearchReportView({
     <>
       <section className="pt-8">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Security wait times, live
+            Security wait times, reported by travelers
           </h1>
           <p className="mt-2 max-w-xl text-sm text-slate-600 sm:text-base">
-            Crowdsourced checkpoint waits at your airport, updated by travelers in real time.
+            Crowdsourced checkpoint waits at your airport, reported by travelers.
           </p>
           <div className="mt-5">
             <AirportSearch
