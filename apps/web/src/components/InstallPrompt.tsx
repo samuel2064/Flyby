@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { shouldShowInstall, DISMISS_COOLDOWN_MS } from '../lib/installGate'
+import { shouldShowInstall, runInstallFlow, DISMISS_COOLDOWN_MS } from '../lib/installGate'
 
 // The browser fires beforeinstallprompt only when the manifest + service
 // worker + engagement criteria all pass; stashing the event defers Chrome's
-// mini-infobar so the app controls WHEN. Dismissal silences the chip for the
-// cooldown (persisted in localStorage so the traveler is not re-nagged on
-// every visit).
+// mini-infobar so the app controls WHEN. Unsupported browsers (iOS Safari,
+// restricted webviews) never fire the event, so the chip never renders for
+// them - there is no install button leading nowhere (TIR-2000). Dismissal
+// silences the chip for the cooldown (persisted in localStorage so the
+// traveler is not re-nagged on every visit).
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -92,9 +94,19 @@ export function InstallPrompt({ suppressed = false }: InstallPromptProps = {}) {
     if (!deferredPrompt || busy) return
     setBusy(true)
     try {
-      await deferredPrompt.prompt()
-      const { outcome } = await deferredPrompt.userChoice
-      if (outcome === 'accepted') setInstalled(true)
+      const outcome = await runInstallFlow(deferredPrompt)
+      if (outcome === 'accepted') {
+        setInstalled(true)
+      } else if (outcome === 'dismissed') {
+        // The traveler declined the NATIVE dialog - same courtesy as the
+        // chip's own "Not now" button: cool down before asking again.
+        const until = Date.now() + DISMISS_COOLDOWN_MS
+        setDismissedUntil(until)
+        writeDismissedUntil(until)
+      }
+      // unavailable / error / timeout: the captured event is spent (prompt()
+      // can only ever fire once). Drop it so the chip never lingers as a
+      // dead-end button; the browser menu install path still exists.
       setDeferredPrompt(null)
     } finally {
       setBusy(false)
