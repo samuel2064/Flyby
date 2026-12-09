@@ -7,10 +7,13 @@ import { useOfflineQueue } from "../hooks/useOfflineQueue";
 import {
   formatAge,
   formatMinutes,
-  isStale,
+  formatObservationTime,
+  freshnessState,
+  isHistorical,
   severityFor,
   SEVERITY_SPECS,
 } from "../lib/dashboard";
+import { FreshnessBadge } from "../components/FreshnessBadge";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
 import NotifyToggle from "../components/NotifyToggle";
 import { useReportSheet } from "../contexts/ReportSheetContext";
@@ -106,11 +109,18 @@ function SeverityWait({ minutes, reportedAt, source }: { minutes: number | null;
   const hasWait = minutes !== null;
   const severity = severityFor(minutes);
   const spec = SEVERITY_SPECS[severity];
-  const stale = hasWait && isStale(reportedAt);
+  const freshness = freshnessState(reportedAt, hasWait);
+  const stale = hasWait && isHistorical(reportedAt);
   const age = formatAge(reportedAt);
+  const observed = formatObservationTime(reportedAt);
 
   if (!hasWait) {
-    return <p className="text-sm text-slate-600">No reports yet</p>;
+    return (
+      <div className="text-right">
+        <p className="text-sm text-slate-600">No reports yet</p>
+        <FreshnessBadge state={freshness} testId="airport-checkpoint-freshness-badge" />
+      </div>
+    );
   }
 
   return (
@@ -129,17 +139,10 @@ function SeverityWait({ minutes, reportedAt, source }: { minutes: number | null;
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
           {spec.label}
         </span>
-        {stale && (
-          <span
-            data-testid="airport-checkpoint-stale-badge"
-            className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
-          >
-            Stale
-          </span>
-        )}
+        <FreshnessBadge state={freshness} testId="airport-checkpoint-freshness-badge" />
       </p>
       <p className="text-xs text-slate-600">
-        reported {age} · {source || "unknown"}
+        {observed} · {age} · {source || "unknown"}
       </p>
     </div>
   );

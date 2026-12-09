@@ -172,7 +172,9 @@ describe("Checkpoint page", () => {
       const chip = screen.getByTestId("checkpoint-severity-moderate");
       expect(chip.textContent).toContain("Moderate");
       // Never the number alone: chip + age always ship together.
-      expect(screen.getByText(/reported just now/)).toBeDefined();
+      // The observation time and the age are both stated (TIR-1962).
+      expect(screen.getByText(/observed/)).toBeDefined();
+      expect(screen.getAllByText(/just now/).length).toBeGreaterThan(0);
     });
   });
 
@@ -205,20 +207,22 @@ describe("Checkpoint page", () => {
       const wait = screen.getByTestId("checkpoint-wait");
       expect(wait.classList.contains("text-slate-600")).toBe(true);
       expect(wait.classList.contains("font-medium")).toBe(true);
-      expect(screen.getByTestId("stale-badge").textContent).toContain("Stale");
+      expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain("Historical");
       const caption = screen.getByTestId("history-stale-caption");
-      expect(caption.textContent).toBe("Crowd reports stopped 4h ago — showing history.");
+      expect(caption.textContent).toContain("Crowd reports stopped 4h ago");
+      expect(caption.textContent).toContain("observed");
+      expect(caption.textContent).toContain("showing history.");
       // The chart is never removed for stale data.
       expect(document.querySelector(".recharts-wrapper")).toBeDefined();
     });
   });
 
-  it("keeps a fresh reading bold with no stale badge", async () => {
+  it("keeps a fresh reading bold and labels it Live now", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.queryByTestId("stale-badge")).toBeNull();
+      expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain("Live now");
       expect(screen.queryByTestId("history-stale-caption")).toBeNull();
     });
   });
