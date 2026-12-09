@@ -2,8 +2,16 @@ import { launchAirports } from '../lib/launchAirports'
 
 // Reporter recruitment landing page (TIR-1779, deploy tree): the public
 // surface the Reddit/Instagram funnel points at. Every claim here is tied to
-// shipped product behaviour (10-second report sheet, offline queue, premium
-// terms) — no invented reporter counts or coverage stats.
+// shipped product behaviour (10-second report sheet, anonymous reporting,
+// airport search) — no invented reporter counts or coverage stats.
+//
+// TIR-1975: the page promised things that do not exist — a Premium tier with
+// a price and a trial, spike alerts, an ad-free map, journey planning, lane
+// picking and an offline report queue. Premium is post-launch (TIR-1760),
+// push/alerts are not live (TIR-1758), the report sheet has no lane picker
+// and nothing queues offline. The wording below is the copy approved on
+// TIR-1921 (CEO) and co-signed on TIR-1922 (QA): report what actually ships,
+// drop everything else.
 
 // The 10-second promise (TIR-1779): one report = pick a checkpoint, tap the
 // wait you just stood, submit. The same steps the report sheet already ships.
@@ -14,11 +22,11 @@ const STEPS = [
   },
   {
     title: 'Report in 10 seconds',
-    body: 'Open the report sheet, tap the wait you just stood, pick your lane, submit. It works offline and sends when you reconnect.',
+    body: 'Open the report sheet, tap the wait you just stood, submit. It takes about 10 seconds.',
   },
   {
-    title: 'Premium unlocks',
-    body: 'Active reporters get Flyby Premium free: real-time spike alerts, an ad-free map, and leave-now journey planning.',
+    title: 'Keep it honest',
+    body: 'Every report you file makes the live number right for the next traveler in line. That is the whole deal.',
   },
 ]
 
@@ -29,15 +37,11 @@ const FAQ = [
   },
   {
     q: 'Do I need an account to report?',
-    a: 'No. Reports are anonymous and free for everyone. An account is only needed for Premium settings like alert preferences.',
+    a: 'No. Reports are anonymous and free for everyone - no account needed.',
   },
   {
     q: 'How often should I report?',
     a: 'Whenever you are at a checkpoint — even a few reports a month keep the live number honest. The app throttles rapid re-submits and tells you when to wait.',
-  },
-  {
-    q: 'What if I have no signal at the airport?',
-    a: 'The report queues on your device and sends automatically the moment you are back online.',
   },
   {
     q: 'Where does my report go?',
@@ -72,9 +76,8 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
           Ten seconds at the checkpoint keeps every traveler moving.
         </h1>
         <p className="mt-4 max-w-2xl text-base text-brand-100 sm:text-lg">
-          Flyby shows live security waits at major US airports, updated by the
-          travelers standing in line. Report the wait while you walk through it —
-          Flyby Premium is free for active reporters.
+          Report the wait while you walk through it - and keep the wait times
+          accurate for everyone behind you.
         </p>
         <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
           <a
@@ -104,9 +107,8 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
               What you do
             </h3>
             <p className="mt-2 text-sm text-slate-700">
-              One tap per trip. Open your checkpoint, tap the wait you just
-              stood, pick your lane. About 10 seconds — and it queues offline if
-              the airport has no signal.
+              Open your checkpoint, tap the wait you just stood, submit. About
+              10 seconds.
             </p>
           </article>
           <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -114,9 +116,8 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
               What you get
             </h3>
             <p className="mt-2 text-sm text-slate-700">
-              Flyby Premium while you report: real-time spike alerts, an ad-free
-              map, and leave-now journey planning. Premium is $4.99 a month
-              after the 30-day trial — free for active reporters.
+              Reporting is free, forever. You help every traveler behind you get
+              an honest number - that is the whole deal.
             </p>
           </article>
         </div>
@@ -176,44 +177,6 @@ export function ReporterRecruit({ onPickAirport, onViewDashboard }: ReporterRecr
             </li>
           ))}
         </ul>
-      </section>
-
-      {/* Alerts */}
-      <section aria-labelledby="alerts-heading" className="mt-10">
-        <h2 id="alerts-heading" className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-          Spike alerts that matter
-        </h2>
-        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-start gap-3">
-            <svg
-              aria-hidden="true"
-              className="mt-0.5 h-6 w-6 shrink-0 text-brand-700"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <div>
-              <p className="text-sm text-slate-700">
-                Reporters get pinged when a checkpoint they cover jumps well
-                above its normal wait for that hour — so you know before you
-                leave for the airport, not after you park.
-              </p>
-              <ul className="mt-3 space-y-2 text-sm text-slate-700">
-                <li>Alerts follow the checkpoints you report, not every airport.</li>
-                <li>Alerts are included with Premium, free for active reporters.</li>
-                <li>The live map stays free for everyone, reporters or not.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
       </section>
 
       {/* FAQ */}
