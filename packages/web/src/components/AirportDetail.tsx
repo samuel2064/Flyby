@@ -236,7 +236,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                       hasData
                         ? `${spec.label}, latest wait ${formatMinutes(cp.latestWaitTimeMinutes)}, ${
                             freshness === 'live' ? 'live now' : 'historical'
-                          }, ${formatObservationTime(cp.latestReportedAt)} · ${age}`
+                          }, ${formatObservationTime(cp.latestReportedAt)} · reported ${age}`
                         : 'no reports yet, waiting for first report'
                     }. Open checkpoint.`}
                     className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
