@@ -4,12 +4,12 @@ import {
   formatAge,
   formatAverage,
   formatMinutes,
-  isStale,
+  isHistorical,
   newestReportedAt,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
-  STALE_AFTER_MS,
+  FRESHNESS_THRESHOLD_MS,
   type Severity,
 } from './dashboard'
 import { contrastRatio } from './contrast'
@@ -134,22 +134,24 @@ describe('SEVERITY_SPECS (TIR-1660 G2/G4)', () => {
   })
 })
 
-describe('staleness (TIR-343)', () => {
+describe('freshness (TIR-1962)', () => {
   const now = Date.parse('2026-09-26T12:00:00Z')
 
-  it('marks reports older than 3h as stale, fresh ones not', () => {
-    expect(isStale('2026-09-26T10:00:00Z', now)).toBe(false) // 2h old
-    expect(isStale('2026-09-26T08:59:59Z', now)).toBe(true) // just over 3h
-    expect(isStale('2026-09-25T02:18:38Z', now)).toBe(true) // ~34h old (QA repro)
+  it('marks reports older than 30 minutes as historical, fresh ones not', () => {
+    expect(isHistorical('2026-09-26T11:45:00Z', now)).toBe(false) // 15m old
+    expect(isHistorical('2026-09-26T11:30:00Z', now)).toBe(false) // exactly 30m
+    expect(isHistorical('2026-09-26T10:00:00Z', now)).toBe(true) // 2h old
+    expect(isHistorical('2026-09-26T08:59:59Z', now)).toBe(true) // just over 3h
+    expect(isHistorical('2026-09-25T02:18:38Z', now)).toBe(true) // ~34h old (QA repro)
   })
 
-  it('treats null/garbage timestamps as stale (no fake freshness)', () => {
-    expect(isStale(null, now)).toBe(true)
-    expect(isStale('not-a-date', now)).toBe(true)
+  it('treats null/garbage timestamps as historical (no fake freshness)', () => {
+    expect(isHistorical(null, now)).toBe(true)
+    expect(isHistorical('not-a-date', now)).toBe(true)
   })
 
-  it('STALE_AFTER_MS is 3 hours, matching the trend window', () => {
-    expect(STALE_AFTER_MS).toBe(3 * 60 * 60 * 1000)
+  it('FRESHNESS_THRESHOLD_MS is 30 minutes (TIR-1962)', () => {
+    expect(FRESHNESS_THRESHOLD_MS).toBe(30 * 60 * 1000)
   })
 
   it('formatAge renders minutes, hours, and days', () => {

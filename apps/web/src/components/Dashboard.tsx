@@ -8,12 +8,13 @@ import {
   filterAirports,
   formatAge,
   formatMinutes,
-  isStale,
-  newestReportedAt,
+  formatObservationTime,
+  freshnessState,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
+import { FreshnessBadge } from './FreshnessBadge'
 
 const AUTO_REFRESH_MS = 60_000
 
@@ -31,6 +32,10 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
   const [airports, setAirports] = useState<AirportSummary[]>([])
   const [state, setState] = useState<FetchState>('loading')
   const [query, setQuery] = useState('')
+  // The time the API answered - kept apart from the age of the reports behind
+  // it (TIR-1962). A dashboard can be fetched seconds ago and still be
+  // showing a three-day-old reading.
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const online = useOnlineStatus()
 
   // Initial load: retry with backoff on network-level failures (cold start),
@@ -45,6 +50,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
     try {
       const data = await fetchWithColdStartRetry(() => getWaitTimesSummary())
       setAirports(data.airports)
+      setCheckedAt(new Date())
       setState('ready')
     } catch {
       setState(phaseAfterNetworkFailure(online))
@@ -57,6 +63,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
     try {
       const data = await getWaitTimesSummary()
       setAirports(data.airports)
+      setCheckedAt(new Date())
       setState('ready')
     } catch {
       // Silent on background refresh
@@ -73,10 +80,6 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
     () => filterAirports(sortBySeverity(airports), query),
     [airports, query],
   )
-
-  // TIR-390: the header reflects DATA age (newest report across rows), never
-  // the page-fetch time - so a stale dashboard cannot read as freshly updated.
-  const newest = useMemo(() => newestReportedAt(airports), [airports])
 
   return (
     <section className="pt-8" aria-labelledby="dashboard-heading">
@@ -104,7 +107,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
 
       <p aria-live="polite" className="text-xs text-slate-500">
         {state === 'ready'
-          ? `Updated ${formatAge(newest)} · refreshes every 60s`
+          ? `Checked ${checkedAt ? checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--'} · checks for new reports every 60s · each card shows when its report was observed`
           : state === 'waking'
             ? 'Waking up the service…'
             : state === 'offline'
@@ -177,8 +180,11 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           {visible.map((a) => {
             const severity = severityFor(a.latestWaitMinutes)
             const spec = SEVERITY_SPECS[severity]
-            const stale = isStale(a.latestReportedAt)
+            const hasReading = a.latestWaitMinutes !== null && a.latestWaitMinutes !== undefined
+            const freshness = freshnessState(a.latestReportedAt, hasReading)
             const age = formatAge(a.latestReportedAt)
+            const observed = formatObservationTime(a.latestReportedAt)
+            const historical = freshness === 'historical'
             return (
               // TIR-1630: the card root is a div, not a button - the per-card
               // "Report" control must be a sibling of the select control, not
@@ -190,7 +196,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                   <button
                     type="button"
                     onClick={() => onSelectAirport(a)}
-                    aria-label={`${a.airport}: ${spec.label}, latest wait ${formatMinutes(a.latestWaitMinutes)} reported ${age}${stale && a.latestReportedAt ? ' (stale)' : ''}, ${a.sampleSize} reports. View details.`}
+                    aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${freshness === 'live' ? 'live now' : freshness === 'historical' ? 'historical' : 'waiting for first report'}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
                     className="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500"
                   />
                   <div className="pointer-events-none min-w-0">
@@ -202,14 +208,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
                         {spec.label}
                       </span>
-                      {stale && severity !== 'no-data' && (
-                        <span
-                          data-testid="stale-badge"
-                          className="inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
-                        >
-                          Stale
-                        </span>
-                      )}
+                      <FreshnessBadge state={freshness} testId="dashboard-freshness-badge" />
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>
@@ -217,11 +216,11 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     {/* TIR-1660 G2: the value carries the severity band shade
                         (>= 4.5:1 on the white card); staleness is de-emphasized
                         by the "Stale" badge above, never by a low-contrast number. */}
-                    <p className={`text-lg font-bold ${spec.valueClass}`}>
+                    <p className={`text-lg font-bold ${historical ? 'text-slate-500' : spec.valueClass}`}>
                       {formatMinutes(a.latestWaitMinutes)}
                     </p>
-                    <p className={`text-xs ${stale ? 'font-medium text-slate-500' : 'text-slate-500'}`}>
-                      reported {age}
+                    <p className="text-xs text-slate-500">
+                      {observed} · {age}
                     </p>
                     <p className="text-[10px] text-slate-500">
                       {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}
