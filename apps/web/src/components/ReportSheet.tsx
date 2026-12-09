@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
-import { AIRPORTS, DEFAULT_AIRPORT, checkpointOptions } from '../data/airports'
+import { AIRPORTS, checkpointOptions } from '../data/airports'
 import {
   canSubmitReport,
   effectiveCheckpointPick,
@@ -42,16 +42,16 @@ export function ReportSheet({
 }: ReportSheetProps) {
   // Picker mode (TIR-1630): opened with no airport (e.g. the dashboard
   // header button), the sheet shows an airport selector above the checkpoint
-  // selector instead of a dead, unusable form. The selector defaults to the
-  // app's default airport so the report stays one tap away; the choice stays
-  // visible and explicit, and submit remains fail-closed until a checkpoint
-  // is resolvable for the resolved airport.
+  // selector instead of a dead, unusable form. No airport is pre-picked
+  // (P0 Finding 5, TIR-2008): the traveler must choose one explicitly, and
+  // submit remains fail-closed until both an airport and a checkpoint are
+  // resolvable.
   const pickerMode = airportCode.trim().length === 0
   const [pickedAirport, setPickedAirport] = useState<string>('')
   const effectiveAirportCode = effectiveReportAirport(
     pickedAirport,
     airportCode,
-    DEFAULT_AIRPORT.code,
+    '',
   )
   const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
@@ -223,7 +223,7 @@ export function ReportSheet({
               Report wait time
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              {effectiveAirportCode} · {activeCheckpoint}
+              {effectiveAirportCode || 'Select an airport'} · {activeCheckpoint}
             </p>
           </div>
           <button
@@ -260,6 +260,9 @@ export function ReportSheet({
                   onChange={(e) => setPickedAirport(e.target.value)}
                   className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
+                  {effectiveAirportCode === '' && (
+                    <option value="">Select an airport</option>
+                  )}
                   {AIRPORTS.map((a) => (
                     <option key={a.code} value={a.code}>
                       {a.code} · {a.city}

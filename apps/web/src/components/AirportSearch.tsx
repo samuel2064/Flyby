@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { searchAirports, type Airport } from '../data/airports'
 
 interface AirportSearchProps {
-  selected: Airport
+  selected: Airport | null
   onSelect: (airport: Airport) => void
 }
 
@@ -84,7 +84,7 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
         // DOM focus for the whole interaction (WAI-ARIA combobox pattern).
         aria-activedescendant={open && results.length > 0 ? `airport-option-${activeIndex}` : undefined}
         autoComplete="off"
-        placeholder={`Search airports (current: ${selected.code})`}
+        placeholder={selected ? `Search airports (current: ${selected.code})` : 'Search airports'}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
@@ -116,7 +116,7 @@ export function AirportSearch({ selected, onSelect }: AirportSearchProps) {
               key={airport.id}
               id={`airport-option-${index}`}
               role="option"
-              aria-selected={airport.id === selected.id}
+              aria-selected={selected !== null && airport.id === selected.id}
               tabIndex={-1}
               onMouseEnter={() => setActiveIndex(index)}
               onMouseDown={(event) => event.preventDefault()}

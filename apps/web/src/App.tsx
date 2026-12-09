@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { DEFAULT_AIRPORT, checkpointOptions, type Airport } from './data/airports'
+import { checkpointOptions, type Airport } from './data/airports'
 import { useWaitTimes, formatRelativeTime } from './hooks/useWaitTimes'
 import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { useForecasts } from './hooks/useForecasts'
@@ -269,10 +269,12 @@ function SearchReportView({
   onSelectAirport: (code: string) => void
   onReportWaitTime: (airportCode: string, checkpoint?: string) => void
 }) {
-  const [airport, setAirport] = useState<Airport>(DEFAULT_AIRPORT)
-  const { waitTimes, state, waking, lastUpdated, live, refresh } = useWaitTimes(airport.code)
+  // No airport is preselected on load (P0 Finding 5, TIR-2008): the traveler
+  // picks one manually via the search box.
+  const [airport, setAirport] = useState<Airport | null>(null)
+  const { waitTimes, state, waking, lastUpdated, live, refresh } = useWaitTimes(airport?.code ?? '')
   const online = useOnlineStatus()
-  const { forecasts, loading: forecastsLoading } = useForecasts(airport.code, lastUpdated)
+  const { forecasts, loading: forecastsLoading } = useForecasts(airport?.code ?? '', lastUpdated)
   const bestByCheckpoint = useMemo(
     () => buildBestByCheckpoint(forecasts),
     [forecasts],
@@ -307,6 +309,20 @@ function SearchReportView({
           </div>
         </section>
 
+        {!airport && (
+          <section className="mt-8">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+              <p className="text-sm font-semibold text-slate-900">
+                Select an airport to see current wait times.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Search above, then tap an airport from the list.
+              </p>
+            </div>
+          </section>
+        )}
+
+        {airport && (
         <section className="mt-8" aria-live="polite">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-900">
@@ -408,28 +424,29 @@ function SearchReportView({
                   consensus={consensusByCheckpoint.consensusFor(waitTime.checkpoint)}
                 />
               ))}
-            {state === 'ready' && waitTimes.length === 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-                <p className="text-sm font-semibold text-slate-900">
-                  No checkpoints reported at {airport.code} yet.
-                </p>
-                <CheckpointList airportCode={airport.code} />
-                <p className="mt-1 text-xs text-slate-500">Be the first to report a wait time.</p>
-                <button
-                  type="button"
-                  data-testid="empty-report-button"
-                  onClick={() => onReportWaitTime(airport.code)}
-                  className="mt-4 inline-flex h-11 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
-                >
-                  Report a wait time
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-    </>
-  )
-}
+             {state === 'ready' && waitTimes.length === 0 && (
+               <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+                 <p className="text-sm font-semibold text-slate-900">
+                   No checkpoints reported at {airport.code} yet.
+                 </p>
+                 <CheckpointList airportCode={airport.code} />
+                 <p className="mt-1 text-xs text-slate-500">Be the first to report a wait time.</p>
+                 <button
+                   type="button"
+                   data-testid="empty-report-button"
+                   onClick={() => onReportWaitTime(airport.code)}
+                   className="mt-4 inline-flex h-11 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
+                 >
+                   Report a wait time
+                 </button>
+               </div>
+             )}
+           </div>
+         </section>
+        )}
+     </>
+   )
+ }
 
 // Empty-state context: an airport with zero reports is the funnel start, not
 // a dead end - show its real checkpoint list (shared data file, no API call)

@@ -23,6 +23,12 @@ export function useForecasts(
 
   useEffect(() => {
     let cancelled = false
+    // No airport selected yet (TIR-2008): nothing to fetch.
+    if (!airportCode) {
+      setForecasts(null)
+      setLoading(false)
+      return
+    }
     const firstLoadForAirport = loadedForRef.current !== airportCode
     if (firstLoadForAirport) setLoading(true)
 
