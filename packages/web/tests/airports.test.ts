@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AIRPORTS, DEFAULT_AIRPORT, searchAirports, airportById, checkpointOptions, type Airport } from '../src/data/airports'
+import { AIRPORTS, searchAirports, airportById, checkpointOptions, type Airport } from '../src/data/airports'
 import importedData from '../src/data/airports.json'
 
 const sharedData = importedData as {
@@ -24,11 +24,6 @@ describe('shared airport data', () => {
     for (const code of ['JFK', 'SEA', 'LAX', 'ORD', 'SFO']) {
       expect(AIRPORTS.some((a) => a.code === code)).toBe(true)
     }
-  })
-
-  it('DEFAULT_AIRPORT is SEA by explicit code, never a positional index', () => {
-    expect(DEFAULT_AIRPORT.code).toBe('SEA')
-    expect(DEFAULT_AIRPORT.id).toBe('apt-sea')
   })
 
   it('searchAirports finds airports by city, code, and name', () => {

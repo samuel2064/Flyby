@@ -18,7 +18,6 @@ import { FreshnessBadge } from '../components/FreshnessBadge';
 import { SkeletonCard } from '../components/Skeleton';
 import { laneLabel, laneBadgeClass } from '../lib/lane';
 import { useReportSheet } from '../contexts/ReportSheetContext';
-import { DEFAULT_AIRPORT } from '../data/airports';
 
 interface Checkpoint {
   id: string;
@@ -211,7 +210,7 @@ export default function Home() {
           <h2 className="text-2xl font-bold">Live Wait Times</h2>
           <button
             onClick={() => {
-              const code = filtered.length > 0 ? filtered[0].code : DEFAULT_AIRPORT.code
+              const code = filtered[0]?.code ?? ''
               openReportSheet(code)
             }}
             aria-label="Report a wait time"
