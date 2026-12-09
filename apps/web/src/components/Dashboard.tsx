@@ -61,6 +61,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
   // Background auto-refresh: try once, silent on failure - keep old data
   // visible rather than disrupting the view with a transient cold start.
   const load = useCallback(async () => {
+    if (!online) return
     try {
       const data = await getWaitTimesSummary()
       setAirports(data.airports)
@@ -69,7 +70,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
     } catch {
       // Silent on background refresh
     }
-  }, [])
+  }, [online])
 
   useEffect(() => {
     void loadWithRetry()
