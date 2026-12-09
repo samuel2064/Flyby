@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DEFAULT_AIRPORT, checkpointOptions, type Airport } from './data/airports'
-import { API_BASE_URL } from './api/client'
 import { useWaitTimes, formatRelativeTime } from './hooks/useWaitTimes'
 import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { useForecasts } from './hooks/useForecasts'
@@ -56,11 +55,9 @@ export default function App() {
     void loadSummaries()
   }, [loadSummaries])
 
-  // Warm the API on app boot so the first user-visible data request usually
-  // hits a warm Render instance. Non-blocking: does not delay rendering.
-  useEffect(() => {
-    void fetch(`${API_BASE_URL}/api/health`).catch(() => {})
-  }, [])
+  // TIR-1999: no artificial warm-up ping here. The first real data request
+  // wakes the Render instance itself, and the cold-start retry path
+  // (lib/coldStart.ts) shows skeleton/waking states until it answers.
 
   // URL-based routing: sync view to pathname on load and on back/forward.
   useEffect(() => {
