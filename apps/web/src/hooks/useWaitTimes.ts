@@ -50,6 +50,12 @@ export function useWaitTimes(airportCode: string): UseWaitTimesResult {
   // offline state and no request is sent at all.
   useEffect(() => {
     let cancelled = false
+    // No airport selected yet (TIR-2008): nothing to fetch.
+    if (!airportCode) {
+      setState('idle')
+      setWaking(false)
+      return
+    }
     if (isOffline()) {
       setState('offline')
       setWaking(false)
@@ -89,6 +95,8 @@ export function useWaitTimes(airportCode: string): UseWaitTimesResult {
   }, [refresh])
 
   useEffect(() => {
+    // No airport selected yet (TIR-2008): no SSE, no polling.
+    if (!airportCode) return
     const subscription = subscribeToLiveUpdates(
       airportCode,
       (event) => {

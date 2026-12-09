@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AIRPORTS, DEFAULT_AIRPORT, searchAirports, airportById, checkpointOptions, type Airport } from './airports'
+import { AIRPORTS, searchAirports, airportById, checkpointOptions, type Airport } from './airports'
 import importedData from '../../../../data/airports.json'
 
 // resolveJsonModule gives the data a literal-keyed type; widen it for indexing.
@@ -26,11 +26,6 @@ describe('shared airport data (TIR-313: 51-airport expansion)', () => {
     for (const code of ['JFK', 'SEA', 'LAX', 'ORD', 'SFO', 'ATL', 'DEN', 'MIA', 'HNL']) {
       expect(AIRPORTS.some((a) => a.code === code)).toBe(true)
     }
-  })
-
-  it('DEFAULT_AIRPORT is SEA by explicit code, never a positional index', () => {
-    expect(DEFAULT_AIRPORT.code).toBe('SEA')
-    expect(DEFAULT_AIRPORT.id).toBe('apt-sea')
   })
 
   it('searchAirports finds expanded airports by city, code, and name', () => {
