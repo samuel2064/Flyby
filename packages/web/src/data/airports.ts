@@ -67,10 +67,9 @@ export function trackedAirports(): Airport[] {
   )
 }
 
-// Explicit code lookup - never a positional index, which broke silently the
-// moment the list grew beyond the launch set.
-export const DEFAULT_AIRPORT: Airport =
-  AIRPORTS.find((a) => a.code === 'SEA') ?? AIRPORTS[0]
+// No default airport: the app must never preselect one (P0 Finding 5,
+// TIR-2008). The traveler picks an airport manually; nothing is chosen for
+// them on load.
 
 export function searchAirports(query: string): Airport[] {
   const q = query.trim().toLowerCase()

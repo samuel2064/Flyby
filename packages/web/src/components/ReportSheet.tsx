@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
-import { checkpointOptions } from '../data/airports'
+import { AIRPORTS, checkpointOptions } from '../data/airports'
 import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
 import { extractRateLimitSeconds, formatWaitMessage } from '../lib/rateLimitFeedback'
 import { LANE_TYPES, type LaneType } from '../lib/lane'
@@ -32,7 +32,14 @@ export function ReportSheet({
   onClose,
   onReported,
 }: ReportSheetProps) {
-  const options = checkpointOptions(airportCode)
+  // Picker mode (TIR-2008, P0 Finding 5): opened with no airport, the sheet
+  // shows an airport selector and nothing is pre-picked - the traveler must
+  // choose one explicitly; submit stays fail-closed until an airport and a
+  // checkpoint are both resolvable.
+  const pickerMode = airportCode.trim().length === 0
+  const [pickedAirport, setPickedAirport] = useState<string>('')
+  const effectiveAirportCode = pickerMode ? pickedAirport : airportCode
+  const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
   const [minutes, setMinutes] = useState<number>(15)
   const [customMinutes, setCustomMinutes] = useState<string>('')
@@ -48,7 +55,8 @@ export function ReportSheet({
 
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
-  const canSubmit = canSubmitReport(activeCheckpoint)
+  const canSubmit =
+    canSubmitReport(activeCheckpoint) && effectiveAirportCode.trim().length > 0
 
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -112,6 +120,7 @@ export function ReportSheet({
     setSubmitted(false)
     setError(null)
     setCustomError(null)
+    setPickedAirport('')
   }, [open])
 
   const handleCustomChange = useCallback((value: string) => {
@@ -133,7 +142,7 @@ export function ReportSheet({
     setCustomError(null)
     try {
       await submitWaitTimeReport({
-        airport: airportCode,
+        airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
         waitMinutes: minutes,
         ...(lane !== 'standard' ? { reportType: lane } : {}),
@@ -155,7 +164,7 @@ export function ReportSheet({
     } finally {
       setSubmitting(false)
     }
-  }, [canSubmit, airportCode, activeCheckpoint, minutes, lane, onReported, onClose])
+  }, [canSubmit, effectiveAirportCode, activeCheckpoint, minutes, lane, onReported, onClose])
 
   const level: WaitLevel = waitLevel(minutes)
 
@@ -187,7 +196,7 @@ export function ReportSheet({
               Report wait time
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              {airportCode} · {activeCheckpoint}
+              {effectiveAirportCode || 'Select an airport'} · {activeCheckpoint}
             </p>
           </div>
           <button
@@ -220,6 +229,26 @@ export function ReportSheet({
           </p>
         ) : (
           <>
+            {pickerMode && (
+              <label className="mt-5 block">
+                <span className="text-sm font-semibold text-slate-700">Airport</span>
+                <select
+                  data-testid="airport-picker"
+                  value={effectiveAirportCode}
+                  onChange={(e) => setPickedAirport(e.target.value)}
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {effectiveAirportCode === '' && (
+                    <option value="">Select an airport</option>
+                  )}
+                  {AIRPORTS.map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} · {a.city}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {!checkpoint && (
               <label className="mt-5 block">
                 <span className="text-sm font-semibold text-slate-700">Checkpoint</span>
