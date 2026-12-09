@@ -5,7 +5,13 @@ import type { AirportStats, AirportSummary, StatsBucket } from '../api/summary'
 import { fetchWithColdStartRetry } from '../lib/coldStart'
 import { phaseAfterNetworkFailure } from '../lib/connectivity'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
-import { formatAge, formatAverage, isStale } from '../lib/dashboard'
+import {
+  formatAge,
+  formatAverage,
+  formatObservationTime,
+  freshnessState,
+} from '../lib/dashboard'
+import { FreshnessBadge } from './FreshnessBadge'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 
 interface AirportDetailProps {
@@ -158,16 +164,14 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
             {stats.airport} · {stats.airportName}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}; latest reported{' '}
-            {formatAge(summary.latestReportedAt)}.
-            {isStale(summary.latestReportedAt) && summary.latestReportedAt && (
-              <span
-                data-testid="stale-badge"
-                className="ml-2 inline-flex items-center rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Stale - treat as historical
-              </span>
-            )}
+            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'};{' '}
+            {formatObservationTime(summary.latestReportedAt)} · {formatAge(summary.latestReportedAt)}.
+            <span className="ml-2 inline-flex align-middle">
+              <FreshnessBadge
+                state={freshnessState(summary.latestReportedAt, summary.latestReportedAt !== null)}
+                testId="airport-stats-freshness-badge"
+              />
+            </span>
           </p>
 
           <dl className="mt-5 grid grid-cols-3 gap-3">
