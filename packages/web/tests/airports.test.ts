@@ -26,6 +26,32 @@ describe('shared airport data', () => {
     }
   })
 
+  // TIR-1780: the mission launch set is 10 airports. The recruitment landing
+  // page links each of them into the report flow, so an airport missing from
+  // this file cannot be reported for at all - the link lands on a checkpoint
+  // list that does not exist.
+  it('covers all 10 mission launch airports', () => {
+    for (const code of ['ATL', 'LAX', 'JFK', 'ORD', 'SFO', 'DEN', 'SEA', 'MIA', 'IAH', 'BOS']) {
+      expect(AIRPORTS.some((a) => a.code === code), `mission airport ${code}`).toBe(true)
+    }
+  })
+
+  it('gives every mission launch airport its real checkpoint list', () => {
+    for (const code of ['ATL', 'LAX', 'JFK', 'ORD', 'SFO', 'DEN', 'SEA', 'MIA', 'IAH', 'BOS']) {
+      const options = checkpointOptions(code)
+      expect(options.length, `${code} checkpoint options`).toBeGreaterThan(0)
+    }
+    // The names must match the API's seed, or the report posts a checkpoint
+    // the API does not know.
+    expect(checkpointOptions('IAH')).toEqual([
+      'Main',
+      'Terminal A Checkpoint',
+      'Terminal B Checkpoint',
+      'Terminal C Checkpoint',
+      'Terminal E Checkpoint',
+    ])
+  })
+
   it('DEFAULT_AIRPORT is SEA by explicit code, never a positional index', () => {
     expect(DEFAULT_AIRPORT.code).toBe('SEA')
     expect(DEFAULT_AIRPORT.id).toBe('apt-sea')
