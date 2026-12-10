@@ -23,8 +23,8 @@ services:
     name: flyby-web
     runtime: static
     rootDir: apps/web
-    # Auto-deploy disabled per Board Directive — no autoDeployTrigger set.
-    # Deployment requires explicit release authorization via workflow_dispatch.
+    # Auto-deploy explicitly disabled per Board Directive.
+    autoDeployTrigger: off
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
     envVars:
@@ -41,8 +41,8 @@ services:
     plan: free
     region: oregon
     rootDir: apps/api
-    # Auto-deploy disabled per Board Directive — no autoDeployTrigger set.
-    # Deployment requires explicit release authorization via workflow_dispatch.
+    # Auto-deploy explicitly disabled per Board Directive.
+    autoDeployTrigger: off
     buildCommand: npm ci --omit=dev && npx prisma generate
     startCommand: npx prisma migrate deploy && npm start
     healthCheckPath: /api/health
