@@ -10,6 +10,10 @@ import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
+import Privacy from './pages/Privacy'
+import Terms from './pages/Terms'
+import Contact from './pages/Contact'
+import About from './pages/About'
 import Profile from './pages/Profile'
 import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -156,6 +160,10 @@ function App() {
             <Route path="/airport/:code" element={<AirportRedirectRoute />} />
             <Route path="/airports/:code" element={<AirportDetailRoute />} />
             <Route path="/checkpoint/:id" element={<Checkpoint />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/about" element={<About />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </ErrorBoundary>
@@ -165,6 +173,12 @@ function App() {
         className="mt-10 pb-6 text-center text-xs text-slate-500"
       >
         Flyby — crowdsourced airport security wait times
+        <nav className="mt-2 flex flex-wrap justify-center gap-4 text-xs">
+          <Link to="/privacy" className="hover:underline">Privacy</Link>
+          <Link to="/terms" className="hover:underline">Terms</Link>
+          <Link to="/contact" className="hover:underline">Contact</Link>
+          <Link to="/about" className="hover:underline">About</Link>
+        </nav>
       </footer>
       </ReportSheetProvider>
     </div>
