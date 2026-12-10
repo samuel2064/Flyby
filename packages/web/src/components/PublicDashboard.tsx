@@ -138,7 +138,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-slate-900">{a.airport}</span>
+                <span className="text-base font-semibold text-slate-900 tracking-tight">{a.airport}</span>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
                 >
@@ -147,16 +147,16 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                 </span>
                 <FreshnessBadge state={fs} testId="dashboard-freshness-badge" />
               </div>
-              <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
+              <p className="mt-0.5 truncate text-sm text-slate-600 font-medium">{a.airportName}</p>
             </div>
             <div className="shrink-0 text-right">
-              <p className={`text-lg font-bold ${historical ? 'text-slate-500' : 'text-slate-900'}`}>
+              <p className={`text-2xl font-bold ${historical ? 'text-slate-500' : 'text-slate-900'}`}>
                 {formatMinutes(a.latestWaitMinutes)}
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm text-slate-500">
                 {observed} · {age}
               </p>
-              <p className="text-[10px] text-slate-500">
+              <p className="text-xs text-slate-500 mt-1">
                 {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}
               </p>
             </div>

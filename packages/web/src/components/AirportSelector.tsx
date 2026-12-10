@@ -20,7 +20,9 @@ export function AirportSelector({
 }: AirportSelectorProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
+  const highlightedRef = useRef<HTMLButtonElement>(null)
 
   const allAirports = searchAirports('').map((a) => ({ code: a.code, name: a.name }))
 
@@ -31,14 +33,53 @@ export function AirportSelector({
   )
 
   useEffect(() => {
+    setHighlightedIndex(-1)
+  }, [query])
+
+  useEffect(() => {
     function onDocClick(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false)
       }
     }
+    function onKeyDown(event: KeyboardEvent) {
+      if (!open) return
+      if (event.key === 'Escape') {
+        setOpen(false)
+        return
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setHighlightedIndex((prev) => Math.min(prev + 1, results.length - 1))
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setHighlightedIndex((prev) => Math.max(prev - 1, -1))
+        return
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        if (highlightedIndex >= 0 && highlightedIndex < results.length) {
+          select(results[highlightedIndex])
+        }
+        return
+      }
+    }
     document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [])
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onDocClick)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, results, highlightedIndex])
+
+  // Scroll highlighted item into view
+  useEffect(() => {
+    if (highlightedRef.current) {
+      highlightedRef.current.scrollIntoView({ block: 'nearest' })
+    }
+  }, [highlightedIndex])
 
   function select(a: { code: string; name: string }) {
     onChange(a)
@@ -98,7 +139,7 @@ export function AirportSelector({
           </div>
           {recentAirports && recentAirports.length > 0 && (
             <div className="px-4 py-1 border-b border-slate-100 dark:border-slate-700">
-              <p className="px-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Recent</p>
+              <p className="px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Recent</p>
               <div className="space-y-1">
                 {recentAirports.map((a) => (
                   <button
@@ -115,15 +156,16 @@ export function AirportSelector({
             </div>
           )}
           <ul className="max-h-60 overflow-y-auto">
-            {results.map((a) => (
+            {results.map((a, i) => (
               <button
                 key={a.code}
                 type="button"
                 onClick={() => select(a)}
-                className={`flex w-full items-center min-h-[44px] px-4 py-2 text-sm ${a.code === airport.code ? 'font-medium' : ''} hover:bg-brand-50/50`}
+                ref={i === highlightedIndex ? highlightedRef : undefined}
+                className={`flex w-full items-center min-h-[44px] px-4 py-2 text-sm ${a.code === airport.code ? 'font-medium' : ''} ${highlightedIndex === i ? 'bg-brand-50/50 text-brand-700 font-medium' : 'hover:bg-brand-50/50'}`}
               >
                 <span className="font-semibold text-brand-700">{a.code}</span>
-                <span className="ml-2 text-gray-600 dark:text-gray-300">{a.name}</span>
+                <span className={`ml-2 ${highlightedIndex === i ? 'text-brand-700' : 'text-gray-600 dark:text-gray-300'}`}>{a.name}</span>
               </button>
             ))}
             {results.length === 0 && (

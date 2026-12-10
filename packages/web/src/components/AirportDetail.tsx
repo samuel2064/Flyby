@@ -325,12 +325,12 @@ function BarChart({ title, buckets }: { title: string; buckets: BarDatum[] }) {
     .join(', ')
   return (
     <figure className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <figcaption className="text-sm font-semibold text-slate-900">{title}</figcaption>
+      <figcaption className="text-base font-semibold text-slate-900">{title}</figcaption>
       <p className="sr-only">
         {title}. {summaryText === '' ? 'No data yet.' : summaryText}
       </p>
-      <div aria-hidden="true" className="mt-3">
-        <div className="flex items-end gap-1" style={{ height: `${AREA_PX}px` }}>
+      <div aria-hidden="true" className="mt-4">
+        <div className="flex items-end gap-1.5" style={{ height: `${AREA_PX}px` }}>
           {buckets.map((b) => {
             const v = b.bucket.averageMinutes
             const heightPx = v === null ? 3 : Math.max(4, Math.round((v / max) * AREA_PX))
@@ -340,17 +340,23 @@ function BarChart({ title, buckets }: { title: string; buckets: BarDatum[] }) {
                 title={`${b.label}: ${formatAverage(v)}`}
                 className={`min-w-0 flex-1 rounded-t ${v === null ? 'bg-slate-100' : 'bg-brand-500/80'}`}
                 style={{ height: `${heightPx}px` }}
-              />
+              >
+                {v !== null && heightPx > 20 && (
+                  <span className="absolute -mt-6 text-[10px] font-semibold text-slate-500">
+                    {formatAverage(v).replace(' min', '')}
+                  </span>
+                )}
+              </div>
             )
           })}
         </div>
-        <div className="mt-1 flex gap-1">
+        <div className="mt-2 flex gap-1.5">
           {buckets.map((b) => {
             const v = b.bucket.averageMinutes
             return (
               <div key={b.key} className="min-w-0 flex-1 text-center">
-                <p className="truncate text-[10px] text-slate-500">
-                  {v === null ? '' : formatAverage(v).replace(' min', '')}
+                <p className="truncate text-xs font-medium text-slate-600">
+                  {v === null ? '—' : formatAverage(v).replace(' min', '')}
                 </p>
                 <p className="truncate text-[10px] text-slate-500">{b.label}</p>
               </div>
