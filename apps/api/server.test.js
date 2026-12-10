@@ -1429,6 +1429,20 @@ test('computeWaitStats buckets by airport-local hour and day-of-week', () => {
   }
 });
 
+test('computeWaitStats suppresses percentiles below the 5-report minimum (P0 Finding 3)', () => {
+  const reports = [7].map((minutes, i) => ({
+    minutes,
+    reportedAt: new Date(Date.UTC(2026, 0, 5 + i, 12, 0, 0)),
+  }));
+  const stats = computeWaitStats('UTC', reports);
+  assert.equal(stats.sampleSize, 1);
+  assert.equal(stats.overall.averageMinutes, 7, 'observed average is still reported');
+  assert.equal(stats.overall.p50Minutes, null, 'no percentile aggregates below the minimum');
+  assert.equal(stats.overall.p90Minutes, null);
+  assert.ok(stats.byHourOfDay.every((b) => b.p50Minutes === null && b.p90Minutes === null));
+  assert.ok(stats.byDayOfWeek.every((b) => b.p50Minutes === null && b.p90Minutes === null));
+});
+
 test('computeWaitStats with no reports returns empty buckets, never fabricated values', () => {
   const stats = computeWaitStats('UTC', []);
   assert.equal(stats.sampleSize, 0);
