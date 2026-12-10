@@ -281,6 +281,12 @@ async function attempt(n) {
     await openSearchTab(page)
     await page.waitForSelector('#airport-search', { timeout: 30_000 })
     if (REQUIRE_DEPLOYED_CONTRACT) {
+      // TIR-2008: with no default airport the bare search view has no offline
+      // banner, so select one (the airport list is local) and assert the drill
+      // view shows the honest offline state - not a cold start or fake live.
+      await page.fill('#airport-search', 'SEA')
+      await page.click('#airport-option-0', { timeout: 15_000 })
+      await page.waitForURL(/\/airports?\/SEA$/, { timeout: 15_000 })
       await page.getByText('You are offline.', { exact: false }).waitFor({
         state: 'visible',
         timeout: 30_000,
