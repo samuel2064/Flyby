@@ -174,16 +174,16 @@ function App() {
       >
         <p>Flyby — crowdsourced airport security wait times</p>
         <nav aria-label="Site information" className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">
-          <Link to="/about" className="min-h-[44px] inline-flex items-center underline underline-offset-2 hover:text-gray-900 transition">
+          <Link to="/about" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
             About
           </Link>
-          <Link to="/privacy" className="min-h-[44px] inline-flex items-center underline underline-offset-2 hover:text-gray-900 transition">
+          <Link to="/privacy" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
             Privacy
           </Link>
-          <Link to="/terms" className="min-h-[44px] inline-flex items-center underline underline-offset-2 hover:text-gray-900 transition">
+          <Link to="/terms" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
             Terms
           </Link>
-          <Link to="/contact" className="min-h-[44px] inline-flex items-center underline underline-offset-2 hover:text-gray-900 transition">
+          <Link to="/contact" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
             Contact
           </Link>
         </nav>
