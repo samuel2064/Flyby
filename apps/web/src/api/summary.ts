@@ -51,8 +51,16 @@ export interface AirportStats {
   generatedAt: string
 }
 
+// The app's route resolver and dashboard can request the same summary at once.
+// Share only the pending request, so later refreshes still retrieve fresh data.
+let pendingSummary: Promise<WaitTimesSummary> | null = null
+
 export function getWaitTimesSummary(): Promise<WaitTimesSummary> {
-  return apiFetch<WaitTimesSummary>('/api/wait-times/summary')
+  if (!pendingSummary) {
+    pendingSummary = apiFetch<WaitTimesSummary>('/api/wait-times/summary')
+      .finally(() => { pendingSummary = null })
+  }
+  return pendingSummary
 }
 
 export function getAirportWaitStats(code: string): Promise<AirportStats> {

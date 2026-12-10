@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getCheckpointHistory } from '../api/history'
 import type { CheckpointHistoryPoint } from '../api/history'
 import { checkpointId } from '../lib/checkpointId'
@@ -7,6 +7,7 @@ import { WaitHistoryChart } from './WaitHistoryChart'
 interface CheckpointHistoryProps {
   airportCode: string
   checkpointName: string
+  onReport: () => void
 }
 
 type HistoryState =
@@ -16,30 +17,32 @@ type HistoryState =
   | { status: 'ready'; points: CheckpointHistoryPoint[]; reportCount: number }
 
 // Collapsible per-checkpoint history (MVP feature #6). The 4-hour rolling
-// average loads on first expand - an airport page with many cards never
-// fires history calls until a traveler actually asks. The card list keys on
-// `updatedAt`, so a fresh report remounts the card and the chart reloads
-// with the new data on the next expand.
-export function CheckpointHistory({ airportCode, checkpointName }: CheckpointHistoryProps) {
+// average loads on expand, so a page with many cards only fetches on demand.
+export function CheckpointHistory({ airportCode, checkpointName, onReport }: CheckpointHistoryProps) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<HistoryState>({ status: 'idle' })
-  const loadedRef = useRef(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    if (!open || loadedRef.current) return
-    loadedRef.current = true
+    if (!open) return
+    let cancelled = false
     setState({ status: 'loading' })
     getCheckpointHistory(checkpointId(airportCode, checkpointName))
       .then((response) => {
         const data = response?.data
+        if (!data || !Array.isArray(data.history) || typeof data.reportCount !== 'number') {
+          throw new Error('Invalid history response')
+        }
+        if (cancelled) return
         setState({
           status: 'ready',
-          points: Array.isArray(data?.history) ? data.history : [],
-          reportCount: data?.reportCount ?? 0,
+          points: data.history,
+          reportCount: data.reportCount,
         })
       })
-      .catch(() => setState({ status: 'error' }))
-  }, [open, airportCode, checkpointName])
+      .catch(() => { if (!cancelled) setState({ status: 'error' }) })
+    return () => { cancelled = true }
+  }, [open, airportCode, checkpointName, retry])
 
   return (
     <div className="mt-3 border-t border-slate-100 pt-3">
@@ -64,19 +67,24 @@ export function CheckpointHistory({ airportCode, checkpointName }: CheckpointHis
 
       {open && (
         <div className="mt-2" data-testid="checkpoint-history-panel">
-          {state.status === 'loading' && (
-            <p className="text-xs text-slate-500" data-testid="wait-history-loading">
-              Loading history…
-            </p>
+          {(state.status === 'idle' || state.status === 'loading') && (
+            <div role="status" data-testid="wait-history-loading">
+              <p className="text-xs text-slate-500">Loading history…</p>
+              <div aria-hidden="true" className="mt-2 h-24 animate-pulse rounded-lg bg-slate-100" />
+            </div>
           )}
           {state.status === 'error' && (
-            <p className="text-xs text-slate-500" data-testid="wait-history-error">
-              History is unavailable right now. Try again in a moment.
-            </p>
+            <div role="alert" data-testid="wait-history-error">
+              <p className="text-xs text-slate-500">History is unavailable right now. Try again in a moment.</p>
+              <button type="button" onClick={() => setRetry((n) => n + 1)} className="min-h-11 text-sm font-semibold text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500">Retry history</button>
+            </div>
           )}
           {state.status === 'ready' && (
             <>
               <WaitHistoryChart history={state.points} />
+              {state.points.length === 0 && (
+                <button type="button" onClick={onReport} className="min-h-11 text-sm font-semibold text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500">Report a wait time</button>
+              )}
               <p className="mt-1 text-xs text-slate-500">
                 {state.reportCount === 0
                   ? 'Averages per 30-minute bucket, from crowdsourced reports'

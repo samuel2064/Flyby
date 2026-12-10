@@ -172,11 +172,17 @@ async function attempt(n) {
     await openSearchTab(page)
     await page.waitForSelector('#airport-search', { state: 'visible', timeout: 60_000 })
 
-    // Default airport (SEA): checkpoint cards must render
-    await page.waitForSelector('article', { timeout: 60_000 })
-    const cards = await page.locator('article').count()
-    if (cards < 1) fail(`default airport rendered ${cards} cards (expected >= 1)`)
-    console.log(`  cards: ${cards}`)
+    // TIR-2008 removed the hardcoded SEA default, so select an airport
+    // explicitly; picking a result navigates to its URL-based drill view.
+    await page.fill('#airport-search', 'SEA')
+    await page.click('#airport-option-0', { timeout: 30_000 })
+    await page.waitForURL(/\/airports?\/SEA$/, { timeout: 45_000 })
+    await page.waitForSelector('#detail-heading', { state: 'visible', timeout: 60_000 })
+    const seaHeading = (await page.locator('#detail-heading').textContent()) ?? ''
+    if (!seaHeading.includes('SEA')) {
+      fail(`SEA drill view rendered "${seaHeading}" instead of the SEA heading`)
+    }
+    console.log('  SEA: search result -> /airport/SEA, detail view mounted')
 
     // Forecast enrichment must settle: after the batched forecasts call the
     // UI either shows chips (data exists) or has resolved to no skeletons and
@@ -203,6 +209,8 @@ async function attempt(n) {
     // anywhere). TIR-405 Task 7 made the airport drill URL-based: picking a
     // search result navigates to /airport/:code instead of staying in the
     // search list, so the report entry point is the detail view's button.
+    await openSearchTab(page)
+    await page.waitForSelector('#airport-search', { state: 'visible', timeout: 60_000 })
     await page.fill('#airport-search', 'ATL')
     await page.click('text=Hartsfield-Jackson', { timeout: 30_000 })
     await page.waitForURL(/\/airports?\/ATL$/, { timeout: 45_000 })
@@ -260,7 +268,12 @@ async function attempt(n) {
     await page.reload({ waitUntil: 'domcontentloaded' })
     // A reload resets the SPA to the Dashboard tab; re-enter Search & Report.
     await openSearchTab(page)
-    await page.waitForSelector('article', { timeout: 60_000 })
+    // TIR-2008: no default airport anymore - select one, then expect its
+    // drill view to mount (the SW-cached shell must render it offline below).
+    await page.fill('#airport-search', 'SEA')
+    await page.click('#airport-option-0', { timeout: 30_000 })
+    await page.waitForURL(/\/airports?\/SEA$/, { timeout: 45_000 })
+    await page.waitForSelector('#detail-heading', { state: 'visible', timeout: 60_000 })
     await page.context().setOffline(true)
     await page.reload({ waitUntil: 'domcontentloaded' })
     // Offline: the SW-cached shell must mount. Navigating the shell offline is

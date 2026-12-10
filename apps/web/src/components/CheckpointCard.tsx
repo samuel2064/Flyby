@@ -47,7 +47,7 @@ export function CheckpointCard({ waitTime, onReport, best, bestLoading, consensu
           Report wait time
         </button>
       </div>
-      <CheckpointHistory airportCode={waitTime.airport} checkpointName={waitTime.checkpoint} />
+      <CheckpointHistory airportCode={waitTime.airport} checkpointName={waitTime.checkpoint} onReport={() => onReport(waitTime.checkpoint)} />
     </article>
   )
 }
