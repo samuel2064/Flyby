@@ -9,7 +9,9 @@ import {
   formatAge,
   formatMinutes,
   formatObservationTime,
-  freshnessState,
+  FRESHNESS_LABELS,
+  FRESHNESS_SECTIONS,
+  groupByFreshness,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
@@ -26,13 +28,14 @@ interface DashboardProps {
   onReportWaitTime: (airportCode: string) => void
 }
 
-// Landing dashboard (TIR-317): severity-bucketed overview of every tracked
-// airport, longest waits first, 60s auto-refresh. Data comes from the live
+// Landing dashboard: group tracked airports by report freshness, with
+// 60s auto-refresh. Data comes from the live
 // aggregate endpoint; no row ever exposes a reporter identity (TIR-309).
 export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps) {
   const [airports, setAirports] = useState<AirportSummary[]>([])
   const [state, setState] = useState<FetchState>('loading')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('wait')
   // The time the API answered - kept apart from the age of the reports behind
   // it (TIR-1962). A dashboard can be fetched seconds ago and still be
   // showing a three-day-old reading.
@@ -79,9 +82,15 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
   }, [loadWithRetry, load])
 
   const visible = useMemo(
-    () => filterAirports(sortBySeverity(airports), query),
-    [airports, query],
+    () => {
+      const matches = filterAirports(airports, query)
+      return sort === 'code'
+        ? [...matches].sort((a, b) => a.airport.localeCompare(b.airport))
+        : sortBySeverity(matches)
+    },
+    [airports, query, sort],
   )
+  const groups = groupByFreshness(visible, Date.now())
 
   return (
     <section className="pt-8" aria-labelledby="dashboard-heading">
@@ -94,14 +103,14 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
             Wait-time dashboard
           </h1>
           <p className="mt-2 max-w-xl text-sm text-slate-600 sm:text-base">
-            Latest crowdsourced security wait at every tracked airport, longest lines first.
+            See recent crowdsourced security waits and find airports that still need reports.
           </p>
         </div>
         <button
           type="button"
           data-testid="dashboard-report-button"
           onClick={() => onReportWaitTime('')}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-900 focus:outline-none focus:ring-2 focus:ring-brand-700 focus:ring-offset-2 focus:ring-offset-slate-50"
         >
           Report a wait time
         </button>
@@ -120,7 +129,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
       </p>
 
       {/* Prominent airport search: large input at the top of results (TIR-405 Task 5). */}
-      <div className="mt-6">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <label htmlFor="dashboard-filter" className="sr-only">
           Filter airports by code or name
         </label>
@@ -132,8 +141,18 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
           placeholder="Search airports (e.g. JFK, Denver, LAX)…"
           // TIR-1672: placeholder text is text, so WCAG 1.4.3 applies (>= 4.5:1).
           // slate-400 measured 2.56:1; slate-600 is 7.58:1 on white.
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm placeholder:text-slate-600 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:text-base sm:px-5 sm:py-3.5"
+          className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-600 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 sm:text-base"
         />
+        <label htmlFor="dashboard-sort" className="sr-only">Sort airports within each section</label>
+        <select
+          id="dashboard-sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          <option value="wait">Longest wait first</option>
+          <option value="code">Airport code A–Z</option>
+        </select>
       </div>
 
       {/* TIR-1999: skeleton cards while the first fetch is in flight, so a
@@ -189,13 +208,30 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
         </div>
       )}
 
-      {state === 'ready' && (
-        <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list">
-          {visible.map((a) => {
+      {online && state === 'ready' && (
+        <div className="mt-5 space-y-4" data-testid="dashboard-list">
+          {visible.length === 0 && query.trim() ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+              No airports match “{query.trim()}”.
+            </p>
+          ) : groups.live.length === 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h2 className="font-semibold text-slate-900">No live wait reports{query.trim() ? ' for these airports' : ' right now'}</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Live waits need a traveler report from the last 30 minutes. At the airport? Share your wait to help the next traveler.
+              </p>
+            </section>
+          )}
+          {FRESHNESS_SECTIONS.map((freshness) => groups[freshness].length > 0 && (
+            <details key={freshness} open={freshness !== 'awaiting-first-report' || Boolean(query.trim())}>
+              <summary className="min-h-[44px] cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                {FRESHNESS_LABELS[freshness]} ({groups[freshness].length})
+              </summary>
+              <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          {groups[freshness].map((a) => {
             const severity = severityFor(a.latestWaitMinutes)
             const spec = SEVERITY_SPECS[severity]
             const hasReading = a.latestWaitMinutes !== null && a.latestWaitMinutes !== undefined
-            const freshness = freshnessState(a.latestReportedAt, hasReading)
             const age = formatAge(a.latestReportedAt)
             const observed = formatObservationTime(a.latestReportedAt)
             const historical = freshness === 'historical'
@@ -214,7 +250,7 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
                     className="absolute inset-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-500"
                   />
                   <div className="pointer-events-none min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{a.airport}</span>
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
@@ -252,12 +288,10 @@ export function Dashboard({ onSelectAirport, onReportWaitTime }: DashboardProps)
               </li>
             )
           })}
-          {visible.length === 0 && (
-            <li className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 sm:col-span-2">
-              No airports match “{query.trim()}”.
-            </li>
-          )}
-        </ul>
+              </ul>
+            </details>
+          ))}
+        </div>
       )}
     </section>
   )
