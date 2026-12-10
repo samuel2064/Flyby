@@ -1,7 +1,7 @@
 {
   "name": "Flyby",
   "short_name": "Flyby",
-  "description": "Live airport security checkpoint wait times, updated by travelers.",
+  "description": "Airport security checkpoint wait times, reported by travelers, with the observation age shown on every reading.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
