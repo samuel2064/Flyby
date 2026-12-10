@@ -77,7 +77,6 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
       <span
         className="text-xs text-slate-500 px-3 py-2 rounded border border-slate-200 min-h-11 inline-flex items-center"
         title="Push notifications are not supported in this browser"
-        aria-label={`Notifications not supported for ${airportCode}`}
       >
         Notify unavailable
       </span>
@@ -87,6 +86,7 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
   const tone = enabled
     ? "bg-brand/10 text-brand-700 border-brand/30"
     : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50";
+  const label = enabled ? "Notify on" : "Notify me";
 
   return (
     <div className="flex flex-col items-start gap-1">
@@ -97,10 +97,10 @@ export default function NotifyToggle({ airportId, airportCode }: NotifyTogglePro
         disabled={loading}
         onClick={handleToggle}
         className={`text-xs px-3 py-2 rounded border transition font-semibold min-h-11 focus:outline-none focus:ring-2 focus:ring-brand-500 ${tone} ${loading ? "opacity-60 cursor-wait" : ""}`}
-        aria-label={`Toggle notifications for ${airportCode}`}
+        aria-label={`${label} for ${airportCode}`}
         data-testid="notify-toggle"
       >
-        {loading ? "…" : enabled ? "Notify on" : "Notify me"}
+        {loading ? "…" : label}
       </button>
       {error && <span className="text-xs text-red-500">{error}</span>}
     </div>

@@ -46,6 +46,7 @@ const VIEWPORTS = [
   { name: 'tablet-768', width: 768, height: 1024, colorScheme: 'light' },
   { name: 'desktop-1440', width: 1440, height: 900, colorScheme: 'light' },
   { name: 'mobile-375-dark', width: 375, height: 812, colorScheme: 'dark' },
+  { name: 'tablet-768-dark', width: 768, height: 1024, colorScheme: 'dark' },
   { name: 'desktop-1440-dark', width: 1440, height: 900, colorScheme: 'dark' },
 ]
 
@@ -59,12 +60,11 @@ const SURFACES = [
   { name: 'signup', path: '/signup' },
   { name: 'login', path: '/login' },
   { name: 'airport-detail', path: '/airports/SEA' },
-  { name: 'checkpoint', path: '/checkpoint/sea-main' },
+  { name: 'checkpoint' }, // Follow a real ID from the airport detail surface.
   { name: 'not-found', path: '/this-route-does-not-exist' },
 ]
 
-const run = async () => {
-  const browser = await chromium.launch()
+const run = async (browser) => {
   const report = { base: BASE, generatedAt: new Date().toISOString(), results: [] }
 
   for (const vp of VIEWPORTS) {
@@ -153,7 +153,16 @@ const run = async () => {
     )
 
     for (const surface of SURFACES) {
-      await page.goto(BASE + surface.path, { waitUntil: 'domcontentloaded' })
+      if (surface.name === 'checkpoint') {
+        const checkpoint = page
+          .getByTestId('checkpoint-links')
+          .locator('a[href^="/checkpoint/"]')
+          .first()
+        await checkpoint.click()
+        await page.getByTestId('checkpoint-view').waitFor({ state: 'visible' })
+      } else {
+        await page.goto(BASE + surface.path, { waitUntil: 'domcontentloaded' })
+      }
       // The dashboard and the airport pages fill from the API. Measuring
       // before they land would silently skip half the page, so wait for the
       // network to go quiet and for the lists to exist.
@@ -177,8 +186,6 @@ const run = async () => {
     report.results.push({ viewport: vp.name, consoleErrors, pageErrors, states })
     await context.close()
   }
-
-  await browser.close()
 
   const failures = report.results.flatMap((v) =>
     v.states
@@ -247,7 +254,16 @@ const run = async () => {
   if (!report.pass) process.exitCode = 1
 }
 
-run().catch((e) => {
+const main = async () => {
+  const browser = await chromium.launch()
+  try {
+    await run(browser)
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch((e) => {
   console.error(e)
   process.exitCode = 1
 })

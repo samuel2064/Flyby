@@ -168,4 +168,54 @@ describe("NotifyToggle", () => {
     expect(button.getAttribute("role")).toBe("switch");
     expect(button.getAttribute("aria-checked")).toBe("false");
   });
+
+  // TIR-1974: the app-wide accessibility sweep found that the toggle named
+  // itself "Toggle notifications for SEA" while showing "Notify me". Saying
+  // what is on screen did not match the control (WCAG 2.5.3), so a
+  // voice-control user could not activate it by its visible label.
+  it("keeps the visible label inside the accessible name", () => {
+    renderToggle({ airportId: "a1", airportCode: "SEA" });
+
+    const button = screen.getByTestId("notify-toggle");
+    const name = button.getAttribute("aria-label") ?? "";
+    const visible = (button.textContent || "").replace(/\s+/g, " ").trim();
+
+    expect(visible).toBe("Notify me");
+
+    const words = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length > 1);
+    const haystack = name.toLowerCase();
+    const missing = words(visible).filter((w) => !haystack.includes(w));
+    expect(missing).toEqual([]);
+
+    // The word the sweep found missing, plus the airport it is for.
+    expect(name).toContain("Notify me");
+    expect(name).toContain("SEA");
+  });
+
+  it("keeps the visible label inside the accessible name when it is on", () => {
+    window.localStorage.setItem("flyby:notify:a1", "1");
+    setHookReturnValue({ hasPermission: true, subscription: {} as PushSubscription });
+    renderToggle({ airportId: "a1", airportCode: "SEA" });
+
+    const button = screen.getByTestId("notify-toggle");
+    const name = button.getAttribute("aria-label") ?? "";
+    expect((button.textContent || "").replace(/\s+/g, " ").trim()).toBe("Notify on");
+    expect(name).toContain("Notify on");
+  });
+
+  it("does not override the visible text of the unsupported notice", () => {
+    setHookReturnValue({ isSupported: false });
+    renderToggle({ airportId: "a1", airportCode: "JFK" });
+
+    const notice = screen.getByText("Notify unavailable");
+    // The notice is not a control; an aria-label that does not contain its
+    // visible text would break "what is on screen" for anything announcing it.
+    expect(notice.getAttribute("aria-label")).toBeNull();
+    expect(notice.getAttribute("title")).toContain("not supported");
+  });
 });

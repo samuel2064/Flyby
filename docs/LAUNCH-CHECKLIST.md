@@ -47,6 +47,12 @@ Then the 32-probe corpus: `node scripts/contract-compare.mjs --candidate <stagin
 - [ ] **Rollback rehearsal x2** (M4 precondition): roll the staging API back one deploy in the dashboard, re-run staging-verify, roll forward
 
 ### QA gate
+- [ ] Confirm the `App accessibility sweep (TIR-1974)` CI job is green on the release commit. It builds the production web bundle, serves it, and measures every public surface in a browser (touch targets, contrast, focus, nested controls, mojibake, label-in-name), so an accessibility regression fails the PR instead of reaching production.
+- [ ] Run the app-wide browser accessibility sweep against the deployed staging release. From the monorepo root, with dependencies and Playwright Chromium installed:
+      ```bash
+      node scripts/app-a11y-sweep.mjs --base https://flyby-web-staging.onrender.com --out tmp/app-a11y-sweep-staging.json
+      ```
+      Confirm all eight surfaces rendered in the report and there are zero failing states. Keep the JSON with the release evidence. Re-run against the production URL after the converged web cutover.
 - [ ] QA runs the retargeted probe set (retarget table on TIR-339)
 - [ ] QA sign-off recorded on TIR-339 - entry gate for M4
 

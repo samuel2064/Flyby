@@ -817,6 +817,136 @@ jobs:
       #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
 
+  # ── App-wide accessibility sweep (TIR-1974) ─────────────────────────
+  # The onboarding was the only screen ever audited in a browser. The app
+  # sweep (scripts/app-a11y-sweep.mjs) measures every public surface for
+  # touch-target size, composited text contrast, focus visibility, nested
+  # controls, mojibake and label-in-name. Run it on the PR's own code (not a
+  # deployed URL), so a regression blocks the merge instead of being found in
+  # production.
+  #
+  # The sweep needs the real app, so this job boots the API against a seeded
+  # SQLite database and serves the PRODUCTION web build (vite preview) with
+  # the API as its base URL. A dev server would not do: the bundle that ships
+  # is the one that has to be measured.
+  #
+  # NOT a required status-check context - the seven required contexts are
+  # pinned by scripts/ci-contract-check.mjs and adding an eighth would change
+  # the branch-protection contract on `main`. This job still reports on every
+  # PR, and docs/LAUNCH-CHECKLIST.md runs the same sweep against the deployed
+  # staging release as the release gate.
+  app-a11y-sweep:
+    name: App accessibility sweep (TIR-1974)
+    # Pin a Playwright-supported OS: `ubuntu-latest` resolves to 26.04, where
+    # Playwright cannot install chromium dependencies (TIR-379).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # The API the sweep's app talks to, and the port the built web is
+      # served on. `vite preview` needs a strict port so the base URL below
+      # cannot drift onto another service.
+      SWEEP_API_PORT: '3011'
+      SWEEP_WEB_PORT: '3013'
+      SWEEP_BASE_URL: http://127.0.0.1:3013
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Set up the sweep database
+        # The API's vitest config pins an ABSOLUTE url; this job uses its own
+        # file so it never touches the e2e or dev databases.
+        run: |
+          mkdir -p packages/api/prisma/a11y
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/a11y/sweep.db
+      - name: Seed airports and checkpoints
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/a11y/sweep.db
+        run: npx tsx prisma/seed.ts
+      - name: Start the API
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/a11y/sweep.db
+          MOCK_REDIS: '1'
+          NODE_ENV: development
+          PORT: ${{ env.SWEEP_API_PORT }}
+        run: |
+          npx tsx src/server.ts &
+          for i in $(seq 1 60); do
+            if curl -sf "http://127.0.0.1:${{ env.SWEEP_API_PORT }}/api/health" -o /dev/null; then
+              echo "API healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not become healthy in time"
+          exit 1
+      - name: Build the production web bundle
+        run: npm run build --workspace=packages/web
+        env:
+          VITE_API_BASE_URL: http://127.0.0.1:${{ env.SWEEP_API_PORT }}
+      - name: Serve the production web bundle
+        working-directory: packages/web
+        run: |
+          npx vite preview --host 127.0.0.1 --port ${{ env.SWEEP_WEB_PORT }} --strictPort &
+          for i in $(seq 1 60); do
+            if curl -sf "${{ env.SWEEP_BASE_URL }}/" -o /dev/null; then
+              echo "Web serving"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Web preview did not start in time"
+          exit 1
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+      - name: Sweep every public surface in a browser
+        # The sweep exits non-zero when it finds a defect, so a failing
+        # measurement fails this job and blocks the PR.
+        run: node scripts/app-a11y-sweep.mjs --base "${{ env.SWEEP_BASE_URL }}" --out tmp/app-a11y-sweep.json
+      - name: Upload the sweep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-a11y-sweep
+          path: tmp/app-a11y-sweep.json
+          if-no-files-found: warn
+      - name: Sweep failure diagnostics
+        if: failure()
+        run: |
+          {
+            echo "### App accessibility sweep failure"
+            echo '```'
+            node -v
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ -f tmp/app-a11y-sweep.json ]; then
+            node -e "
+              const r = require('./tmp/app-a11y-sweep.json');
+              console.log('failing states:', r.failures.length);
+              for (const f of r.failures) {
+                console.log('-', f.viewport, f.state, JSON.stringify({
+                  smallTargets: f.smallTargets,
+                  lowContrast: f.lowContrast,
+                  nested: f.nested,
+                  mojibake: f.mojibake,
+                  labelInName: f.labelInName,
+                  focusNoIndicator: f.focusNoIndicator,
+                  unreachableByTab: f.unreachableByTab,
+                }));
+              }
+            " >> "${GITHUB_STEP_SUMMARY}" 2>&1 || true
+          fi
+
   # ---- CI contract regression gate (TIR-1893 acceptance #4) -------------
   # Fails any PR that removes a required status-check context, makes one
   # dynamic, or drops the pull_request trigger from live-smoke.yml.

@@ -15,6 +15,11 @@ import { AirportDetail } from "../src/components/AirportDetail";
 // 2. A checkpoint link showed "Latest: 22 min - reported 18m ago" but its
 //    accessible name did not contain the word "reported", so saying what is
 //    on screen did not match the control (WCAG 2.5.3).
+//
+// The third defect the sweep found - the notify toggle naming itself
+// "Toggle notifications for SEA" while showing "Notify me" - has its
+// regression test in NotifyToggle.test.tsx, which already drives the push
+// hook.
 
 // WCAG relative luminance and contrast ratio.
 function contrastRatio(hexA: string, hexB: string): number {
