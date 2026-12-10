@@ -65,3 +65,39 @@ describe('dashboard freshness labels (TIR-1962, deploy tree)', () => {
     expect(airportDetailSource).toContain('<FreshnessBadge')
   })
 })
+
+// TIR-2029: the dashboard rendered every tracked airport as one flat card
+// list, so an airport with no report at all looked exactly like an airport
+// with a fresh reading, and the wall of cards said nothing about which
+// airports actually needed a report. The dashboard now groups the airports
+// into Live now / Historical / Waiting for first report.
+//
+// The deploy tree has no component-test harness, so this guards the shipped
+// source the same way the other deploy-tree guards do.
+describe('dashboard freshness sections (TIR-2029, deploy tree)', () => {
+  it('buckets the airports by freshness instead of rendering one flat list', () => {
+    expect(dashboardSource).toContain('groupByFreshness(visible')
+    expect(dashboardSource).not.toContain('visible.map((a)')
+  })
+
+  it('renders the three freshness sections, each collapsible', () => {
+    expect(dashboardSource).toContain('FRESHNESS_SECTIONS.map((freshness)')
+    expect(dashboardSource).toContain('<details key={freshness}')
+    expect(dashboardSource).toContain('{FRESHNESS_LABELS[freshness]} ({groups[freshness].length})')
+  })
+
+  it('says outright when there is no live wait report', () => {
+    expect(dashboardSource).toContain('No live wait reports')
+    expect(dashboardSource).toContain('Live waits need a traveler report from the last 30 minutes')
+  })
+
+  it('keeps the report CTA and the search box on the dashboard', () => {
+    expect(dashboardSource).toContain('data-testid="dashboard-report-button"')
+    expect(dashboardSource).toContain('id="dashboard-filter"')
+  })
+
+  it('the shared lib owns the bucketing, so both trees behave the same', () => {
+    expect(dashboardLibSource).toContain('export function groupByFreshness(')
+    expect(dashboardLibSource).toContain("'awaiting-first-report': 'Waiting for first report'")
+  })
+})

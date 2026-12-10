@@ -140,6 +140,39 @@ export function freshnessState(
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
+// TIR-2029: the dashboard used to render every tracked airport as one flat
+// card list, so an airport with no report at all looked exactly like an
+// airport with a fresh reading. The airport is now bucketed by freshness, and
+// this pure function is where the bucketing happens - the component only
+// renders the buckets.
+export type FreshnessGroups = Record<FreshnessState, AirportSummary[]>
+
+export const FRESHNESS_SECTIONS: FreshnessState[] = [
+  'live',
+  'historical',
+  'awaiting-first-report',
+]
+
+export function groupByFreshness(
+  list: AirportSummary[],
+  now: number = Date.now(),
+): FreshnessGroups {
+  const groups: FreshnessGroups = {
+    live: [],
+    historical: [],
+    'awaiting-first-report': [],
+  }
+  for (const airport of list) {
+    const state = freshnessState(
+      airport.latestReportedAt,
+      airport.latestWaitMinutes != null,
+      now,
+    )
+    groups[state].push(airport)
+  }
+  return groups
+}
+
 export function formatAge(reportedAt: string | null, now: number = Date.now()): string {
   const age = ageMs(reportedAt, now)
   if (age === null) return 'no recent report'

@@ -9,7 +9,10 @@ import {
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
+  FRESHNESS_LABELS,
+  FRESHNESS_SECTIONS,
   FRESHNESS_THRESHOLD_MS,
+  groupByFreshness,
   type Severity,
 } from './dashboard'
 import { contrastRatio } from './contrast'
@@ -181,5 +184,72 @@ describe('freshness (TIR-1962)', () => {
         summary({ latestReportedAt: 'not-a-date' }),
       ]),
     ).toBe(null)
+  })
+})
+
+describe('groupByFreshness (TIR-2029)', () => {
+  // The dashboard used to render one flat card list, so an airport with no
+  // report at all looked exactly like an airport with a fresh reading. The
+  // buckets are what the three dashboard sections are built from.
+  const now = Date.parse('2026-12-10T12:00:00Z')
+
+  it('puts a report inside the freshness window in the live bucket', () => {
+    const groups = groupByFreshness(
+      [summary({ airport: 'DEN', latestWaitMinutes: 42, latestReportedAt: '2026-12-10T11:55:00Z' })],
+      now,
+    )
+    expect(groups.live.map((a) => a.airport)).toEqual(['DEN'])
+    expect(groups.historical).toHaveLength(0)
+    expect(groups['awaiting-first-report']).toHaveLength(0)
+  })
+
+  it('puts an older report in the historical bucket', () => {
+    const groups = groupByFreshness(
+      [summary({ airport: 'SEA', latestWaitMinutes: 7, latestReportedAt: '2026-12-07T12:00:00Z' })],
+      now,
+    )
+    expect(groups.historical.map((a) => a.airport)).toEqual(['SEA'])
+    expect(groups.live).toHaveLength(0)
+  })
+
+  it('puts an airport with no reading in the awaiting-first-report bucket', () => {
+    const groups = groupByFreshness(
+      [summary({ airport: 'BOS', latestWaitMinutes: null, latestReportedAt: null, sampleSize: 0 })],
+      now,
+    )
+    expect(groups['awaiting-first-report'].map((a) => a.airport)).toEqual(['BOS'])
+    expect(groups.live).toHaveLength(0)
+    expect(groups.historical).toHaveLength(0)
+  })
+
+  it('keeps every airport in exactly one bucket and preserves input order', () => {
+    const list = [
+      summary({ airport: 'DEN', latestWaitMinutes: 42, latestReportedAt: '2026-12-10T11:55:00Z' }),
+      summary({ airport: 'BOS', latestWaitMinutes: null, latestReportedAt: null, sampleSize: 0 }),
+      summary({ airport: 'ATL', latestWaitMinutes: 10, latestReportedAt: '2026-12-09T12:00:00Z' }),
+      summary({ airport: 'JFK', latestWaitMinutes: 0, latestReportedAt: '2026-12-10T11:59:00Z' }),
+    ]
+    const groups = groupByFreshness(list, now)
+    expect(groups.live.map((a) => a.airport)).toEqual(['DEN', 'JFK'])
+    expect(groups.historical.map((a) => a.airport)).toEqual(['ATL'])
+    expect(groups['awaiting-first-report'].map((a) => a.airport)).toEqual(['BOS'])
+    const total = groups.live.length + groups.historical.length + groups['awaiting-first-report'].length
+    expect(total).toBe(list.length)
+  })
+
+  it('does not mutate the input array', () => {
+    const list = [summary({ airport: 'A', latestWaitMinutes: 1 }), summary({ airport: 'B', latestWaitMinutes: 2 })]
+    const copy = [...list]
+    groupByFreshness(list, now)
+    expect(list).toEqual(copy)
+  })
+
+  it('exposes the three sections in display order with their labels', () => {
+    expect(FRESHNESS_SECTIONS).toEqual(['live', 'historical', 'awaiting-first-report'])
+    expect(FRESHNESS_SECTIONS.map((s) => FRESHNESS_LABELS[s])).toEqual([
+      'Live now',
+      'Historical',
+      'Waiting for first report',
+    ])
   })
 })
