@@ -294,10 +294,8 @@ describe("Home page", () => {
     const reportButton = screen.getByText("Report a wait time");
     fireEvent.click(reportButton);
 
-    // ReportSheet displays "{airportCode} · {checkpoint}" subtitle
-    await waitFor(() => {
-      expect(screen.getByText(/LGA ·/)).toBeDefined();
-    }, { timeout: 3000 });
+    const sheet = await screen.findByRole("dialog", { name: "Report wait time" });
+    expect(sheet.textContent).toContain("LGA");
   });
 
   it("renders No reports yet (not a dash) for null wait time", async () => {
