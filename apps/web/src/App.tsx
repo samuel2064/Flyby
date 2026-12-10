@@ -6,6 +6,7 @@ import { useForecasts } from './hooks/useForecasts'
 import { buildBestByCheckpoint } from './lib/forecastChip'
 import { buildConsensusByCheckpoint } from './lib/crowdConsensus'
 import { parseRoute } from './lib/routes'
+import { applyPageMeta, pageMetaForView } from './lib/pageMeta'
 import { AirportSearch } from './components/AirportSearch'
 import { CheckpointCard } from './components/CheckpointCard'
 import { ReportSheet } from './components/ReportSheet'
@@ -112,28 +113,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [summaries])
 
-  // TIR-2004: per-view document titles so browser tabs, history and shared
-  // links describe what the traveler actually opened.
+  // TIR-2004: per-view page metadata (browser title + meta description) so
+  // browser tabs, history and shared links describe what the traveler
+  // actually opened.
   useEffect(() => {
-    if (view === 'airport' && detailAirport) {
-      document.title = `${detailAirport.airport} security wait times — Flyby`
-    } else if (view === 'search') {
-      document.title = 'Search & report wait times — Flyby'
-    } else if (view === 'reporter') {
-      document.title = 'Become a Flyby reporter — Flyby'
-    } else if (view === 'about') {
-      document.title = 'About — Flyby'
-    } else if (view === 'privacy') {
-      document.title = 'Privacy — Flyby'
-    } else if (view === 'terms') {
-      document.title = 'Terms of use — Flyby'
-    } else if (view === 'contact') {
-      document.title = 'Contact — Flyby'
-    } else if (view === 'notFound') {
-      document.title = 'Page not found — Flyby'
-    } else {
-      document.title = 'Flyby - Airport Checkpoint Wait Times'
-    }
+    applyPageMeta(pageMetaForView(view, detailAirport?.airport), document)
   }, [view, detailAirport])
 
   const navigateToAirport = useCallback((code: string) => {
@@ -298,8 +282,8 @@ export default function App() {
 
         <footer data-testid="app-footer" className="mt-10 border-t border-slate-200 pt-4 pb-2">
           <p className="text-center text-xs text-slate-500">
-            Flyby — crowdsourced airport security wait times at 10 major US
-            airports. Not affiliated with the TSA or any airport.
+            Flyby — crowdsourced airport security wait times. Not affiliated with
+            the TSA or any airport.
           </p>
           <nav
             aria-label="Site information"
