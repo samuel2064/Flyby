@@ -230,7 +230,7 @@ export default function App() {
           <AirportDetail
             summary={detailAirport}
             onBack={navigateToDashboard}
-            onReportWaitTime={() => openReportSheet(detailAirport.airport)}
+            onReportWaitTime={(checkpoint) => openReportSheet(detailAirport.airport, checkpoint)}
           />
         ) : view === 'search' ? (
           <SearchReportView
