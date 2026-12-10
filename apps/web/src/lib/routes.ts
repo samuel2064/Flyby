@@ -1,4 +1,13 @@
-export type AppView = 'dashboard' | 'search' | 'airport' | 'reporter' | 'notFound'
+export type AppView =
+  | 'dashboard'
+  | 'search'
+  | 'airport'
+  | 'reporter'
+  | 'about'
+  | 'privacy'
+  | 'terms'
+  | 'contact'
+  | 'notFound'
 
 export interface RouteMatch {
   view: AppView
@@ -12,6 +21,16 @@ export interface RouteMatch {
 }
 
 const AIRPORT_ROUTE = /^\/airports?\/([A-Za-z0-9]+)\/?$/
+
+// TIR-2004: static information pages, each at its canonical path. Listed
+// here (not inline in parseRoute) so the App footer can reuse the same
+// path list without the two drifting apart.
+export const INFO_PATHS: ReadonlyArray<readonly [string, AppView]> = [
+  ['/about', 'about'],
+  ['/privacy', 'privacy'],
+  ['/terms', 'terms'],
+  ['/contact', 'contact'],
+]
 
 // TIR-1779: `?report=1` on an airport route opens the 10-second report sheet
 // on arrival — the link the Reddit/Instagram funnel shares. Only the exact
@@ -30,6 +49,10 @@ export function parseRoute(pathname: string, search = ''): RouteMatch {
     return { view: 'reporter' }
   }
   if (path === '/search' || path === '/search/') return { view: 'search' }
+  // TIR-2004: static info pages (about / privacy / terms / contact).
+  for (const [infoPath, infoView] of INFO_PATHS) {
+    if (path === infoPath || path === `${infoPath}/`) return { view: infoView }
+  }
   // TIR-1804: the root is the dashboard explicitly now that the fallthrough
   // is notFound, so `/` never depends on fallthrough behaviour.
   if (path === '/' || path === '') return { view: 'dashboard' }

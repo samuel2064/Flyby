@@ -95,4 +95,25 @@ describe('parseRoute', () => {
     expect(parseRoute('/search', '?report=1')).toEqual({ view: 'search' })
     expect(parseRoute('/join', '?report=1')).toEqual({ view: 'reporter' })
   })
+
+  // TIR-2004: each static info page has a canonical path; trailing slashes
+  // are tolerated like the other views.
+  it('maps the static info pages to their views (TIR-2004)', () => {
+    expect(parseRoute('/about')).toEqual({ view: 'about' })
+    expect(parseRoute('/about/')).toEqual({ view: 'about' })
+    expect(parseRoute('/privacy')).toEqual({ view: 'privacy' })
+    expect(parseRoute('/privacy/')).toEqual({ view: 'privacy' })
+    expect(parseRoute('/terms')).toEqual({ view: 'terms' })
+    expect(parseRoute('/terms/')).toEqual({ view: 'terms' })
+    expect(parseRoute('/contact')).toEqual({ view: 'contact' })
+    expect(parseRoute('/contact/')).toEqual({ view: 'contact' })
+  })
+
+  it('keeps unknown paths not-found even when they start like an info page', () => {
+    expect(parseRoute('/about-us')).toEqual({ view: 'notFound', pathname: '/about-us' })
+    expect(parseRoute('/privacy-policy')).toEqual({
+      view: 'notFound',
+      pathname: '/privacy-policy',
+    })
+  })
 })
