@@ -58,7 +58,7 @@ export function severityFor(minutes: number | null): Severity {
   return 'very-long'
 }
 
-const SEVERITY_RANK: Record<Severity, number> = {
+export const SEVERITY_RANK: Record<Severity, number> = {
   'very-long': 0,
   long: 1,
   moderate: 2,

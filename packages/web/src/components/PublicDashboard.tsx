@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getWaitTimesSummary } from '../api/summary'
 import type { AirportSummary } from '../api/summary'
 import {
-  filterAirports,
   formatAge,
   formatMinutes,
   formatObservationTime,
@@ -11,7 +10,6 @@ import {
   FRESHNESS_LABELS,
   SEVERITY_RANK,
   severityFor,
-  sortBySeverity,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
