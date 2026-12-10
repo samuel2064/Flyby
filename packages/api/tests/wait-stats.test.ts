@@ -116,8 +116,9 @@ describe("computeWaitStats", () => {
     ]);
     expect(stats.sampleSize).toBe(3);
     expect(stats.overall.averageMinutes).toBe(23.3);
-    expect(stats.overall.p50Minutes).toBe(20);
-    expect(stats.overall.p90Minutes).toBe(40);
+    // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
+    expect(stats.overall.p50Minutes).toBeNull();
+    expect(stats.overall.p90Minutes).toBeNull();
     expect(stats.byHourOfDay).toHaveLength(24);
     expect(stats.byDayOfWeek).toHaveLength(7);
     // Bucketing invariant (stable across UTC-hour rollovers mid-test): every
@@ -214,8 +215,9 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.airport).toBe(WS_CODE);
     expect(body.sampleSize).toBe(3);
     expect(body.overall.averageMinutes).toBe(23.3);
-    expect(body.overall.p50Minutes).toBe(20);
-    expect(body.overall.p90Minutes).toBe(40);
+    // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
+    expect(body.overall.p50Minutes).toBeNull();
+    expect(body.overall.p90Minutes).toBeNull();
     expect(body.byHourOfDay).toHaveLength(24);
     expect(body.byDayOfWeek).toHaveLength(7);
     expect(typeof body.generatedAt).toBe("string");
