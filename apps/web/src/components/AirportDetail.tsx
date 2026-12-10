@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getAirportWaitStats } from '../api/summary'
+import { getWaitTimes } from '../api/waitTimes'
 import { ApiError, RequestTimeoutError } from '../api/client'
 import type { AirportStats, AirportSummary, StatsBucket } from '../api/summary'
+import type { WaitTime } from '../api/types'
 import { fetchWithColdStartRetry } from '../lib/coldStart'
 import { phaseAfterNetworkFailure } from '../lib/connectivity'
+import { checkpointOptions } from '../data/airports'
+import { buildAirportCheckpointEntries } from '../lib/airportCheckpoints'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatAge,
@@ -13,6 +17,7 @@ import {
   freshnessState,
   MIN_REPORTS_FOR_STATS,
 } from '../lib/dashboard'
+import { AirportCheckpoints } from './AirportCheckpoints'
 import { FreshnessBadge } from './FreshnessBadge'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 
@@ -21,12 +26,18 @@ interface AirportDetailProps {
   // for the staleness indicator (TIR-343).
   summary: AirportSummary
   onBack: () => void
-  onReportWaitTime: () => void
+  // Optional checkpoint: a per-checkpoint report (TIR-2041) preselects that
+  // checkpoint in the sheet; without one the sheet asks which checkpoint.
+  onReportWaitTime: (checkpoint?: string) => void
 }
 
 // Same load lifecycle as the dashboard (TIR-1663): the cold-start gate must
 // exist on every API-backed route, not just the landing view.
 type LoadState = 'loading' | 'waking' | 'offline' | 'ready' | 'error'
+
+// The checkpoint list has its own lifecycle: a failing stats endpoint must
+// not take the per-checkpoint cards down with it (and vice versa).
+type CheckpointState = 'loading' | 'offline' | 'ready' | 'error'
 
 interface LoadFailure {
   // 'http' = the API answered non-2xx; 'timeout' = the request never settled
@@ -61,6 +72,10 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [state, setState] = useState<LoadState>('loading')
   const [failure, setFailure] = useState<LoadFailure | null>(null)
+  // Raw report rows for this airport: one row per report, reduced to the
+  // freshest one per checkpoint on the client.
+  const [checkpointRows, setCheckpointRows] = useState<WaitTime[]>([])
+  const [checkpointState, setCheckpointState] = useState<CheckpointState>('loading')
   const online = useOnlineStatus()
 
   // Initial load: retry with backoff on network-level failures (cold start),
@@ -91,13 +106,56 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
     void loadWithRetry()
   }, [loadWithRetry])
 
+  // TIR-2041: the per-checkpoint cards live on this route, so this route
+  // loads the raw reports for the airport. Same cold-start contract as the
+  // stats load: retry with backoff on network-level failures, and an offline
+  // device gets its own state instead of a request.
+  const loadCheckpoints = useCallback(async () => {
+    if (!online) {
+      setCheckpointState('offline')
+      return
+    }
+    setCheckpointState('loading')
+    try {
+      const rows = await fetchWithColdStartRetry(() => getWaitTimes(code))
+      setCheckpointRows(rows)
+      setCheckpointState('ready')
+    } catch {
+      setCheckpointState('error')
+    }
+  }, [code, online])
+
+  useEffect(() => {
+    void loadCheckpoints()
+  }, [loadCheckpoints])
+
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
-  useLiveRefresh(() => {
+  // One refresh cycle, two endpoints: the airport aggregates and the airport's
+  // checkpoint rows.
+  const refresh = useCallback(() => {
     getAirportWaitStats(code)
       .then(setStats)
       .catch(() => {})
-  })
+    getWaitTimes(code)
+      .then((rows) => {
+        setCheckpointRows(rows)
+        setCheckpointState('ready')
+      })
+      .catch(() => {})
+  }, [code])
 
+  useLiveRefresh(refresh)
+
+  // The checkpoint list: every checkpoint the airport has (shared reference
+  // data, no request), each carrying its freshest report when there is one.
+  const checkpointEntries = useMemo(
+    () => buildAirportCheckpointEntries(checkpointOptions(code), checkpointRows),
+    [code, checkpointRows],
+  )
+
+  // The per-checkpoint cards (and the 4-hour history behind them) belong to
+  // this route: the search view unmounts the moment an airport is picked,
+  // which used to leave them unreachable (TIR-2041).
   return (
     <section className="pt-8" aria-labelledby="detail-heading">
       <div className="flex items-center gap-2">
@@ -110,13 +168,38 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
         </button>
         <button
           type="button"
-          onClick={onReportWaitTime}
+          onClick={() => onReportWaitTime()}
           data-testid="detail-report-button"
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Report a wait time
         </button>
       </div>
+
+      <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        {summary.airport} · {summary.airportName}
+      </h1>
+      <p className="mt-1 text-xs text-slate-500">
+        {summary.latestReportedAt
+          ? `${formatObservationTime(summary.latestReportedAt)} · ${formatAge(summary.latestReportedAt)}.`
+          : 'No traveler reports for this airport yet.'}
+        <span className="ml-2 inline-flex align-middle">
+          <FreshnessBadge
+            state={freshnessState(summary.latestReportedAt, summary.latestReportedAt !== null)}
+            testId="airport-stats-freshness-badge"
+          />
+        </span>
+      </p>
+
+      <AirportCheckpoints
+        airportCode={code}
+        entries={checkpointEntries}
+        loading={checkpointState === 'loading'}
+        offline={checkpointState === 'offline'}
+        error={checkpointState === 'error'}
+        onReport={onReportWaitTime}
+        onRetry={() => void loadCheckpoints()}
+      />
 
       {state === 'error' && failure && (
         <div
@@ -162,18 +245,8 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
 
       {state === 'ready' && stats && (
         <>
-          <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {stats.airport} · {stats.airportName}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'};{' '}
-            {formatObservationTime(summary.latestReportedAt)} · {formatAge(summary.latestReportedAt)}.
-            <span className="ml-2 inline-flex align-middle">
-              <FreshnessBadge
-                state={freshnessState(summary.latestReportedAt, summary.latestReportedAt !== null)}
-                testId="airport-stats-freshness-badge"
-              />
-            </span>
+          <p className="mt-6 text-xs text-slate-500">
+            Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}.
           </p>
 
           {stats.sampleSize >= MIN_REPORTS_FOR_STATS ? (

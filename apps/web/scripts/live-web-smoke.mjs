@@ -184,6 +184,52 @@ async function attempt(n) {
     }
     console.log('  SEA: search result -> /airport/SEA, detail view mounted')
 
+    // TIR-2041: the per-checkpoint cards - and the 4-hour history behind them
+    // - must be reachable from the canonical drill view. They used to be
+    // rendered only by the search view, which unmounts as soon as an airport
+    // is picked, so /airport/:code showed no cards at all. This is a
+    // deployed-contract check: it only holds once the bundle that carries the
+    // fix is live, so it runs on the scheduled smoke
+    // (REQUIRE_DEPLOYED_CONTRACT), not on pull requests that probe the
+    // currently deployed bundle (same rule as the TIR-377 deep-link check).
+    if (REQUIRE_DEPLOYED_CONTRACT) {
+      await page.waitForSelector('[data-testid="airport-checkpoints"]', {
+        state: 'visible',
+        timeout: 60_000,
+      })
+      await page.waitForFunction(
+        () => !document.querySelector('[data-testid="airport-checkpoints-loading"]'),
+        { timeout: 60_000 },
+      )
+      const checkpointCards = await page
+        .locator('[data-testid="airport-checkpoints"] article')
+        .count()
+      if (checkpointCards < 1) {
+        fail(`SEA drill view rendered ${checkpointCards} checkpoint cards (expected at least 1)`)
+      }
+      // A reported checkpoint carries the collapsible 4-hour history. The
+      // panel must resolve to a real state (chart, empty or error) instead of
+      // staying on its loading skeleton.
+      const historyButtons = await page.getByRole('button', { name: '4-hour history' }).count()
+      if (historyButtons > 0) {
+        await page.getByRole('button', { name: '4-hour history' }).first().click()
+        await page.waitForSelector('[data-testid="checkpoint-history-panel"]', {
+          state: 'visible',
+          timeout: 30_000,
+        })
+        await page.waitForFunction(
+          () => {
+            const panel = document.querySelector('[data-testid="checkpoint-history-panel"]')
+            return panel && !panel.querySelector('[data-testid="wait-history-loading"]')
+          },
+          { timeout: 30_000 },
+        )
+      }
+      console.log(
+        `  SEA checkpoints: ${checkpointCards} card(s), ${historyButtons} history button(s)`,
+      )
+    }
+
     // Forecast enrichment must settle: after the batched forecasts call the
     // UI either shows chips (data exists) or has resolved to no skeletons and
     // no crash (data honestly absent).
