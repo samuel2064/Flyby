@@ -6,6 +6,7 @@ import {
   formatAge,
   formatMinutes,
   formatObservationTime,
+  FRESHNESS_LABELS,
   freshnessState,
   severityFor,
   sortBySeverity,
@@ -14,8 +15,10 @@ import {
 import { FreshnessBadge } from './FreshnessBadge'
 import { SkeletonCard } from '../components/Skeleton'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
+import { useReportSheet } from '../contexts/ReportSheetContext'
 
 const AUTO_REFRESH_MS = 60_000
+const REPORT_SECTIONS = ['live', 'historical', 'awaiting-first-report'] as const
 
 type FetchState = 'loading' | 'ready' | 'error'
 
@@ -23,13 +26,15 @@ interface PublicDashboardProps {
   onSelectAirport: (airport: AirportSummary) => void
 }
 
-// Public dashboard landing (TIR-317): severity-bucketed overview of every
-// tracked airport, longest waits first, 60s auto-refresh. No auth required.
+// Public dashboard landing: group airports by report freshness, with
+// 60s auto-refresh. No auth required.
 // Data comes from the live aggregate endpoint; no row exposes a reporter identity.
 export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
+  const { openReportSheet } = useReportSheet()
   const [airports, setAirports] = useState<AirportSummary[]>([])
   const [state, setState] = useState<FetchState>('loading')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('wait')
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
   const load = useCallback(async () => {
@@ -52,9 +57,21 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   }, [load])
 
   const visible = useMemo(
-    () => filterAirports(sortBySeverity(airports), query),
-    [airports, query],
+    () => {
+      const matches = filterAirports(airports, query)
+      return sort === 'code'
+        ? [...matches].sort((a, b) => a.airport.localeCompare(b.airport))
+        : sortBySeverity(matches)
+    },
+    [airports, query, sort],
   )
+  const groups = { live: [], historical: [], 'awaiting-first-report': [] } as Record<
+    (typeof REPORT_SECTIONS)[number], AirportSummary[]
+  >
+  const now = Date.now()
+  for (const airport of visible) {
+    groups[freshnessState(airport.latestReportedAt, airport.latestWaitMinutes != null, now)].push(airport)
+  }
 
   return (
     <section className="pt-8" aria-labelledby="dashboard-heading">
@@ -67,9 +84,18 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
             Wait-time dashboard
           </h1>
           <p className="mt-2 max-w-xl text-sm text-slate-600 sm:text-base">
-            Latest crowdsourced security wait at every tracked airport, longest lines first.
+            See recent crowdsourced security waits and find airports that still need reports.
           </p>
         </div>
+        <button
+          type="button"
+          data-testid="dashboard-report-button"
+          onClick={() => openReportSheet('')}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-700 focus:ring-offset-2"
+        >
+          Report a wait time
+        </button>
+      </div>
         <p aria-live="polite" role="status" className="text-xs text-slate-500">
           {state === 'ready' && lastUpdated
             ? `Checked ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s · each card shows when its report was observed`
@@ -77,9 +103,8 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
               ? 'Waking up the service — this can take a few seconds on first load.'
               : ''}
         </p>
-      </div>
 
-      <div className="mt-5">
+      <div className="mt-5 flex flex-col gap-3 sm:flex-row">
         <label htmlFor="dashboard-filter" className="sr-only">
           Filter airports by code or name
         </label>
@@ -91,6 +116,16 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           placeholder="Filter airports (e.g. JFK or Denver)…"
           className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
+        <label htmlFor="dashboard-sort" className="sr-only">Sort airports within each section</label>
+        <select
+          id="dashboard-sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          <option value="wait">Longest wait first</option>
+          <option value="code">Airport code A–Z</option>
+        </select>
       </div>
 
       {state === 'loading' && (
@@ -120,25 +155,42 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
       )}
 
       {state === 'ready' && (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list">
-          {visible.map((a) => {
+        <div className="mt-5 space-y-4" data-testid="dashboard-list">
+          {visible.length === 0 && query.trim() ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+              No airports match “{query.trim()}”.
+            </p>
+          ) : groups.live.length === 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h2 className="font-semibold text-slate-900">No live wait reports{query.trim() ? ' for these airports' : ' right now'}</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Live waits need a traveler report from the last 30 minutes. At the airport? Share your wait to help the next traveler.
+              </p>
+            </section>
+          )}
+          {REPORT_SECTIONS.map((freshness) => groups[freshness].length > 0 && (
+            <details key={freshness} open={freshness !== 'awaiting-first-report' || Boolean(query.trim())}>
+              <summary className="min-h-[44px] cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                {FRESHNESS_LABELS[freshness]} ({groups[freshness].length})
+              </summary>
+              <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          {groups[freshness].map((a) => {
             const severity = severityFor(a.latestWaitMinutes)
             const spec = SEVERITY_SPECS[severity]
             const hasReading = a.latestWaitMinutes !== null && a.latestWaitMinutes !== undefined
-            const state = freshnessState(a.latestReportedAt, hasReading)
             const age = formatAge(a.latestReportedAt)
             const observed = formatObservationTime(a.latestReportedAt)
-            const historical = state === 'historical'
+            const historical = freshness === 'historical'
             return (
               <li key={a.airport}>
                 <button
                   type="button"
                   onClick={() => onSelectAirport(a)}
-                  aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${state === 'live' ? 'live now' : state === 'historical' ? 'historical' : 'waiting for first report'}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
+                  aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${FRESHNESS_LABELS[freshness].toLowerCase()}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{a.airport}</span>
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
@@ -146,7 +198,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
                         {spec.label}
                       </span>
-                      <FreshnessBadge state={state} testId="dashboard-freshness-badge" />
+                      <FreshnessBadge state={freshness} testId="dashboard-freshness-badge" />
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>
@@ -165,12 +217,10 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
               </li>
             )
           })}
-          {visible.length === 0 && (
-            <li className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 sm:col-span-2">
-              No airports match “{query.trim()}”.
-            </li>
-          )}
-        </ul>
+              </ul>
+            </details>
+          ))}
+        </div>
       )}
     </section>
   )

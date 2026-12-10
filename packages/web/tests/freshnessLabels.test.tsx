@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { PublicDashboard } from "../src/components/PublicDashboard";
+import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 // TIR-1962: the dashboard used to say "Updated 12:34 - refreshes every 60s"
 // above cards whose readings were three days old, so a fast API looked like
@@ -82,7 +83,7 @@ describe("dashboard freshness labels (TIR-1962)", () => {
     expect(card.textContent).toContain("3d ago");
   });
 
-  it("labels an airport with no reading Waiting for first report", async () => {
+  it("shows a useful empty state and keeps airports with no reports collapsed until requested", async () => {
     mockFetchJson({
       airports: [
         summaryRow({ airport: "SEA", latestWaitMinutes: null, latestReportedAt: null, sampleSize: 0 }),
@@ -91,11 +92,56 @@ describe("dashboard freshness labels (TIR-1962)", () => {
     });
     render(<PublicDashboard onSelectAirport={() => {}} />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId("dashboard-freshness-badge").textContent).toBe(
-        "Waiting for first report",
-      );
+    expect(await screen.findByRole("heading", { name: "No live wait reports right now" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Report a wait time" })).toBeVisible();
+    const disclosure = screen.getByText("Waiting for first report (1)");
+    expect(disclosure.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(disclosure);
+    expect(disclosure.closest("details")).toHaveAttribute("open");
+    expect(within(cardFor("SEA")).getByTestId("dashboard-freshness-badge")).toHaveTextContent(
+      "Waiting for first report",
+    );
+  });
+
+  it("sorts within each freshness section and finds airports without reports by name", async () => {
+    mockFetchJson({
+      airports: [
+        summaryRow(),
+        summaryRow({ airport: "ATL", airportName: "Atlanta", latestWaitMinutes: 0 }),
+        summaryRow({ airport: "SEA", airportName: "Seattle", latestReportedAt: daysAgo(3) }),
+        summaryRow({ airport: "BOS", airportName: "Boston", latestWaitMinutes: null, latestReportedAt: null, sampleSize: 0 }),
+      ],
+      airportCount: 4,
     });
+    render(<PublicDashboard onSelectAirport={() => {}} />);
+
+    const live = (await screen.findByText("Live now (2)")).closest("details")!;
+    expect(within(live).getAllByRole("button")).toEqual([cardFor("DEN"), cardFor("ATL")]);
+    fireEvent.change(screen.getByRole("combobox", { name: /sort airports/i }), { target: { value: "code" } });
+    expect(within(live).getAllByRole("button")).toEqual([cardFor("ATL"), cardFor("DEN")]);
+    expect(screen.getByText("Historical (1)").closest("details")).toContainElement(cardFor("SEA"));
+
+    const filter = screen.getByRole("searchbox", { name: /filter airports/i });
+    fireEvent.change(filter, { target: { value: "Boston" } });
+    expect(screen.getByText("Waiting for first report (1)").closest("details")).toHaveAttribute("open");
+    expect(cardFor("BOS")).toBeVisible();
+    expect(screen.queryByText("Historical (1)")).not.toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: "ZZZ" } });
+    expect(screen.getByText(/No airports match/)).toBeVisible();
+  });
+
+  it("opens a usable reporting flow even when the summary has no airports", async () => {
+    mockFetchJson({ airports: [], airportCount: 0 });
+    render(<ReportSheetProvider><PublicDashboard onSelectAirport={vi.fn()} /></ReportSheetProvider>);
+    await screen.findByRole("heading", { name: "No live wait reports right now" });
+    fireEvent.click(screen.getByRole("button", { name: "Report a wait time" }));
+    const sheet = screen.getByRole("dialog", { name: "Report wait time" });
+    const airport = within(sheet).getByTestId("airport-picker");
+    const checkpoint = within(sheet).getByTestId("checkpoint-picker");
+    expect(airport).toHaveValue("");
+    expect(checkpoint).toBeDisabled();
+    fireEvent.change(airport, { target: { value: "BOS" } });
+    expect(checkpoint).toBeEnabled();
   });
 
   it("states the observation time, the age and the sample size on the card", async () => {
