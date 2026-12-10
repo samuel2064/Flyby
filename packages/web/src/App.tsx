@@ -116,31 +116,31 @@ function App() {
     <div className="min-h-screen bg-gray-50 text-gray-900">
       <ReportSheetProvider>
         <header className="bg-brand text-white p-4 shadow-md">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
+        <div className="max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="text-xl font-bold tracking-tight min-h-11 inline-flex items-center px-2">
             Flyby
           </Link>
-          <nav className="space-x-4 text-sm flex flex-wrap items-center gap-y-1">
-            <Link to="/" className="hover:underline min-h-11 inline-flex items-center px-2">Home</Link>
-            <Link to="/search" className="hover:underline min-h-11 inline-flex items-center px-2">Search</Link>
-            <Link to="/join" className="hover:underline min-h-11 inline-flex items-center px-2">Become a reporter</Link>
+          <nav className="space-x-4 text-sm flex flex-wrap items-center gap-y-1 sm:space-x-6">
+            <Link to="/" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Home</Link>
+            <Link to="/search" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Search</Link>
+            <Link to="/join" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Become a reporter</Link>
             {user ? (
               <>
-                <Link to="/dashboard" className="hover:underline min-h-11 inline-flex items-center px-2">Dashboard</Link>
-                <Link to="/profile" className="hover:underline min-h-11 inline-flex items-center px-2">Profile</Link>
-                <button onClick={logout} className="hover:underline min-h-11 inline-flex items-center px-2">Log out</button>
+                <Link to="/dashboard" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Dashboard</Link>
+                <Link to="/profile" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Profile</Link>
+                <button onClick={logout} className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Log out</button>
               </>
             ) : (
               <>
-                <Link to="/login" className="hover:underline min-h-11 inline-flex items-center px-2">Log in</Link>
-                <Link to="/signup" className="hover:underline min-h-11 inline-flex items-center px-2">Sign up</Link>
+                <Link to="/login" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Log in</Link>
+                <Link to="/signup" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Sign up</Link>
               </>
             )}
           </nav>
         </div>
       </header>
       <InstallPrompt />
-      <main className="max-w-3xl mx-auto p-4">
+      <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
         <ErrorBoundary>
           <Routes>
             <Route
