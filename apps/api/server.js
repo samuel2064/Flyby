@@ -2015,6 +2015,16 @@ function bucketStats(minutes) {
 
 const DOW_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
+// Minimum reports required before percentile aggregates are reported.
+// Below this threshold the API returns the observed average and sample size
+// only - percentiles derived from a handful of reports are misleading.
+// (P0 Finding 3.)
+const MIN_REPORTS_FOR_STATS = 5;
+
+function suppressPercentiles(stats) {
+  return { ...stats, p50Minutes: null, p90Minutes: null };
+}
+
 function localWeekdayFormatter(timezone) {
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: timezone || 'UTC', weekday: 'short' });
@@ -2041,12 +2051,19 @@ function computeWaitStats(timezone, reports) {
     const dayIndex = DOW_INDEX[weekdayFmt.format(at)];
     byDay[dayIndex === undefined ? at.getUTCDay() : dayIndex].push(report.minutes);
   }
+  const enough = all.length >= MIN_REPORTS_FOR_STATS;
   return {
     timezone: tz,
     sampleSize: all.length,
-    overall: bucketStats(all),
-    byHourOfDay: byHour.map((minutes, hour) => ({ hour, ...bucketStats(minutes) })),
-    byDayOfWeek: byDay.map((minutes, day) => ({ day, ...bucketStats(minutes) })),
+    overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
+    byHourOfDay: byHour.map((minutes, hour) => ({
+      hour,
+      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+    })),
+    byDayOfWeek: byDay.map((minutes, day) => ({
+      day,
+      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+    })),
   };
 }
 

@@ -8,8 +8,10 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatAge,
   formatAverage,
+  formatMinutes,
   formatObservationTime,
   freshnessState,
+  MIN_REPORTS_FOR_STATS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
@@ -174,6 +176,8 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
             </span>
           </p>
 
+          {stats.sampleSize >= MIN_REPORTS_FOR_STATS ? (
+            <>
           <dl className="mt-5 grid grid-cols-3 gap-3">
             <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
             <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
@@ -196,6 +200,20 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
               bucket: d,
             }))}
           />
+            </>
+          ) : (
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+              <p className="text-sm font-semibold text-slate-900">Insufficient data for statistics</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has{' '}
+                {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                Latest observed wait:{' '}
+                {stats.overall.averageMinutes !== null ? formatMinutes(stats.overall.averageMinutes) : '—'}
+              </p>
+            </div>
+          )}
         </>
       )}
     </section>
