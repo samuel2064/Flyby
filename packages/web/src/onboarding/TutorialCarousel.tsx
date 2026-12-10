@@ -23,7 +23,7 @@ const SLIDES = [
   },
   {
     headline: 'Your report helps others skip the line.',
-    body: 'Reports update live for everyone at this checkpoint.',
+    body: 'Your report is shared with everyone at this checkpoint.',
     illustration: (
       <svg aria-hidden="true" className="h-32 w-auto mx-auto text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <circle cx="12" cy="12" r="10" strokeLinecap="round" strokeLinejoin="round" />

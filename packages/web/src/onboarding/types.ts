@@ -19,7 +19,7 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
   {
     key: 'welcome',
     title: 'Know before you go.',
-    subhead: 'Live security wait times at every checkpoint, reported by travelers like you.',
+    subhead: 'Airport checkpoint wait times, reported by travelers like you.',
     primaryCta: 'Get Started',
     secondaryCta: 'Skip',
     skipAllowed: true,

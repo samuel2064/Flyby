@@ -1,7 +1,7 @@
 {
   "name": "Flyby",
   "short_name": "Flyby",
-  "description": "Live security wait times at every airport checkpoint",
+  "description": "Airport security checkpoint wait times, reported by travelers",
   "theme_color": "#0ea5e9",
   "background_color": "#ffffff",
   "display": "standalone",
