@@ -11,6 +11,10 @@ import NotFound from './pages/NotFound'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Profile from './pages/Profile'
+import About from './pages/About'
+import Privacy from './pages/Privacy'
+import Terms from './pages/Terms'
+import Contact from './pages/Contact'
 import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 import { OnboardingFlow } from './onboarding/OnboardingFlow'
@@ -156,6 +160,10 @@ function App() {
             <Route path="/airport/:code" element={<AirportRedirectRoute />} />
             <Route path="/airports/:code" element={<AirportDetailRoute />} />
             <Route path="/checkpoint/:id" element={<Checkpoint />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/contact" element={<Contact />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </ErrorBoundary>
@@ -164,7 +172,21 @@ function App() {
         data-testid="app-footer"
         className="mt-10 pb-6 text-center text-xs text-slate-500"
       >
-        Flyby — crowdsourced airport security wait times
+        <p>Flyby — crowdsourced airport security wait times</p>
+        <nav aria-label="Site information" className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">
+          <Link to="/about" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+            About
+          </Link>
+          <Link to="/privacy" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+            Privacy
+          </Link>
+          <Link to="/terms" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+            Terms
+          </Link>
+          <Link to="/contact" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+            Contact
+          </Link>
+        </nav>
       </footer>
       </ReportSheetProvider>
     </div>
