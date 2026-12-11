@@ -1,4 +1,5 @@
 import type { AirportForecastEntry } from '../api/forecasts'
+import { MIN_REPORTS_FOR_STATS } from './dashboard'
 
 // Quietest upcoming local hour at a checkpoint, from the batch forecast
 // endpoint (GET /api/airports/:code/forecasts, bestHours[0] is the API's
@@ -30,6 +31,12 @@ export function buildBestByCheckpoint(
   if (Array.isArray(forecasts)) {
     for (const forecast of forecasts) {
       if (!forecast || typeof forecast.name !== 'string') continue
+      if (
+        typeof forecast.sampleCount !== 'number' ||
+        forecast.sampleCount < MIN_REPORTS_FOR_STATS
+      ) {
+        continue
+      }
       const best = Array.isArray(forecast.bestHours) ? forecast.bestHours[0] : undefined
       if (
         !best ||

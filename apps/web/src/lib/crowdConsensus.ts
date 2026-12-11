@@ -1,4 +1,5 @@
 import type { AirportForecastEntry } from '../api/forecasts'
+import { MIN_REPORTS_FOR_STATS } from './dashboard'
 
 // Crowd consensus line on checkpoint cards. Sampled from the SAME batched
 // forecast payload the chips use (currentConsensusMinutes, 6h recency-
@@ -28,7 +29,7 @@ export function buildConsensusByCheckpoint(
         !Number.isFinite(minutes) ||
         minutes < 0 ||
         typeof samples !== 'number' ||
-        samples < 1
+        samples < MIN_REPORTS_FOR_STATS
       ) {
         continue
       }

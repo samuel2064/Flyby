@@ -20,6 +20,9 @@ import {
 import { AirportCheckpoints } from './AirportCheckpoints'
 import { FreshnessBadge } from './FreshnessBadge'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
+import { useForecasts } from '../hooks/useForecasts'
+import { buildBestByCheckpoint } from '../lib/forecastChip'
+import { buildConsensusByCheckpoint } from '../lib/crowdConsensus'
 
 interface AirportDetailProps {
   // Summary row carries latestReportedAt (stats endpoint does not) - needed
@@ -76,6 +79,12 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
   // freshest one per checkpoint on the client.
   const [checkpointRows, setCheckpointRows] = useState<WaitTime[]>([])
   const [checkpointState, setCheckpointState] = useState<CheckpointState>('loading')
+  const { forecasts, loading: forecastsLoading } = useForecasts(code, null)
+  const bestByCheckpoint = useMemo(() => buildBestByCheckpoint(forecasts), [forecasts])
+  const consensusByCheckpoint = useMemo(
+    () => buildConsensusByCheckpoint(forecasts),
+    [forecasts],
+  )
   const online = useOnlineStatus()
 
   // Initial load: retry with backoff on network-level failures (cold start),
@@ -194,6 +203,9 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
       <AirportCheckpoints
         airportCode={code}
         entries={checkpointEntries}
+        bestByCheckpoint={bestByCheckpoint}
+        consensusByCheckpoint={consensusByCheckpoint}
+        forecastsLoading={forecastsLoading}
         loading={checkpointState === 'loading'}
         offline={checkpointState === 'offline'}
         error={checkpointState === 'error'}

@@ -443,6 +443,18 @@ test('computeForecast with no reports returns an empty forecast, never fabricate
   assert.deepEqual(core.bestHours, []);
 });
 
+test('computeForecast suppresses predictions and best hours below the 5-report minimum', () => {
+  const now = new Date();
+  const hour = (now.getUTCHours() + 20) % 24;
+  const waitTimes = [10, 20, 30, 40].map((minutes) => reportAt(2, hour, minutes));
+  const core = computeForecast('UTC', waitTimes, 24);
+
+  assert.equal(core.sampleCount, 4);
+  assert.equal(core.overallAverageMinutes, 25);
+  assert.deepEqual(core.predictions, []);
+  assert.deepEqual(core.bestHours, []);
+});
+
 test('computeForecast bucketizes hour-of-day history in the airport timezone', () => {
   // Deterministic upcoming hours (same trick as the monorepo suite): reports
   // at (now+20)%24 and (now+21)%24 two days ago always fall inside horizon=24
@@ -498,6 +510,8 @@ test('computeForecast blends live consensus into the imminent slots without doub
   const waitTimes = [
     // History at the current hour: the live reports must NOT add to this bucket.
     reportAt(2, currentHour, 50),
+    reportAt(2, currentHour, 50),
+    reportAt(2, currentHour, 50),
     // Two fresh identical live reports (within the 60-minute window) -> exact
     // live consensus of 100.
     { minutes: 100, reportedAt: new Date(Date.now() - 5 * 60 * 1000) },
@@ -509,17 +523,17 @@ test('computeForecast blends live consensus into the imminent slots without doub
   assert.equal(core.currentConsensusMinutes, 100); // only live reports are within 6h
 
   const [slot0, slot1, slot2] = core.predictions;
-  // Slot 0 (current hour): 60% live + 40% pattern. Pattern = 50 (the single
-  // history report; the live reports were excluded from the bucket).
+  // Slot 0 (current hour): 60% live + 40% pattern. Pattern = 50 (the history
+  // reports; the live reports were excluded from the bucket).
   assert.equal(slot0.source, 'blended');
   assert.equal(slot0.predictedMinutes, 80); // round(0.6*100 + 0.4*50)
-  assert.equal(slot0.sampleCount, 1); // no double-count: history only
-  assert.equal(slot0.confidence, 0.3); // min(1, (1 pattern + 2 live)/10)
+  assert.equal(slot0.sampleCount, 3); // no double-count: history only
+  assert.equal(slot0.confidence, 0.5); // min(1, (3 pattern + 2 live)/10)
 
   // Slot 1 (next hour): 30% live + 70% pattern. No history at that hour, so
-  // the pattern is the overall average (50+100+100)/3 = 83.3.
+  // the pattern is the overall average (50+50+50+100+100)/5 = 70.
   assert.equal(slot1.source, 'blended');
-  assert.equal(slot1.predictedMinutes, 88); // round(0.3*100 + 0.7*83.33)
+  assert.equal(slot1.predictedMinutes, 79); // round(0.3*100 + 0.7*70)
 
   // Slot 2 onward: pure pattern. No history there -> fallback, never blended.
   assert.equal(slot2.source, 'fallback');
@@ -1419,11 +1433,11 @@ test('computeWaitStats buckets by airport-local hour and day-of-week', () => {
   // 2026-01-05T20:30Z is Mon 15:30 in America/New_York (UTC-5): it must land
   // in hour 15 / Monday, not the UTC-facing hour 20.
   const report = { minutes: 30, reportedAt: new Date('2026-01-05T20:30:00Z') };
-  const stats = computeWaitStats('America/New_York', [report]);
-  assert.equal(stats.byHourOfDay[15].sampleSize, 1);
+  const stats = computeWaitStats('America/New_York', [report, report, report, report, report]);
+  assert.equal(stats.byHourOfDay[15].sampleSize, 5);
   assert.equal(stats.byHourOfDay[15].averageMinutes, 30);
   assert.equal(stats.byHourOfDay[20].sampleSize, 0);
-  assert.equal(stats.byDayOfWeek[1].sampleSize, 1, 'Monday');
+  assert.equal(stats.byDayOfWeek[1].sampleSize, 5, 'Monday');
   for (const day of stats.byDayOfWeek) {
     if (day.day !== 1) assert.equal(day.sampleSize, 0);
   }
@@ -1439,8 +1453,8 @@ test('computeWaitStats suppresses percentiles below the 5-report minimum (P0 Fin
   assert.equal(stats.overall.averageMinutes, 7, 'observed average is still reported');
   assert.equal(stats.overall.p50Minutes, null, 'no percentile aggregates below the minimum');
   assert.equal(stats.overall.p90Minutes, null);
-  assert.ok(stats.byHourOfDay.every((b) => b.p50Minutes === null && b.p90Minutes === null));
-  assert.ok(stats.byDayOfWeek.every((b) => b.p50Minutes === null && b.p90Minutes === null));
+  assert.ok(stats.byHourOfDay.every((b) => b.averageMinutes === null && b.p50Minutes === null && b.p90Minutes === null));
+  assert.ok(stats.byDayOfWeek.every((b) => b.averageMinutes === null && b.p50Minutes === null && b.p90Minutes === null));
 });
 
 test('computeWaitStats with no reports returns empty buckets, never fabricated values', () => {

@@ -112,6 +112,9 @@ describe('TIR-2041: the drill view renders the checkpoint cards', () => {
   it('mounts the checkpoint list on the airport detail route', () => {
     expect(airportDetailSource).toContain('AirportCheckpoints')
     expect(airportDetailSource).toContain('getWaitTimes')
+    expect(airportDetailSource).toContain('useForecasts')
+    expect(airportCheckpointsSource).toContain('bestByCheckpoint')
+    expect(airportCheckpointsSource).toContain('consensusByCheckpoint')
   })
 
   it('renders a reported checkpoint with the card that carries the 4-hour history', () => {

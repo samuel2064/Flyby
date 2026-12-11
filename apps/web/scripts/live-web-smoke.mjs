@@ -20,6 +20,41 @@ const BASE = process.env.LIVE_WEB_URL || 'https://flyby-web.onrender.com'
 const REQUIRE_DEPLOYED_CONTRACT = process.env.LIVE_WEB_REQUIRE_DEPLOYED_CONTRACT === 'true'
 const ATTEMPTS = 3
 const ATTEMPT_DELAY_MS = 45_000
+const SEA_FORECAST_FIXTURE = {
+  data: {
+    airportCode: 'SEA',
+    airportName: 'Seattle-Tacoma International Airport',
+    timezone: 'America/Los_Angeles',
+    historyDays: 30,
+    horizon: 12,
+    forecasts: [
+      {
+        checkpointId: 'ck-sea-main',
+        code: null,
+        name: 'Main',
+        terminal: null,
+        timezone: 'America/Los_Angeles',
+        sampleCount: 5,
+        overallAverageMinutes: 12,
+        currentConsensusMinutes: 12,
+        liveConsensusMinutes: 12,
+        predictions: [
+          {
+            hour: 6,
+            forecastFor: '2026-12-10T14:00:00.000Z',
+            predictedMinutes: 7,
+            confidence: 0.5,
+            sampleCount: 5,
+            source: 'pattern',
+          },
+        ],
+        bestHours: [
+          { hour: 6, forecastFor: '2026-12-10T14:00:00.000Z', predictedMinutes: 7 },
+        ],
+      },
+    ],
+  },
+}
 
 const fail = (msg) => {
   console.error(`::error::${msg}`)
@@ -155,6 +190,15 @@ async function attempt(n) {
   const browser = await chromium.launch()
   const errors = []
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  let seaForecastRequests = 0
+  await page.route('**/api/airports/SEA/forecasts*', async (route) => {
+    seaForecastRequests += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(SEA_FORECAST_FIXTURE),
+    })
+  })
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
 
@@ -249,6 +293,15 @@ async function attempt(n) {
         fail(`chip text off-contract: ${JSON.stringify(text)}`)
       }
     }
+    if (REQUIRE_DEPLOYED_CONTRACT) {
+      if (seaForecastRequests !== 1) {
+        fail(`SEA drill view made ${seaForecastRequests} forecast requests (expected exactly 1)`)
+      }
+      if (chips < 1) fail('SEA drill view rendered no best-time chip for the 5-report fixture')
+      const consensus = await page.locator('[data-testid="crowd-consensus-line"]').count()
+      if (consensus < 1) fail('SEA drill view rendered no crowd-consensus line for the 5-report fixture')
+    }
+    await page.unroute('**/api/airports/SEA/forecasts*')
 
     // Zero unsupported-airport gap: ATL search yields a result and the drill
     // view it opens carries a working Report entry point (first report

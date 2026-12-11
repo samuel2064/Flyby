@@ -1,4 +1,6 @@
 import type { AirportCheckpointEntry } from '../lib/airportCheckpoints'
+import type { BestHourLookup } from '../lib/forecastChip'
+import type { ConsensusLookup } from '../lib/crowdConsensus'
 import { countReported } from '../lib/airportCheckpoints'
 import { CheckpointCard } from './CheckpointCard'
 import { SkeletonCard } from './SkeletonCard'
@@ -6,6 +8,9 @@ import { SkeletonCard } from './SkeletonCard'
 interface AirportCheckpointsProps {
   airportCode: string
   entries: AirportCheckpointEntry[]
+  bestByCheckpoint: BestHourLookup
+  consensusByCheckpoint: ConsensusLookup
+  forecastsLoading: boolean
   loading: boolean
   offline: boolean
   error: boolean
@@ -26,6 +31,9 @@ interface AirportCheckpointsProps {
 export function AirportCheckpoints({
   airportCode,
   entries,
+  bestByCheckpoint,
+  consensusByCheckpoint,
+  forecastsLoading,
   loading,
   offline,
   error,
@@ -122,10 +130,9 @@ export function AirportCheckpoints({
                 key={entry.name.toLowerCase()}
                 waitTime={entry.waitTime}
                 onReport={onReport}
-                // No forecast call on this route: the drill view polls one
-                // endpoint per cycle, and a chip that never has data would
-                // only add a request (and a skeleton that never resolves).
-                bestLoading={false}
+                best={bestByCheckpoint.bestFor(entry.waitTime.checkpoint)}
+                bestLoading={forecastsLoading}
+                consensus={consensusByCheckpoint.consensusFor(entry.waitTime.checkpoint)}
               />
             ) : (
               <EmptyCheckpointCard
