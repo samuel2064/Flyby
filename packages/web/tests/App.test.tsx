@@ -70,3 +70,27 @@ describe("App global footer (TIR-366)", () => {
     expect(screen.getByTestId("app-footer")).toBeDefined();
   });
 });
+
+describe("Reporter route deduplication (TIR-2018, P2 finding 19)", () => {
+  it("redirects the legacy /reporter route to the single /join reporter page", () => {
+    render(
+      <TestMemoryRouter initialEntries={["/reporter"]}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </TestMemoryRouter>
+    );
+    expect(document.getElementById("join-heading")).not.toBeNull();
+  });
+
+  it("serves the reporter landing page on /join", () => {
+    render(
+      <TestMemoryRouter initialEntries={["/join"]}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </TestMemoryRouter>
+    );
+    expect(document.getElementById("join-heading")).not.toBeNull();
+  });
+});

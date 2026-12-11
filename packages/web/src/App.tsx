@@ -179,6 +179,10 @@ function App() {
             />
             <Route path="/search" element={<Search />} />
             <Route path="/join" element={<Join />} />
+            {/* TIR-2018 (P2 finding 19): the legacy build served the reporter
+                view on both /join and /reporter. One canonical reporter
+                route only — /reporter redirects to /join. */}
+            <Route path="/reporter" element={<Navigate to="/join" replace />} />
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/login" element={<Login />} />

@@ -220,6 +220,8 @@ function App() {
             />
             <Route path="/search" element={<Search />} />
             <Route path="/join" element={<Join />} />
+            {/* TIR-2018 (P2 finding 19): legacy duplicate reporter route — one canonical /join only. */}
+            <Route path="/reporter" element={<Navigate to="/join" replace />} />
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/login" element={<Login />} />
