@@ -155,13 +155,80 @@ Migration rules baked into the mapper (none fabricate data):
   rate limiting survive without inventing real users.
 - Airports missing required `country`/`timezone` are skipped-and-counted.
 
+### Seed modes (deploy safety)
+
+`prisma/seed.ts` used to wipe `waitTimes`, `checkpoints`, `airports` and
+`users` on every run and to write two synthetic wait-time rows per checkpoint.
+Run from `packages/api` as a staging deploy's `preDeployCommand`, that means
+every deploy of the candidate destroyed the rows `migrate:deploy-data` had
+imported from prod (FK cascade) and re-injected fake reports into the
+environment that has to mirror prod. The modes are now explicit:
+
+| Mode | Wipes rows | Writes synthetic wait times | Use |
+|---|---|---|---|
+| (default) | no | only when the database holds no wait times at all | local dev, safe deploys |
+| `--reset` | wait times, checkpoints, airports, users | yes | E2E / disposable local DBs |
+| `--catalog-only` | no | never | deployed staging/candidate (`render.yaml` `preDeployCommand`) |
+| `--synthetic-reports` | no | yes, forced | isolated QA data on request |
+
+The staging service's `preDeployCommand` now runs
+`npx tsx prisma/seed.ts --catalog-only`, so a deploy can no longer delete
+migrated prod rows or add fake reports to the candidate.
+
+### Observed baseline (2026-12-11, S1 contract compare)
+
+Read-only probes against the live environments before the data-parity run:
+
+- Prod (`flyby-api.onrender.com`): **1** wait report — SEA, `rpt_1796479471142_c10ddc3e`,
+  7 min, observed 2026-12-05. `/api/airports/SEA` returns the flat deploy shape
+  (`{"id":"apt-sea", ...}`), `/api/checkpoints?airport=SEA` returns the five
+  checkpoint names.
+- Staging (`flyby-api-staging.onrender.com`): **416** wait reports across all
+  51 airports (8 rows per checkpoint, UUID ids, `Checkpoint A`/`Main`
+  checkpoint names, `reportedAt` stamped at deploy time) — synthetic seed rows.
+  `/api/airports/SEA` returns the monorepo shape (`{"data":{ ... }}`, UUID ids,
+  coded checkpoints).
+- Contract compare (`scripts/contract-compare.mjs`, 32 probes): **0 failures,
+  17 approved/known divergences** with the approved-divergence ledger loaded,
+  18 known with `--full` (byte-compare). The one behavioural difference that
+  the ledger did not describe accurately is
+  `GET /api/notifications/preferences/:userId`: prod answers `404
+  {"error":"not_found"}`, the candidate answers `200` with default preferences
+  (a superset behaviour, not a loss).
+
+### Target preparation before the copy
+
+The candidate database must hold **only** the airport catalog before the copy,
+otherwise the synthetic rows and the seeded coded checkpoints (`CHK-MAIN`, `N`,
+`S`, ...) survive alongside the migrated prod rows and the per-airport count
+parity gate can never pass:
+
+```bash
+cd packages/api
+# 1. wipe synthetic rows + seeded checkpoints, keep a canonical 51-airport catalog
+npx tsx prisma/seed.ts --reset --catalog-only
+# 2. copy prod rows (prod is read-only here; the candidate is the write target)
+DEPLOY_DATABASE_URL="<deploy-prod-pg>" DATABASE_URL="<staging-pg>" npm run migrate:deploy-data
+```
+
+`--reset --catalog-only` deletes wait times, checkpoints, airports and users and
+re-creates the airport catalog only (no checkpoints, no synthetic reports), so
+step 2 brings every checkpoint and report straight from prod. The migrated
+checkpoint rows carry a derived `code` (`main`, `north-checkpoint`, ...) while
+prod's own checkpoint rows have `code: null` and `terminal: null`; that
+difference is visible in `forecasts` / `wait-stats` payloads and is recorded in
+`scripts/approved-divergences.json`.
+
 Load sequence:
 
 1. **Get the deploy repo's prod schema dump** (CTO, TIR-336) to confirm the
    column list above against the live database before the run.
-2. Seed staging (airports/checkpoints incl. `Main Checkpoint` rows) →
+2. Seed staging (airports/checkpoints incl. `Main` checkpoint rows) →
    then load deploy airports/checkpoints, then wait reports, then flags —
-   with a counts-per-stage report at each step.
+   with a counts-per-stage report at each step. The target must be prepared
+   with `prisma/seed.ts --reset --catalog-only` first (see "Target
+   preparation before the copy") so no synthetic row or seeded checkpoint
+   survives the copy.
 3. Verify per-airport counts against prod (`SELECT airport, count(*)` on
    both). That parity check is the gate.
 4. **Dual-write window** (alternative if cutover risk is judged too high):

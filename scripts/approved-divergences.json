@@ -11,7 +11,7 @@
     },
     {
       "routePattern": "^/api/wait-times$",
-      "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Wrapping differs from the native monorepo GET /api/wait-times didn't exist pre-M1. Row population is live-data dependent (a fresh candidate DB legitimately serves fewer rows). 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
     },
     {
       "routePattern": "^/api/health$",
@@ -31,7 +31,7 @@
     },
     {
       "routePattern": "^/api/notifications/preferences/[^/]+$",
-      "note": "Per-user prefs defaults are byte-equal modulo the row's self-generated updatedAt; time-variant by construction."
+      "note": "Behavioural difference (measured 2026-12-11): prod answers 404 {\"error\":\"not_found\"} for an unknown user id, the candidate answers 200 with the default preference set (superset behaviour, no data loss). The QA corpus accepts both status codes; the candidate behaviour is a deliberate product improvement, not a regression."
     },
     {
       "routePattern": "^/api/wait-times/summary$",
@@ -43,11 +43,11 @@
     },
     {
       "routePattern": "^/api/airports/[^/]+/forecasts$",
-      "note": "Checkpoint row values (checkpointId, code, terminal) mirror the source DB: prod rows carry ck-* slug ids and null code/terminal; a freshly seeded candidate DB has UUID ids and coded checkpoints. The M2 data-migration CLI preserves deploy checkpoint ids, so the post-migration candidate byte-matches. Response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal."
+      "note": "Checkpoint row values come from the DB: prod rows carry ck-* slug ids with code:null and terminal:null; the candidate carries derived codes (main, north-checkpoint, ...) after migrate:deploy-data and UUID ids on a freshly seeded DB. terminal mirrors the source row (null on prod checkpoints). The response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal; the code field stays divergent by design."
     },
     {
       "routePattern": "^/api/checkpoints/[^/]+/predict$",
-      "note": "Same checkpoint-row data dependency as forecasts: checkpointId/code/terminal come from the DB and converge after migrate:deploy-data (deploy ids preserved). Contract (status, shape, no fabricated stats) enforced by probe predicates."
+      "note": "Same checkpoint-row data dependency as forecasts: checkpointId/code/terminal come from the DB (checkpointId is normalized to #instance#, code is derived post-migration and terminal mirrors prod's null). Contract (status, shape, no fabricated stats) enforced by probe predicates."
     }
   ]
 }
