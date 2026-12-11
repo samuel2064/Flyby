@@ -386,6 +386,8 @@ describe("Airport page", () => {
         json: () => Promise.resolve(mockAirportData),
       });
     });
+    // TIR-2019: no preselected wait — the reporter must pick one explicitly.
+    fireEvent.click(within(dialog).getByRole("radio", { name: /^15$/ }));
     fireEvent.click(within(dialog).getByText("Submit report"));
 
     await waitFor(() => {

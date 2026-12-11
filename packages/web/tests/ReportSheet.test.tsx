@@ -39,6 +39,18 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
     expect(button).toBeDisabled()
   })
 
+  it('preselects no wait time and disables submit until one is picked (TIR-2019)', () => {
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+    // No preset radio is checked on open — no biased default.
+    for (const radio of screen.getAllByRole('radio', { name: /^\d+$/ })) {
+      expect(radio).toHaveAttribute('aria-checked', 'false')
+    }
+    expect(screen.getByRole('button', { name: /Pick a wait time/i })).toBeDisabled()
+    // Picking a wait enables submit.
+    fireEvent.click(screen.getByRole('radio', { name: /^15$/ }))
+    expect(screen.getByRole('button', { name: /Submit report/i })).toBeEnabled()
+  })
+
   it('submits a report and calls onReported', async () => {
     globalThis.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
@@ -130,10 +142,13 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
     // Select a non-default preset
     fireEvent.click(screen.getByRole('radio', { name: /^120$/ }))
 
-    // Toggle closed then open via prop; form should reset to default preset 15.
+    // Toggle closed then open via prop; form should reset to no selection (TIR-2019).
     rerender(<ReportSheet open={false} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
     rerender(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
 
-    expect(screen.getByRole('radio', { name: /^15$/ })).toHaveAttribute('aria-checked', 'true')
+    for (const radio of screen.getAllByRole('radio', { name: /^\d+$/ })) {
+      expect(radio).toHaveAttribute('aria-checked', 'false')
+    }
+    expect(screen.getByRole('button', { name: /Pick a wait time/i })).toBeDisabled()
   })
 })

@@ -34,7 +34,9 @@ export function ReportSheet({
 }: ReportSheetProps) {
   const options = checkpointOptions(airportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
-  const [minutes, setMinutes] = useState<number>(15)
+  // TIR-2019 (P2 finding 20): no preselected wait value — the reporter must
+  // explicitly pick the wait they stood, otherwise reports skew to the default.
+  const [minutes, setMinutes] = useState<number | null>(null)
   const [customMinutes, setCustomMinutes] = useState<string>('')
   const [customError, setCustomError] = useState<string | null>(null)
   const [isCustom, setIsCustom] = useState(false)
@@ -48,7 +50,7 @@ export function ReportSheet({
 
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
-  const canSubmit = canSubmitReport(activeCheckpoint)
+  const canSubmit = canSubmitReport(activeCheckpoint) && minutes !== null
 
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -105,7 +107,7 @@ export function ReportSheet({
     const wasOpen = prevOpen.current
     prevOpen.current = open
     if (!open || wasOpen) return
-    setMinutes(15)
+    setMinutes(null)
     setCustomMinutes('')
     setIsCustom(false)
     setLane('standard')
@@ -118,7 +120,10 @@ export function ReportSheet({
     setCustomMinutes(value)
     setCustomError(null)
     const v = parseInt(value, 10)
-    if (value === '') return
+    if (value === '') {
+      setMinutes(null)
+      return
+    }
     if (isNaN(v) || v < 1 || v > CUSTOM_MAX_MINUTES) {
       setCustomError(`Enter 1–${CUSTOM_MAX_MINUTES} minutes`)
       return
@@ -127,7 +132,7 @@ export function ReportSheet({
   }, [])
 
   const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return
+    if (!canSubmit || minutes === null) return
     setSubmitting(true)
     setError(null)
     setCustomError(null)
@@ -157,7 +162,7 @@ export function ReportSheet({
     }
   }, [canSubmit, airportCode, activeCheckpoint, minutes, lane, onReported, onClose])
 
-  const level: WaitLevel = waitLevel(minutes)
+  const level: WaitLevel | null = minutes === null ? null : waitLevel(minutes)
 
   if (!open) return null
 
@@ -334,7 +339,13 @@ export function ReportSheet({
               </div>
             </fieldset>
             <p className="mt-3 text-xs text-slate-500">
-              Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+              {level === null ? (
+                'Pick a wait time to see the estimated traffic level'
+              ) : (
+                <>
+                  Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+                </>
+              )}
             </p>
             {error && (
               <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-900">
@@ -362,7 +373,9 @@ export function ReportSheet({
                   ? formatWaitMessage(secondsLeft)
                   : canSubmit
                     ? 'Submit report'
-                    : 'Pick a checkpoint first'}
+                    : canSubmitReport(activeCheckpoint)
+                      ? 'Pick a wait time'
+                      : 'Pick a checkpoint first'}
             </button>
           </>
         )}
