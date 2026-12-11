@@ -18,6 +18,7 @@ import { chromium } from 'playwright'
 
 const BASE = process.env.LIVE_WEB_URL || 'https://flyby-web.onrender.com'
 const REQUIRE_DEPLOYED_CONTRACT = process.env.LIVE_WEB_REQUIRE_DEPLOYED_CONTRACT === 'true'
+const HISTORY_ENDPOINT = /\/api\/checkpoints\/[^/]+\/history/
 const ATTEMPTS = 3
 const ATTEMPT_DELAY_MS = 45_000
 const SEA_FORECAST_FIXTURE = {
@@ -294,6 +295,10 @@ async function attempt(n) {
   const errors = []
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   let seaForecastRequests = 0
+  // The TIR-2040 history-failure check aborts the history request on purpose
+  // so the error state can be proven; the browser logs that deliberate network
+  // failure as a console error.
+  let deliberateAbortActive = false
   await page.route('**/api/airports/SEA/forecasts*', async (route) => {
     seaForecastRequests += 1
     await route.fulfill({
@@ -302,7 +307,16 @@ async function attempt(n) {
       body: JSON.stringify(SEA_FORECAST_FIXTURE),
     })
   })
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return
+    const location = m.location()?.url ?? ''
+    // The TIR-2040 history-failure check aborts the history request on purpose
+    // so the error state can be proven. Chromium logs that deliberate network
+    // failure as a resource error, which is the check doing it - not the app -
+    // so it must not fail the smoke.
+    if (deliberateAbortActive && HISTORY_ENDPOINT.test(location)) return
+    errors.push(m.text())
+  })
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
   // TIR-2035: request accounting for the polling contract.
   const apiRequests = []
@@ -414,6 +428,7 @@ async function attempt(n) {
         // of an endless loading skeleton. Force the request to fail, reopen the
         // panel and require the error state.
         await page.route('**/api/checkpoints/*/history*', (route) => route.abort('failed'))
+        deliberateAbortActive = true
         try {
           const hideHistory = page.getByRole('button', { name: 'Hide history' })
           if (await hideHistory.count()) await hideHistory.first().click()
@@ -427,6 +442,7 @@ async function attempt(n) {
           }
         } finally {
           await page.unroute('**/api/checkpoints/*/history*')
+          deliberateAbortActive = false
         }
         console.log('  4-hour history: terminal state reached, API failure shows the error state')
       }
@@ -565,7 +581,7 @@ async function attempt(n) {
       await page.fill('#airport-search', 'SEA')
       await page.click('#airport-option-0', { timeout: 15_000 })
       await page.waitForURL(/\/airports?\/SEA$/, { timeout: 15_000 })
-      await page.getByText('You are offline.', { exact: false }).waitFor({
+      await page.getByText(/You (appear to be|are) offline\./i).first().waitFor({
         state: 'visible',
         timeout: 30_000,
       })
