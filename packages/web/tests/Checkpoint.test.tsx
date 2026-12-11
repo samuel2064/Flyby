@@ -532,19 +532,27 @@ describe("Checkpoint page", () => {
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("Failed to load history.")).toBeDefined();
+      expect(screen.getByTestId("history-error-state")).toBeDefined();
     });
+    expect(screen.getByText("Could not load history right now.")).toBeDefined();
+    const retry = screen.getByRole("button", { name: /try again/i });
+    expect(retry.className).toContain("min-h-11");
   });
 
-  it("shows 'No history data available' when history is empty", async () => {
+  it("replaces the empty chart with a useful explanation and report CTA (P1 Finding 10)", async () => {
     const emptyHistoryData = { data: [] };
     mockFetchSuccess(mockCheckpointData, emptyHistoryData);
 
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("No history data available.")).toBeDefined();
+      expect(screen.getByTestId("history-empty-state")).toBeDefined();
     });
+    expect(screen.getByText(/No reports in the last 6 hours/i)).toBeDefined();
+    expect(screen.queryByText("No history data available.")).toBeNull();
+    const cta = screen.getByRole("button", { name: /report the wait at this checkpoint/i });
+    expect(cta.className).toContain("min-h-11");
+    expect(cta.className).toContain("bg-brand-500");
   });
 
   it("shows a fallback dash when source is null", async () => {

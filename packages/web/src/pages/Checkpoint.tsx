@@ -141,6 +141,7 @@ export default function Checkpoint() {
     data: historyData,
     loading: historyLoading,
     error: historyError,
+    refetch: historyRefetch,
   } = useApi<HistoryPoint[]>(
     id ? `/api/checkpoints/${id}/history?hours=${historyHours}` : null,
     [id, historyHours]
@@ -422,9 +423,35 @@ onClick={() => openReportSheet(data.airportCode)}
         {historyLoading ? (
           <SkeletonCard className="mt-4 h-64" />
         ) : historyError ? (
-          <p className="mt-4 text-sm text-red-600">Failed to load history.</p>
+          <div data-testid="history-error-state" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-center">
+            <p className="text-sm font-semibold text-red-700">Could not load history right now.</p>
+            <p className="mt-1 text-xs text-red-600">Your report still works — only the chart needs the network.</p>
+            <button
+              type="button"
+              onClick={() => historyRefetch()}
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 transition hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-500"
+            >
+              Try again
+            </button>
+          </div>
         ) : chartData.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-600">No history data available.</p>
+          // P1 Finding 10: an empty chart gets a useful explanation, not a
+          // bare "no data" line — say why there is nothing to chart and give
+          // the traveler the one action that fixes it.
+          <div data-testid="history-empty-state" className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
+            <p className="text-sm font-semibold text-slate-900">No reports in the last {historyHours} hours</p>
+            <p className="mt-1 text-xs text-slate-600">
+              Nobody has reported a wait at this checkpoint in this window, so there is no chart to show.
+              A report takes about 10 seconds and is what keeps Flyby useful for everyone.
+            </p>
+            <button
+              type="button"
+              onClick={() => openReportSheet(data.airportCode, data.name)}
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              Report the wait at this checkpoint
+            </button>
+          </div>
         ) : (
           <>
             <div className="mt-4">
