@@ -356,6 +356,35 @@ async function attempt(n) {
           },
           { timeout: 30_000 },
         )
+        // TIR-2040: the panel must settle on a terminal state (chart, empty,
+        // offline or error) - never linger on the loading skeleton.
+        const terminalStates = await page
+          .locator(
+            '[data-testid="wait-history-chart"], [data-testid="wait-history-empty"], [data-testid="wait-history-error"], [data-testid="wait-history-offline"]',
+          )
+          .count()
+        if (terminalStates < 1) {
+          fail('4-hour history never reached a terminal state (chart, empty, offline or error)')
+        }
+        // TIR-2040: a failing history API must surface the error state instead
+        // of an endless loading skeleton. Force the request to fail, reopen the
+        // panel and require the error state.
+        await page.route('**/api/checkpoints/*/history*', (route) => route.abort('failed'))
+        try {
+          const hideHistory = page.getByRole('button', { name: 'Hide history' })
+          if (await hideHistory.count()) await hideHistory.first().click()
+          await page.getByRole('button', { name: '4-hour history' }).first().click()
+          await page.waitForSelector('[data-testid="wait-history-error"]', {
+            state: 'visible',
+            timeout: 30_000,
+          })
+          if (await page.locator('[data-testid="wait-history-loading"]').count()) {
+            fail('4-hour history stayed in the loading state after the API failed')
+          }
+        } finally {
+          await page.unroute('**/api/checkpoints/*/history*')
+        }
+        console.log('  4-hour history: terminal state reached, API failure shows the error state')
       }
       console.log(
         `  SEA checkpoints: ${checkpointCards} card(s), ${historyButtons} history button(s)`,
@@ -427,6 +456,24 @@ async function attempt(n) {
         fail(`plural airport deep link rendered "${detailHeading}" instead of JFK`)
       }
       console.log('  deep link /airports/JFK renders the JFK detail view')
+
+      // TIR-2040: an unknown airport code must render the airport not-found
+      // page - not the dashboard shell - and must offer a way back to search.
+      await page.goto(`${BASE}/airports/ZZZ`, { waitUntil: 'networkidle', timeout: 120_000 })
+      await page.waitForSelector('[data-testid="airport-not-found"]', {
+        state: 'visible',
+        timeout: 60_000,
+      })
+      const notFoundHeading =
+        (await page.locator('[data-testid="airport-not-found"] h1').textContent()) ?? ''
+      if (!notFoundHeading.includes('ZZZ')) {
+        fail(`unknown airport rendered "${notFoundHeading}" instead of a ZZZ not-found heading`)
+      }
+      await page.getByRole('button', { name: 'Search airports' }).click()
+      await page.waitForURL(/\/search$/, { timeout: 15_000 })
+      await page.waitForSelector('#airport-search', { state: 'visible', timeout: 30_000 })
+      console.log('  unknown airport /airports/ZZZ: not-found page with a return to search')
+
       await page.goto(BASE, { waitUntil: 'networkidle', timeout: 120_000 })
       await page.waitForSelector('#dashboard-filter', { state: 'visible', timeout: 60_000 })
     }

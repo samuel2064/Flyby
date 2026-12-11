@@ -24,13 +24,37 @@ export interface CheckpointHistoryResponse {
   }
 }
 
+export interface ParsedCheckpointHistory {
+  points: CheckpointHistoryPoint[]
+  reportCount: number
+}
+
+export function parseCheckpointHistoryResponse(response: unknown): ParsedCheckpointHistory {
+  const data = (response as { data?: unknown } | null)?.data
+  if (!data || typeof data !== 'object') {
+    throw new Error('Invalid history response')
+  }
+
+  const candidate = data as { history?: unknown; reportCount?: unknown }
+  if (!Array.isArray(candidate.history) || typeof candidate.reportCount !== 'number') {
+    throw new Error('Invalid history response')
+  }
+
+  return {
+    points: candidate.history as CheckpointHistoryPoint[],
+    reportCount: candidate.reportCount,
+  }
+}
+
 export function getCheckpointHistory(
   checkpointId: string,
   windowHours = 4,
   bucketMinutes = 30,
+  signal?: AbortSignal,
 ): Promise<CheckpointHistoryResponse> {
   const query = `?window=${windowHours}&bucket=${bucketMinutes}`
   return apiFetch<CheckpointHistoryResponse>(
     `/api/checkpoints/${encodeURIComponent(checkpointId)}/history${query}`,
+    { signal },
   )
 }
