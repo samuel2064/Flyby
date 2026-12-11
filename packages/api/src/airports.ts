@@ -3,6 +3,22 @@ import { prisma } from "./prisma";
 import { errorTotal } from "./metrics";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 
+export type AirportSearchRow = {
+  code: string;
+  name: string;
+  city: string | null;
+};
+
+export const matchesAirportQuery = (airport: AirportSearchRow, term: string): boolean => {
+  const needle = term.trim().toLowerCase();
+  if (!needle) return false;
+  return (
+    airport.code.toLowerCase().includes(needle) ||
+    airport.name.toLowerCase().includes(needle) ||
+    (airport.city ?? "").toLowerCase().includes(needle)
+  );
+};
+
 export const searchAirports = async (req: Request, res: Response) => {
   const { q, lat, lng, radiusMiles } = req.query;
 
@@ -66,30 +82,24 @@ export const searchAirports = async (req: Request, res: Response) => {
   }
 
   try {
-    const term = q.trim().toLowerCase();
+    const term = q.trim();
     const airports = await prisma.airport.findMany({
-      where: {
-        OR: [
-          { code: { contains: term } },
-          { name: { contains: term } },
-          { city: { contains: term } },
-        ],
-      },
       orderBy: [
         { code: "asc" },
       ],
-      take: 20,
     });
+
+    const matches = airports.filter((a) => matchesAirportQuery(a, term));
 
     // Boost exact code match to top
     const upperTerm = term.toUpperCase();
-    const sorted = airports.sort((a, b) => {
+    const sorted = matches.sort((a, b) => {
       const aExact = a.code === upperTerm ? 0 : 1;
       const bExact = b.code === upperTerm ? 0 : 1;
       return aExact - bExact;
     });
 
-    res.json({ data: sorted });
+    res.json({ data: sorted.slice(0, 20) });
     return;
   } catch (err) {
     console.error("searchAirports error:", err);
