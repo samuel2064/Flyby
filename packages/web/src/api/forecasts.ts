@@ -40,8 +40,12 @@ export interface AirportForecastsResponse {
   }
 }
 
-export function getAirportForecasts(airport: string): Promise<AirportForecastsResponse> {
+export function getAirportForecasts(
+  airport: string,
+  init?: RequestInit,
+): Promise<AirportForecastsResponse> {
   return apiFetch<AirportForecastsResponse>(
     `/api/airports/${encodeURIComponent(airport)}/forecasts`,
+    init,
   )
 }

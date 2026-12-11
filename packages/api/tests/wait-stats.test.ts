@@ -121,12 +121,27 @@ describe("computeWaitStats", () => {
     expect(stats.overall.p90Minutes).toBeNull();
     expect(stats.byHourOfDay).toHaveLength(24);
     expect(stats.byDayOfWeek).toHaveLength(7);
+    expect(stats.byHourOfDay.every((b) => b.averageMinutes === null)).toBe(true);
+    expect(stats.byDayOfWeek.every((b) => b.averageMinutes === null)).toBe(true);
     // Bucketing invariant (stable across UTC-hour rollovers mid-test): every
     // sample must land in exactly one hour bucket + one day bucket.
     const hourCount = stats.byHourOfDay.reduce((sum, b) => sum + b.sampleSize, 0);
     const dayCount = stats.byDayOfWeek.reduce((sum, b) => sum + b.sampleSize, 0);
     expect(hourCount).toBe(3);
     expect(dayCount).toBe(3);
+  });
+
+  it("reports full aggregate patterns at the 5-report minimum", () => {
+    const at = new Date("2026-01-05T12:00:00.000Z");
+    const stats = computeWaitStats("UTC", [10, 20, 30, 40, 50].map((minutes) => ({
+      minutes,
+      reportedAt: at,
+    })));
+    expect(stats.sampleSize).toBe(5);
+    expect(stats.overall.averageMinutes).toBe(30);
+    expect(stats.overall.p50Minutes).toBe(30);
+    expect(stats.byHourOfDay[12].averageMinutes).toBe(30);
+    expect(stats.byDayOfWeek[1].averageMinutes).toBe(30);
   });
 
   it("returns nulls (not fabricated zeros) where buckets have no samples", () => {
@@ -220,6 +235,8 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.overall.p90Minutes).toBeNull();
     expect(body.byHourOfDay).toHaveLength(24);
     expect(body.byDayOfWeek).toHaveLength(7);
+    expect(body.byHourOfDay.every((b: { averageMinutes: number | null }) => b.averageMinutes === null)).toBe(true);
+    expect(body.byDayOfWeek.every((b: { averageMinutes: number | null }) => b.averageMinutes === null)).toBe(true);
     expect(typeof body.generatedAt).toBe("string");
     expect(body.cacheTtlSeconds).toBe(300);
   });

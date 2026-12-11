@@ -105,14 +105,15 @@ function localHourOf(date: Date, fmt: Intl.DateTimeFormat): number {
 
 const DOW_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-// Minimum reports required before percentile aggregates are reported.
-// Below this threshold the API returns the observed average and sample size
-// only - percentiles derived from a handful of reports are misleading.
-// (P0 Finding 3.)
+// Minimum reports required before aggregate patterns are reported.
 export const MIN_REPORTS_FOR_STATS = 5;
 
 function suppressPercentiles(stats: BucketStats): BucketStats {
   return { ...stats, p50Minutes: null, p90Minutes: null };
+}
+
+function suppressPatterns(stats: BucketStats): BucketStats {
+  return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
 }
 
 // Per-airport aggregation. Every bucket is present in the output (24 hours,
@@ -141,11 +142,11 @@ export function computeWaitStats(timezone: string, reports: WaitReportInput[]): 
     overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
     })),
   };
 }
