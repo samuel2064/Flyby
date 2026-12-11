@@ -63,6 +63,10 @@ export function ReportSheet({
   const [error, setError] = useState<string | null>(null)
   const prevFocus = useRef<HTMLElement | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  // TIR-2017: one idempotency key per sheet opening. Every retry of the same
+  // submission (double-tap, network retry) reuses it, so the API dedupes;
+  // a fresh sheet opening mints a fresh key for a genuinely new report.
+  const clientReportIdRef = useRef<string>('')
 
   // The submitted value is always inside the supported range: a typed value
   // outside it is clamped, and an empty field falls back to the preset.
@@ -94,6 +98,10 @@ export function ReportSheet({
       setSubmitted(fresh.submitted)
       setError(fresh.error)
       setRateLimitUntil(fresh.rateLimitUntil)
+      clientReportIdRef.current =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `rpt-${Date.now()}-${Math.random().toString(36).slice(2)}`
     }
   }
 
@@ -173,6 +181,7 @@ export function ReportSheet({
         airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
         waitMinutes: activeMinutes,
+        clientReportId: clientReportIdRef.current || undefined,
       })
       setSubmitted(true)
       onReported()

@@ -29,6 +29,12 @@ model WaitTimeReport {
   reporter    String?
   createdAt   DateTime @default(now())
 
+  // Idempotency (TIR-2017): client-generated key for one logical report
+  // submission. A retried submit with the same key replays the original
+  // row instead of inserting a duplicate. Nullable + unique: legacy rows
+  // and keyless clients are unaffected.
+  clientReportId String? @unique
+
   // Moderation (TIR-325): durable abuse-flag state for the review queue.
   // moderationStatus: 'none' (default) | 'flagged' (awaiting review) |
   // 'hidden' (moderator-removed from public surfaces until cleared).
