@@ -20,6 +20,7 @@ import {
   SEVERITY_SPECS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
+import { CheckpointHistory } from './CheckpointHistory'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 import { useReportSheet } from '../contexts/ReportSheetContext'
 
@@ -253,7 +254,10 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
               const freshness = freshnessState(cp.latestReportedAt, hasData)
               const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
               return (
-                <li key={cp.id}>
+                <li
+                  key={cp.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500"
+                >
                   <Link
                     to={`/checkpoint/${cp.id}`}
                     aria-label={`${cp.name}${terminalText ? ` ${terminalText}` : ''}: ${
@@ -263,7 +267,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                           }, ${formatObservationTime(cp.latestReportedAt)} · reported ${age}`
                         : 'no reports yet, waiting for first report'
                     }. Open checkpoint.`}
-                    className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="block focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-2xl"
                   >
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-900">{cp.name}</span>
@@ -300,6 +304,13 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                       <span className="mt-1 block text-xs text-slate-500">No reports yet</span>
                     )}
                   </Link>
+                  {/* TIR-2128 M4 parity: per-checkpoint 4-hour history expander
+                      (ported from the deploy tree). Rendered outside the Link so
+                      there are no nested interactive elements. */}
+                  <CheckpointHistory
+                    checkpointId={cp.id}
+                    onReport={() => openReportSheet(code, cp.name)}
+                  />
                 </li>
               )
             })}

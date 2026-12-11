@@ -16,6 +16,7 @@ import {
 import { FreshnessBadge } from "../components/FreshnessBadge";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
 import NotifyToggle from "../components/NotifyToggle";
+import { CheckpointHistory } from "../components/CheckpointHistory";
 import { useReportSheet } from "../contexts/ReportSheetContext";
 
 interface CheckpointView {
@@ -294,7 +295,8 @@ export default function Airport() {
       <h3 className="text-lg font-semibold mb-3">Checkpoints</h3>
       <div className="space-y-3">
         {data.checkpoints.map((cp) => (
-          <div key={cp.id} className="bg-white rounded-lg shadow p-4 flex items-center justify-between gap-3">
+          <div key={cp.id} className="bg-white rounded-lg shadow p-4">
+            <div className="flex items-center justify-between gap-3">
             <div className="flex-1">
               <p className="font-semibold text-slate-900">{cp.name}</p>
               <p className="text-sm text-slate-600">Terminal {cp.terminal || "N/A"}</p>
@@ -325,6 +327,12 @@ export default function Airport() {
                 Report
               </button>
             </div>
+            </div>
+            {/* TIR-2128 M4 parity: per-checkpoint 4-hour history expander */}
+            <CheckpointHistory
+              checkpointId={cp.id}
+              onReport={() => openReportSheet(data.code, cp.name)}
+            />
           </div>
         ))}
       </div>
