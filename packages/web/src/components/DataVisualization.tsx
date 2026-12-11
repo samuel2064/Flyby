@@ -22,11 +22,18 @@ export function DataVisualization({
   void _options
   void _showLegend
   if (!data || data.length === 0) {
+    // P1 Finding 10: an empty chart explains itself; it never renders a
+    // pulsing skeleton that reads as "still loading" forever.
     return (
       <div
-        className={`w-full h-full animate-pulse bg-gray-200 dark:bg-slate-600 rounded`}
+        role="status"
+        className="w-full h-full flex items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800"
         style={{ width: typeof width === 'number' ? `${width}px` : width, height: typeof height === 'number' ? `${height}px` : height }}
-      />
+      >
+        <p className="px-4 text-center text-sm text-slate-600 dark:text-slate-300">
+          No data yet — this chart fills in as data becomes available.
+        </p>
+      </div>
     )
   }
 
@@ -57,11 +64,10 @@ export function DataVisualization({
           style={{ width: typeof width === 'number' ? `${width}px` : width, height: typeof height === 'number' ? `${height}px` : height }}
         >
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="animate-pulse bg-gray-200 dark:bg-slate-600 rounded h-16 w-3/4" />
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              {type.charAt(0).toUpperCase() + type.slice(1)} chart coming soon.
+            </p>
           </div>
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 text-center">
-            {type} chart visualization
-          </p>
         </div>
       )
   }

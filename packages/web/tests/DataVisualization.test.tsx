@@ -3,10 +3,10 @@ import { render, screen } from "@testing-library/react";
 import { DataVisualization } from "../src/components/DataVisualization";
 
 describe("DataVisualization", () => {
-  it("renders skeleton when data is empty", () => {
+  it("renders a useful explanation when data is empty, not a loading skeleton (P1 Finding 10)", () => {
     render(<DataVisualization type="bar" data={[]} />);
-    const el = document.querySelector("div.animate-pulse");
-    expect(el).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("No data yet");
+    expect(document.querySelector("div.animate-pulse")).toBeNull();
   });
 
   it("renders stat type with latest value", () => {
@@ -25,14 +25,12 @@ describe("DataVisualization", () => {
 
   it("renders line type with placeholder", () => {
     render(<DataVisualization type="line" data={[{ x: 1, y: 2 }]} />);
-    const el = document.querySelector("p");
-    expect(el?.textContent).toContain("line chart visualization");
+    expect(screen.getByText("Line chart coming soon.")).toBeTruthy();
   });
 
   it("renders pie type with placeholder", () => {
     render(<DataVisualization type="pie" data={[{ x: 1, y: 2 }]} />);
-    const el = document.querySelector("p");
-    expect(el?.textContent).toContain("pie chart visualization");
+    expect(screen.getByText("Pie chart coming soon.")).toBeTruthy();
   });
 
   it("applies custom width and height", () => {
