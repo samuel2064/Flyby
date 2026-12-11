@@ -1,3 +1,6 @@
+import { AIRPORTS } from '../data/airports'
+import type { AirportSummary } from '../api/summary'
+
 export type AppView =
   | 'dashboard'
   | 'search'
@@ -59,6 +62,9 @@ export function parseRoute(pathname: string, search = ''): RouteMatch {
   const airport = AIRPORT_ROUTE.exec(path)
   if (airport) {
     const airportCode = airport[1].toUpperCase()
+    if (!AIRPORTS.some((candidate) => candidate.code === airportCode)) {
+      return { view: 'notFound', pathname: path, airportCode }
+    }
     if (wantsReportSheet(search)) return { view: 'airport', airportCode, openReport: airportCode }
     return { view: 'airport', airportCode }
   }
@@ -66,4 +72,26 @@ export function parseRoute(pathname: string, search = ''): RouteMatch {
   // exists in the converged tree) must not silently render the dashboard.
   // They get a not-found view that explains itself and links back.
   return { view: 'notFound', pathname: path }
+}
+
+export function resolveAirportSummary(
+  code: string,
+  summaries: AirportSummary[],
+): AirportSummary | null {
+  const airportCode = code.trim().toUpperCase()
+  const airport = AIRPORTS.find((candidate) => candidate.code === airportCode)
+  if (!airport) return null
+
+  const summary = summaries.find((candidate) => candidate.airport === airportCode)
+  if (summary) return summary
+
+  return {
+    airport: airport.code,
+    airportName: airport.name,
+    timezone: airport.timezone,
+    latestWaitMinutes: null,
+    latestReportedAt: null,
+    sampleSize: 0,
+    trend: null,
+  }
 }

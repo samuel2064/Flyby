@@ -5,7 +5,7 @@ import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { useForecasts } from './hooks/useForecasts'
 import { buildBestByCheckpoint } from './lib/forecastChip'
 import { buildConsensusByCheckpoint } from './lib/crowdConsensus'
-import { parseRoute } from './lib/routes'
+import { parseRoute, resolveAirportSummary } from './lib/routes'
 import { applyPageMeta, pageMetaForView } from './lib/pageMeta'
 import { AirportSearch } from './components/AirportSearch'
 import { CheckpointCard } from './components/CheckpointCard'
@@ -37,6 +37,7 @@ export default function App() {
   const [view, setView] = useState<View>('dashboard')
   // TIR-1804: the attempted path on a not-found match, for the copy.
   const [notFoundPath, setNotFoundPath] = useState<string | null>(null)
+  const [notFoundAirportCode, setNotFoundAirportCode] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<AirportSummary[]>([])
   // Summary row once a dashboard card is drilled into; null = overview.
   const [detailAirport, setDetailAirport] = useState<AirportSummary | null>(null)
@@ -70,18 +71,26 @@ export default function App() {
         setView('search')
         setTab('search')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       } else if (route.view === 'airport' && route.airportCode) {
-        const code = route.airportCode
-        const summary = summaries.find((s) => s.airport === code)
+        const summary = resolveAirportSummary(route.airportCode, summaries)
         if (summary) {
           setView('airport')
           setDetailAirport(summary)
           setTab('dashboard')
+          setNotFoundAirportCode(null)
+        } else {
+          setView('notFound')
+          setTab('dashboard')
+          setDetailAirport(null)
+          setNotFoundAirportCode(route.airportCode)
+          setNotFoundPath(route.pathname ?? window.location.pathname)
         }
       } else if (route.view === 'reporter') {
         setView('reporter')
         setTab('reporter')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       } else if (
         route.view === 'about' ||
         route.view === 'privacy' ||
@@ -92,17 +101,20 @@ export default function App() {
         setView(route.view)
         setTab('dashboard')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       } else if (route.view === 'notFound') {
         // TIR-1804: unknown/stale deep link - show the not-found view with
         // the attempted path instead of silently falling to the dashboard.
         setView('notFound')
         setTab('dashboard')
         setDetailAirport(null)
+        setNotFoundAirportCode(route.airportCode ?? null)
         setNotFoundPath(route.pathname ?? window.location.pathname)
       } else {
         setView('dashboard')
         setTab('dashboard')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       }
     }
 
@@ -121,13 +133,21 @@ export default function App() {
   }, [view, detailAirport])
 
   const navigateToAirport = useCallback((code: string) => {
-    const url = `/airport/${code.toUpperCase()}`
+    const airportCode = code.toUpperCase()
+    const url = `/airport/${airportCode}`
     window.history.pushState({}, '', url)
-    const summary = summaries.find((s) => s.airport === code.toUpperCase())
+    const summary = resolveAirportSummary(airportCode, summaries)
     if (summary) {
       setView('airport')
       setDetailAirport(summary)
       setTab('dashboard')
+      setNotFoundAirportCode(null)
+    } else {
+      setView('notFound')
+      setTab('dashboard')
+      setDetailAirport(null)
+      setNotFoundAirportCode(airportCode)
+      setNotFoundPath(url)
     }
   }, [summaries])
 
@@ -136,6 +156,7 @@ export default function App() {
     setView('dashboard')
     setTab('dashboard')
     setDetailAirport(null)
+    setNotFoundAirportCode(null)
   }, [])
 
   const navigateToSearch = useCallback(() => {
@@ -143,6 +164,7 @@ export default function App() {
     setView('search')
     setTab('search')
     setDetailAirport(null)
+    setNotFoundAirportCode(null)
   }, [])
 
   // TIR-1779: reporter recruitment landing (/join).
@@ -151,6 +173,7 @@ export default function App() {
     setView('reporter')
     setTab('reporter')
     setDetailAirport(null)
+    setNotFoundAirportCode(null)
   }, [])
 
   // TIR-2004: static info pages (about / privacy / terms / contact).
@@ -250,7 +273,9 @@ export default function App() {
         {view === 'notFound' ? (
           <NotFound
             onViewDashboard={navigateToDashboard}
+            onViewSearch={navigateToSearch}
             pathname={notFoundPath ?? undefined}
+            airportCode={notFoundAirportCode ?? undefined}
           />
         ) : view === 'about' ? (
           <AboutPage onViewDashboard={navigateToDashboard} onNavigateInfo={navigateToInfo} />

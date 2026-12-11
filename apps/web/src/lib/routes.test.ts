@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseRoute } from './routes'
+import { parseRoute, resolveAirportSummary } from './routes'
+import type { AirportSummary } from '../api/summary'
 
 describe('parseRoute', () => {
   it('maps the root path to the dashboard', () => {
@@ -115,5 +116,65 @@ describe('parseRoute', () => {
       view: 'notFound',
       pathname: '/privacy-policy',
     })
+  })
+
+  it('routes unknown airport codes to the airport not-found view (TIR-2040)', () => {
+    expect(parseRoute('/airports/ZZZ')).toEqual({
+      view: 'notFound',
+      pathname: '/airports/ZZZ',
+      airportCode: 'ZZZ',
+    })
+    expect(parseRoute('/airport/zzz')).toEqual({
+      view: 'notFound',
+      pathname: '/airport/zzz',
+      airportCode: 'ZZZ',
+    })
+  })
+
+  it('never opens the report sheet for an unknown airport code (TIR-2040)', () => {
+    expect(parseRoute('/airports/ZZZ', '?report=1')).toEqual({
+      view: 'notFound',
+      pathname: '/airports/ZZZ',
+      airportCode: 'ZZZ',
+    })
+  })
+})
+
+describe('resolveAirportSummary', () => {
+  const summary: AirportSummary = {
+    airport: 'SEA',
+    airportName: 'Seattle-Tacoma International',
+    timezone: 'America/Los_Angeles',
+    latestWaitMinutes: 12,
+    latestReportedAt: '2026-01-01T00:00:00.000Z',
+    sampleSize: 4,
+    trend: {
+      direction: 'up',
+      currentAverageMinutes: 12,
+      previousAverageMinutes: 10,
+      currentSampleSize: 2,
+      previousSampleSize: 2,
+      windowHours: 4,
+    },
+  }
+
+  it('returns the API summary when the airport has one', () => {
+    expect(resolveAirportSummary('SEA', [summary])).toEqual(summary)
+  })
+
+  it('falls back to a zero-report summary when the API has no data for a known airport', () => {
+    expect(resolveAirportSummary('SEA', [])).toEqual({
+      airport: 'SEA',
+      airportName: 'Seattle-Tacoma International',
+      timezone: 'America/Los_Angeles',
+      latestWaitMinutes: null,
+      latestReportedAt: null,
+      sampleSize: 0,
+      trend: null,
+    })
+  })
+
+  it('returns null for an unknown airport code', () => {
+    expect(resolveAirportSummary('ZZZ', [])).toBeNull()
   })
 })
