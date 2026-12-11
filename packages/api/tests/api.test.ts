@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
+import { matchesAirportQuery } from "../src/airports";
 
 const prisma = new PrismaClient();
 
@@ -110,6 +111,45 @@ describe("GET /api/airports/search", () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.data)).toBe(true);
     expect(res.body.data.length).toBeGreaterThan(0);
+  });
+
+  it("matches regardless of the query case", async () => {
+    const lower = await request(app).get("/api/airports/search?q=atl");
+    expect(lower.status).toBe(200);
+    expect(lower.body.data.some((a: { code: string }) => a.code === "ATL")).toBe(true);
+
+    const upper = await request(app).get("/api/airports/search?q=ATL");
+    expect(upper.status).toBe(200);
+    expect(upper.body.data[0].code).toBe("ATL");
+  });
+});
+
+describe("matchesAirportQuery", () => {
+  const airport = {
+    code: "ATL",
+    name: "Hartsfield-Jackson Atlanta International",
+    city: "Atlanta",
+  };
+
+  it("matches a code regardless of case", () => {
+    expect(matchesAirportQuery(airport, "atl")).toBe(true);
+    expect(matchesAirportQuery(airport, "ATL")).toBe(true);
+    expect(matchesAirportQuery(airport, "AtL")).toBe(true);
+  });
+
+  it("matches a city regardless of case", () => {
+    expect(matchesAirportQuery(airport, "atlanta")).toBe(true);
+    expect(matchesAirportQuery(airport, "ATLANTA")).toBe(true);
+  });
+
+  it("matches a name regardless of case", () => {
+    expect(matchesAirportQuery(airport, "international")).toBe(true);
+    expect(matchesAirportQuery(airport, "INTERNATIONAL")).toBe(true);
+  });
+
+  it("does not match unrelated text", () => {
+    expect(matchesAirportQuery(airport, "lax")).toBe(false);
+    expect(matchesAirportQuery(airport, "  ")).toBe(false);
   });
 });
 
