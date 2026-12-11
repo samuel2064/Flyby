@@ -1630,9 +1630,12 @@ function parseBoundedInt(raw, fallback, min, max, label) {
   return { valid: true, value: parsed };
 }
 
+const MIN_REPORTS_FOR_STATS = 5;
+
 // Shared forecast core. Both the single-checkpoint predict endpoint and the
 // per-airport batch endpoint call this, so batch and single results can never
 // diverge (same invariant as the monorepo, proven by its predict-parity test).
+
 function computeForecast(timezone, waitTimes, horizon) {
   const tz = timezone || 'UTC';
   const fmt = localHourFormatter(tz);
@@ -1648,11 +1651,15 @@ function computeForecast(timezone, waitTimes, horizon) {
   const liveReports = waitTimes.filter((wt) => isLive(wt));
   const liveConsensusMinutes = computeConsensusMinutes(liveReports);
 
-  if (sampleCount === 0) {
+  const totalSum = waitTimes.reduce((s, wt) => s + wt.minutes, 0);
+  const overallAverageMinutes =
+    sampleCount === 0 ? null : Math.round((totalSum / sampleCount) * 10) / 10;
+
+  if (sampleCount < MIN_REPORTS_FOR_STATS) {
     return {
       timezone: tz,
-      sampleCount: 0,
-      overallAverageMinutes: null,
+      sampleCount,
+      overallAverageMinutes,
       currentConsensusMinutes,
       liveConsensusMinutes,
       predictions: [],
@@ -1676,8 +1683,6 @@ function computeForecast(timezone, waitTimes, horizon) {
     }
   }
 
-  const totalSum = waitTimes.reduce((s, wt) => s + wt.minutes, 0);
-  const overallAverageMinutes = Math.round((totalSum / sampleCount) * 10) / 10;
   const overallConfidence = Math.min(1, sampleCount / 10);
 
   // Slot i covers the i-th upcoming local hour.
@@ -2015,14 +2020,12 @@ function bucketStats(minutes) {
 
 const DOW_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-// Minimum reports required before percentile aggregates are reported.
-// Below this threshold the API returns the observed average and sample size
-// only - percentiles derived from a handful of reports are misleading.
-// (P0 Finding 3.)
-const MIN_REPORTS_FOR_STATS = 5;
-
 function suppressPercentiles(stats) {
   return { ...stats, p50Minutes: null, p90Minutes: null };
+}
+
+function suppressPatterns(stats) {
+  return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
 }
 
 function localWeekdayFormatter(timezone) {
@@ -2058,11 +2061,11 @@ function computeWaitStats(timezone, reports) {
     overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enough ? bucketStats(minutes) : suppressPercentiles(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
     })),
   };
 }

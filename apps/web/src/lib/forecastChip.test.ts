@@ -9,7 +9,7 @@ function forecastEntry(overrides: Partial<AirportForecastEntry> = {}): AirportFo
     name: 'Main',
     terminal: null,
     timezone: 'America/New_York',
-    sampleCount: 3,
+    sampleCount: 5,
     overallAverageMinutes: 12,
     currentConsensusMinutes: 10,
     liveConsensusMinutes: null,
@@ -73,6 +73,11 @@ describe('buildBestByCheckpoint (chips lookup from batch forecasts)', () => {
     ])
     expect(lookup.bestFor('Main')?.hour).toBe(14)
     expect(lookup.bestFor('Main')?.predictedMinutes).toBe(9)
+  })
+
+  it('adds no entry below the 5-report minimum', () => {
+    const lookup = buildBestByCheckpoint([forecastEntry({ name: 'Thin', sampleCount: 4 })])
+    expect(lookup.bestFor('Thin')).toBeUndefined()
   })
 
   it('adds no entry for checkpoints with empty bestHours (no fabrication)', () => {

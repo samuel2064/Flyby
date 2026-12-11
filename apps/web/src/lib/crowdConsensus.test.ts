@@ -8,7 +8,7 @@ const entry = (over: Partial<AirportForecastEntry>): AirportForecastEntry => ({
   name: 'Main',
   terminal: null,
   timezone: 'UTC',
-  sampleCount: 3,
+  sampleCount: 5,
   overallAverageMinutes: 12,
   currentConsensusMinutes: 14.4,
   liveConsensusMinutes: null,
@@ -19,16 +19,23 @@ const entry = (over: Partial<AirportForecastEntry>): AirportForecastEntry => ({
 
 describe('buildConsensusByCheckpoint', () => {
   it('exposes currentConsensusMinutes by checkpoint name (case-insensitive)', () => {
-    const lookup = buildConsensusByCheckpoint([entry({ name: 'Main', currentConsensusMinutes: 14.4, sampleCount: 3 })])
-    expect(lookup.consensusFor('Main')).toEqual({ minutes: 14, sampleCount: 3 })
-    expect(lookup.consensusFor('main')).toEqual({ minutes: 14, sampleCount: 3 })
-    expect(lookup.consensusFor( ' MAIN ' ) ?? lookup.consensusFor('MAIN')).toEqual({ minutes: 14, sampleCount: 3 })
+    const lookup = buildConsensusByCheckpoint([entry({ name: 'Main', currentConsensusMinutes: 14.4, sampleCount: 5 })])
+    expect(lookup.consensusFor('Main')).toEqual({ minutes: 14, sampleCount: 5 })
+    expect(lookup.consensusFor('main')).toEqual({ minutes: 14, sampleCount: 5 })
+    expect(lookup.consensusFor( ' MAIN ' ) ?? lookup.consensusFor('MAIN')).toEqual({ minutes: 14, sampleCount: 5 })
     expect(lookup.consensusFor('North')).toBeUndefined()
   })
 
   it('rounds minutes to the nearest integer before display', () => {
-    const up = buildConsensusByCheckpoint([entry({ currentConsensusMinutes: 14.5, sampleCount: 2 })])
+    const up = buildConsensusByCheckpoint([entry({ currentConsensusMinutes: 14.5, sampleCount: 5 })])
     expect(up.consensusFor('Main')?.minutes).toBe(15)
+  })
+
+  it('excludes consensus below the 5-report minimum', () => {
+    const lookup = buildConsensusByCheckpoint([
+      entry({ name: 'Thin', currentConsensusMinutes: 9, sampleCount: 4 }),
+    ])
+    expect(lookup.consensusFor('Thin')).toBeUndefined()
   })
 
   it('never fabricates: null consensus, zero samples, missing/NaN values are all excluded', () => {
