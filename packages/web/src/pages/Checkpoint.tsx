@@ -163,18 +163,28 @@ export default function Checkpoint() {
   const notifyThreshold =
     notifyPrefs?.thresholdMinutes ?? DEFAULT_NOTIFY_THRESHOLD_MINUTES;
 
-  // SSE for real-time updates on this specific checkpoint
-  const { data: sseData, status: sseStatus, isPolling } = useSse<SseUpdate>(
-    id ? `/api/checkpoints/${id}/stream` : null,
-    {
-      pollUrl: id ? `/api/checkpoints/${id}` : null,
-      pollInterval: 30000,
-      pollParser: () => ({ minutes: -1, source: "poll", reportedAt: new Date().toISOString() }),
-    }
+  // SSE for real-time updates on this specific checkpoint. P1 Finding 6
+  // (duplicate polling): the stream itself has no REST fallback interval -
+  // polling happens only in the status-gated effect below, so at most one
+  // poller per page is ever active and none runs while SSE is live.
+  const { data: sseData, status: sseStatus } = useSse<SseUpdate>(
+    id ? `/api/checkpoints/${id}/stream` : null
   );
+  const isPolling = sseStatus === "error" || sseStatus === "closed";
 
   useEffect(() => {
-    if (sseData?.minutes !== undefined) {
+    if (sseStatus === "open" || sseStatus === "connecting") return;
+    refetch();
+    predictRefetch();
+    const timer = setInterval(() => {
+      refetch();
+      predictRefetch();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [sseStatus, refetch, predictRefetch]);
+
+  useEffect(() => {
+    if (sseData && sseData.source !== "poll") {
       refetch();
       predictRefetch();
     }

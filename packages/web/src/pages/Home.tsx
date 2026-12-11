@@ -4,7 +4,6 @@ import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { useApi } from '../hooks/useApi';
 import { apiUrl } from '../lib/apiUrl';
 import { useSse } from '../hooks/useSse';
-import { useRefreshInterval } from '../hooks/useRefreshInterval';
 import {
   formatAge,
   formatMinutes,
@@ -122,10 +121,8 @@ export default function Home() {
   const { data, loading, error, isRevalidating, refetch } = useApi<Checkpoint[]>('/api/checkpoints', []);
   const checkpoints = useMemo(() => data ?? [], [data]);
 
-  // Auto-refresh every 30 seconds while the page is visible
-  useRefreshInterval(() => {
-    refetch();
-  }, 30_000);
+  // P1 Finding 6 (duplicate polling): no unconditional refresh interval.
+  // The REST fallback below polls only while the SSE stream is not live.
 
   // Submit a queued report to the API
   const submitReport = useCallback(async ({ checkpointId, minutes, source, reportType, reportedAt }: { checkpointId: string; minutes: number; source: string; reportType?: string; reportedAt: string }): Promise<boolean> => {
@@ -148,20 +145,23 @@ export default function Home() {
     }
   }, [isOnline, syncQueue, submitReport]);
 
-  // SSE for real-time updates
-  const { data: sseData, status: sseStatus, isPolling } = useSse<SseUpdate>(
-    '/api/checkpoints/stream',
-    {
-      pollUrl: '/api/checkpoints',
-      pollInterval: 30000,
-      pollParser: () => ({ checkpointId: '', minutes: Date.now(), source: 'poll', reportedAt: new Date().toISOString() }),
-    }
+  // SSE for real-time updates. No REST fallback interval on the stream
+  // itself: the status-gated effect below is the only poller, active solely
+  // while SSE is not live (P1 Finding 6).
+  const { data: sseData, status: sseStatus } = useSse<SseUpdate>(
+    '/api/checkpoints/stream'
   );
+  const isPolling = sseStatus === 'error' || sseStatus === 'closed';
 
   useEffect(() => {
-    if (sseData?.source === 'poll') {
-      refetch();
-    } else if (sseData?.checkpointId && sseData.minutes !== undefined) {
+    if (sseStatus === 'open' || sseStatus === 'connecting') return;
+    refetch();
+    const timer = setInterval(refetch, 30_000);
+    return () => clearInterval(timer);
+  }, [sseStatus, refetch]);
+
+  useEffect(() => {
+    if (sseData && sseData.source !== 'poll' && sseData.checkpointId && sseData.minutes !== undefined) {
       refetch();
     }
   }, [sseData, refetch]);

@@ -179,22 +179,30 @@ export default function Airport() {
     }
   }
 
-  // SSE for real-time updates on this airport's checkpoints
-  const { data: sseData, status: sseStatus, isPolling } =
-    useSse<SseUpdate>(
-      code ? `/api/checkpoints/airport/${code.toUpperCase()}/live` : null,
-      {
-        pollUrl: code ? `/api/checkpoints/airport/${code.toUpperCase()}` : null,
-        pollInterval: 30000,
-        pollParser: () => ({ checkpointId: "", minutes: Date.now(), source: "poll", reportedAt: new Date().toISOString() }),
-      }
-    );
+  // SSE for real-time updates on this airport's checkpoints. P1 Finding 6
+  // (duplicate polling): no REST fallback interval on the stream itself -
+  // the status-gated effect below is the only poller, active solely while
+  // SSE is not live.
+  const { data: sseData, status: sseStatus } = useSse<SseUpdate>(
+    code ? `/api/checkpoints/airport/${code.toUpperCase()}/live` : null
+  );
+  const isPolling = sseStatus === "error" || sseStatus === "closed";
 
   useEffect(() => {
-    if (sseData?.source === "poll") {
+    if (sseStatus === "open" || sseStatus === "connecting") return;
+    refetch();
+    forecastsRefetch();
+    const timer = setInterval(() => {
       refetch();
       forecastsRefetch();
-    } else if (
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [sseStatus, refetch, forecastsRefetch]);
+
+  useEffect(() => {
+    if (
+      sseData &&
+      sseData.source !== "poll" &&
       sseData?.checkpointId &&
       data?.checkpoints.some((cp) => cp.id === sseData.checkpointId)
     ) {
