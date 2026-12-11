@@ -8,6 +8,7 @@ import { computeAccuracy, computeConsensus, VISIBLE_REPORT_WHERE } from "./waitT
 import { dispatchWaitTimeAlerts } from "./notifications";
 import { resolveCompatCheckpointId } from "./deployCompat";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
+import { MIN_REPORTS_FOR_STATS } from "./waitStats";
 import { validateUUID, validateReportedAt, validateMinutes, validateLineType, validateReportType, validateSource } from "./validation";
 
 // Rate limiting for reports
@@ -645,11 +646,15 @@ function computeForecast(
   const liveReports = waitTimes.filter((wt) => isLive(wt));
   const liveConsensusMinutes = computeConsensus(liveReports);
 
-  if (sampleCount === 0) {
+  const totalSum = waitTimes.reduce((s, wt) => s + wt.minutes, 0);
+  const overallAverageMinutes =
+    sampleCount === 0 ? null : Math.round((totalSum / sampleCount) * 10) / 10;
+
+  if (sampleCount < MIN_REPORTS_FOR_STATS) {
     return {
       timezone,
-      sampleCount: 0,
-      overallAverageMinutes: null,
+      sampleCount,
+      overallAverageMinutes,
       currentConsensusMinutes,
       liveConsensusMinutes,
       predictions: [],
@@ -673,8 +678,6 @@ function computeForecast(
     }
   }
 
-  const totalSum = waitTimes.reduce((s, wt) => s + wt.minutes, 0);
-  const overallAverageMinutes = Math.round((totalSum / sampleCount) * 10) / 10;
   const overallConfidence = Math.min(1, sampleCount / 10);
 
   // Slot i covers the i-th upcoming local hour; forecastFor is the UTC instant
@@ -695,7 +698,7 @@ function computeForecast(
     const forecastFor = new Date(currentSlotStart + i * 60 * 60 * 1000).toISOString();
     const bucket = hourMap.get(hour);
 
-    const patternMinutes = bucket ? bucket.sum / bucket.count : overallAverageMinutes;
+    const patternMinutes = bucket ? bucket.sum / bucket.count : (overallAverageMinutes ?? 0);
     const patternSampleCount = bucket ? bucket.count : 0;
 
     const liveWeight =

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, RequestTimeoutError } from '../api/client'
 import { getAirportWaitStats, getAirportCheckpoints } from '../api/summary'
+import { getAirportForecasts } from '../api/forecasts'
+import type { AirportForecastEntry } from '../api/forecasts'
 import type {
   AirportStats,
   AirportSummary,
@@ -37,10 +39,15 @@ interface AirportDetailProps {
 // card with a Retry control instead of leaving "Loading {code} stats…" up
 // forever on a held-open edge connection.
 interface LoadFailure {
-  // 'http' = API answered non-2xx; 'timeout' = request never settled;
+  // 'http' = API answered non-2xx; 'timeout' = the request never settled;
   // 'network' = fetch rejected (DNS/offline/connection reset).
   kind: 'http' | 'timeout' | 'network'
   status?: number
+}
+
+function formatBestHour(hour: number): string {
+  const h12 = hour % 12 === 0 ? 12 : hour % 12
+  return `${h12} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
 function describeFailure(err: unknown): LoadFailure {
@@ -70,6 +77,8 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
   const { openReportSheet } = useReportSheet()
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
+  const [forecasts, setForecasts] = useState<AirportForecastEntry[] | null>(null)
+  const [forecastsLoading, setForecastsLoading] = useState(true)
   const [failure, setFailure] = useState<LoadFailure | null>(null)
 
   // One in-flight budget per detail view (TIR-1683): leaving the route, a
@@ -95,6 +104,8 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
     setFailure(null)
     setStats(null)
     setCheckpoints(null)
+    setForecasts(null)
+    setForecastsLoading(true)
     getAirportWaitStats(code, { signal })
       .then((s) => {
         if (!cancelled) setStats(s)
@@ -115,6 +126,18 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
       .catch(() => {
         if (!cancelled) setCheckpoints(null)
       })
+    getAirportForecasts(code, { signal })
+      .then((response) => {
+        if (cancelled) return
+        const entries = response?.data?.forecasts
+        setForecasts(Array.isArray(entries) ? entries : null)
+        setForecastsLoading(false)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setForecasts(null)
+        setForecastsLoading(false)
+      })
     return () => {
       cancelled = true
     }
@@ -132,6 +155,13 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
 
   const airportName = summary?.airportName ?? stats?.airportName ?? code
   const latestReportedAt = summary?.latestReportedAt ?? null
+  const forecastByCheckpoint = useMemo(() => {
+    const map = new Map<string, AirportForecastEntry>()
+    for (const forecast of forecasts ?? []) {
+      if (typeof forecast?.checkpointId === 'string') map.set(forecast.checkpointId, forecast)
+    }
+    return map
+  }, [forecasts])
 
   return (
     <section className="pt-8" aria-labelledby="detail-heading">
@@ -243,6 +273,23 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
               const age = formatAge(cp.latestReportedAt)
               const freshness = freshnessState(cp.latestReportedAt, hasData)
               const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
+              const forecast = forecastByCheckpoint.get(cp.id)
+              const hasEnoughForecast =
+                forecast !== undefined && forecast.sampleCount >= MIN_REPORTS_FOR_STATS
+              const best =
+                hasEnoughForecast &&
+                Array.isArray(forecast?.bestHours) &&
+                typeof forecast?.bestHours[0]?.hour === 'number' &&
+                typeof forecast?.bestHours[0]?.predictedMinutes === 'number'
+                  ? forecast.bestHours[0]
+                  : undefined
+              const consensusMinutes =
+                hasEnoughForecast &&
+                typeof forecast?.currentConsensusMinutes === 'number' &&
+                Number.isFinite(forecast?.currentConsensusMinutes) &&
+                forecast.currentConsensusMinutes >= 0
+                  ? Math.round(forecast?.currentConsensusMinutes as number)
+                  : undefined
               return (
                 <li key={cp.id}>
                   <Link
@@ -269,6 +316,29 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                       )}
                       <FreshnessBadge state={freshness} testId="checkpoint-freshness-badge" />
                     </span>
+                    {forecastsLoading ? (
+                      <span
+                        className="mt-1 block h-4 w-24 animate-pulse rounded-full bg-gray-200"
+                        aria-hidden="true"
+                        data-testid="best-time-skeleton"
+                      />
+                    ) : best ? (
+                      <span
+                        className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700"
+                        data-testid="best-time-chip"
+                        title="Quietest upcoming hour today, from crowd reports"
+                      >
+                        Best ~{formatBestHour(best.hour)} · {best.predictedMinutes} min
+                      </span>
+                    ) : null}
+                    {consensusMinutes !== undefined && (
+                      <span
+                        className="mt-0.5 block text-xs text-slate-500"
+                        data-testid="crowd-consensus-line"
+                      >
+                        Crowd consensus ~{consensusMinutes} min ({forecast?.sampleCount} reports)
+                      </span>
+                    )}
                     {cp.terminal && (
                       <span className="mt-0.5 block text-xs text-slate-500">Terminal {cp.terminal}</span>
                     )}
