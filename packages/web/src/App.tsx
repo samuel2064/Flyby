@@ -1,4 +1,4 @@
-import { Routes, Route, Link, useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom'
+import { Routes, Route, Link, NavLink, useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { useAuth } from './contexts/AuthContext'
 import { PublicDashboard } from './components/PublicDashboard'
@@ -121,19 +121,19 @@ function App() {
             Flyby
           </Link>
           <nav className="space-x-4 text-sm flex flex-wrap items-center gap-y-1">
-            <Link to="/" className="hover:underline min-h-11 inline-flex items-center px-2">Home</Link>
-            <Link to="/search" className="hover:underline min-h-11 inline-flex items-center px-2">Search</Link>
-            <Link to="/join" className="hover:underline min-h-11 inline-flex items-center px-2">Become a reporter</Link>
+            <NavLink to="/" end className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Home</NavLink>
+            <NavLink to="/search" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Search</NavLink>
+            <NavLink to="/join" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Become a reporter</NavLink>
             {user ? (
               <>
-                <Link to="/dashboard" className="hover:underline min-h-11 inline-flex items-center px-2">Dashboard</Link>
-                <Link to="/profile" className="hover:underline min-h-11 inline-flex items-center px-2">Profile</Link>
+                <NavLink to="/dashboard" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Dashboard</NavLink>
+                <NavLink to="/profile" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Profile</NavLink>
                 <button onClick={logout} className="hover:underline min-h-11 inline-flex items-center px-2">Log out</button>
               </>
             ) : (
               <>
-                <Link to="/login" className="hover:underline min-h-11 inline-flex items-center px-2">Log in</Link>
-                <Link to="/signup" className="hover:underline min-h-11 inline-flex items-center px-2">Sign up</Link>
+                <NavLink to="/login" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Log in</NavLink>
+                <NavLink to="/signup" className={({ isActive }) => `min-h-11 inline-flex items-center px-2 ${isActive ? 'underline underline-offset-4 font-semibold' : 'hover:underline'}`}>Sign up</NavLink>
               </>
             )}
           </nav>
@@ -174,18 +174,18 @@ function App() {
       >
         <p>Flyby — crowdsourced airport security wait times</p>
         <nav aria-label="Site information" className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">
-          <Link to="/about" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+          <NavLink to="/about" className={({ isActive }) => `min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition ${isActive ? 'font-semibold text-gray-900' : ''}`}>
             About
-          </Link>
-          <Link to="/privacy" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+          </NavLink>
+          <NavLink to="/privacy" className={({ isActive }) => `min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition ${isActive ? 'font-semibold text-gray-900' : ''}`}>
             Privacy
-          </Link>
-          <Link to="/terms" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+          </NavLink>
+          <NavLink to="/terms" className={({ isActive }) => `min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition ${isActive ? 'font-semibold text-gray-900' : ''}`}>
             Terms
-          </Link>
-          <Link to="/contact" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition">
+          </NavLink>
+          <NavLink to="/contact" className={({ isActive }) => `min-h-[44px] min-w-[44px] inline-flex items-center justify-center underline underline-offset-2 hover:text-gray-900 transition ${isActive ? 'font-semibold text-gray-900' : ''}`}>
             Contact
-          </Link>
+          </NavLink>
         </nav>
       </footer>
       </ReportSheetProvider>
