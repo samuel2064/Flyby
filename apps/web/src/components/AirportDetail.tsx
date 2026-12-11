@@ -135,25 +135,27 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
 
   return (
     <section className="pt-8" aria-labelledby="detail-heading">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
-      >
-        ← All airports
-      </button>
-      <button
-        type="button"
-        onClick={() => openReportSheet(code)}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 ml-2"
-      >
-        Report wait time
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex min-h-11 items-center gap-1 rounded text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          ← All airports
+        </button>
+        <button
+          type="button"
+          onClick={() => openReportSheet(code)}
+          className="inline-flex min-h-11 items-center gap-1 rounded border border-brand-500 bg-white px-3 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          Report wait time
+        </button>
+      </div>
 
       {failure && (
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm" role="alert">
           <p className="text-sm font-semibold text-slate-900">Could not load stats for {code}.</p>
-          <p className="mt-1 text-xs text-slate-500">{failureDetail(failure)}</p>
+           <p className="mt-1 text-sm text-slate-600">{failureDetail(failure)}</p>
           <button
             type="button"
             onClick={() => void load()}
@@ -172,10 +174,13 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
 
       {stats && (
         <>
-          <h1 id="detail-heading" className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {code} · {airportName}
+          <h1 id="detail-heading" className="mt-3 flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            {airportName}
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-slate-700">
+              {code}
+            </span>
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-600">
             Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
             <span className="ml-2 inline-flex align-middle">
               <FreshnessBadge
@@ -217,10 +222,10 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                   ) : (
                     <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
                       <p className="text-sm font-semibold text-slate-900">Insufficient data for statistics</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
-                      </p>
-                      <p className="mt-2 text-xs text-slate-500">
+                       <p className="mt-1 text-sm text-slate-600">
+                         Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
+                       </p>
+                       <p className="mt-2 text-sm text-slate-600">
                         Latest observed wait: {stats.overall.averageMinutes !== null ? formatMinutes(stats.overall.averageMinutes) : '—'}
                       </p>
                     </div>
