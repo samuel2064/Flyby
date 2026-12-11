@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { findBannedClaims } from "./bannedClaims";
 
 // P2 Finding 24 (TIR-2022): page metadata must be accurate and brand-correct.
-// The brand palette of record is the deploy ramp (#0b72d9, tailwind.config
-// comment TIR-463/TIR-368); sky #0ea5e9 fails AA on white and must not return.
-// theme-color must match across index.html, the static manifest and the
-// VitePWA-generated manifest, and social cards need a real image.
+// Installed-app chrome uses the dark brand shade (#0f3a66) while the primary
+// interface ramp remains #0b72d9. The installed-app color must match across
+// index.html, the static manifest and the VitePWA-generated manifest, and
+// social cards need a real image.
 
 const WEB_ROOT = join(__dirname, "..");
-const BRAND = "#0b72d9";
+const BRAND = "#0f3a66";
 
 const indexHtml = readFileSync(join(WEB_ROOT, "index.html"), "utf8");
 const manifestJson = JSON.parse(
@@ -25,12 +25,37 @@ function metaContent(html: string, attr: string, key: string): string | null {
 }
 
 describe("page metadata (TIR-2022, P2 Finding 24)", () => {
-  it("uses the brand theme-color in index.html, manifest.json and the PWA config", () => {
+  it("uses the installed-app brand color in index.html, manifest.json and the PWA config", () => {
     expect(metaContent(indexHtml, "name", "theme-color")).toBe(BRAND);
     expect(manifestJson.theme_color).toBe(BRAND);
+    expect(manifestJson.background_color).toBe(BRAND);
     expect(viteConfig).toContain(`theme_color: '${BRAND}'`);
+    expect(viteConfig).toContain(`background_color: '${BRAND}'`);
     expect(indexHtml).not.toContain("#0ea5e9");
     expect(viteConfig).not.toContain("#0ea5e9");
+  });
+
+  it("ships the four-icon PWA contract with a maskable PNG", () => {
+    expect(manifestJson.scope).toBe("/");
+    expect(manifestJson.icons).toHaveLength(4);
+    expect(manifestJson.icons).toContainEqual({
+      src: "/icon-192.png",
+      sizes: "192x192",
+      type: "image/png",
+      purpose: "any",
+    });
+    expect(manifestJson.icons).toContainEqual({
+      src: "/icon-512.png",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "any",
+    });
+    expect(manifestJson.icons).toContainEqual({
+      src: "/icon-maskable-512.png",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
+    });
   });
 
   it("ships a title and description", () => {

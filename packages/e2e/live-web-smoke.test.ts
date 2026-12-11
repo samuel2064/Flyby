@@ -14,6 +14,8 @@ import {
   DEFAULT_URL,
   isIgnorableConsoleError,
   parseArgs,
+  REQUIRED_MANIFEST_COLOR,
+  REQUIRED_MANIFEST_DESCRIPTION,
   REQUIRED_MANIFEST_ICONS,
   resolveCustomMinutes,
 } from "../web/scripts/live-web-smoke.mjs";
@@ -92,14 +94,19 @@ describe("live-web-smoke custom minutes contract", () => {
 
 describe("live-web-smoke PWA manifest contract", () => {
   const convergedManifest = {
+    description: REQUIRED_MANIFEST_DESCRIPTION,
+    scope: "/",
+    theme_color: REQUIRED_MANIFEST_COLOR,
+    background_color: REQUIRED_MANIFEST_COLOR,
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
     ],
   };
 
-  it("accepts the converged icon set", () => {
+  it("accepts the converged manifest contract", () => {
     const { problems, advisories } = checkManifestIcons(convergedManifest);
     expect(problems).toEqual([]);
     expect(advisories).toEqual([]);
@@ -107,12 +114,41 @@ describe("live-web-smoke PWA manifest contract", () => {
 
   it("fails a manifest without the maskable icon", () => {
     const { problems } = checkManifestIcons({
-      icons: [
-        { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      ],
+      ...convergedManifest,
+      icons: convergedManifest.icons.filter(
+        (icon) => icon.purpose !== "maskable",
+      ),
     });
-    expect(problems.join(" ")).toContain("512x512 maskable");
+    expect(problems.join(" ")).toContain("icon-maskable-512.png");
+  });
+
+  it("fails a manifest with fewer than four icons", () => {
+    const { problems } = checkManifestIcons({
+      ...convergedManifest,
+      icons: convergedManifest.icons.slice(0, 3),
+    });
+    expect(problems.join(" ")).toContain("expected at least 4");
+  });
+
+  it("fails a manifest without PNG fallbacks", () => {
+    const { problems } = checkManifestIcons({
+      ...convergedManifest,
+      icons: convergedManifest.icons.map((icon) =>
+        icon.type === "image/png" ? { ...icon, type: "image/svg+xml" } : icon,
+      ),
+    });
+    expect(problems.join(" ")).toContain("icon-192.png");
+    expect(problems.join(" ")).toContain("icon-512.png");
+  });
+
+  it("fails a manifest with the wrong installed-app colors", () => {
+    const { problems } = checkManifestIcons({
+      ...convergedManifest,
+      theme_color: "#ffffff",
+      background_color: "#ffffff",
+    });
+    expect(problems.join(" ")).toContain("theme_color must be #0f3a66");
+    expect(problems.join(" ")).toContain("background_color must be #0f3a66");
   });
 
   it("fails a manifest with no icons at all", () => {
@@ -120,11 +156,17 @@ describe("live-web-smoke PWA manifest contract", () => {
     expect(checkManifestIcons(undefined).problems.length).toBeGreaterThan(0);
   });
 
-  it("requires the 192px, 512px and maskable sizes by default", () => {
+  it("requires the deployed four-icon set", () => {
     expect(REQUIRED_MANIFEST_ICONS).toEqual([
-      { sizes: "192x192" },
-      { sizes: "512x512" },
-      { sizes: "512x512", purpose: "maskable" },
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      {
+        src: "/icon-maskable-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
     ]);
   });
 });
