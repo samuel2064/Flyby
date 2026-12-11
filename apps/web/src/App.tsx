@@ -19,48 +19,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary'
 import { OnboardingFlow } from './onboarding/OnboardingFlow'
 import { ReportSheetProvider, useReportSheet } from './contexts/ReportSheetContext'
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-function InstallPrompt() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault()
-      setDeferredPrompt(e as BeforeInstallPromptEvent)
-      setVisible(true)
-    }
-    window.addEventListener('beforeinstallprompt', handler)
-    return () => window.removeEventListener('beforeinstallprompt', handler)
-  }, [])
-
-  const handleInstall = () => {
-    if (!deferredPrompt) return
-    void deferredPrompt.prompt()
-    void deferredPrompt.userChoice.then(() => setVisible(false))
-  }
-
-  if (!visible) return null
-
-  return (
-    <div className="bg-brand text-white px-4 py-2 flex items-center justify-between">
-      <span>Install Flyby for offline access</span>
-      <div className="space-x-2">
-        <button onClick={handleInstall} className="bg-white text-brand px-3 py-2 rounded text-sm font-semibold min-h-[44px] focus:outline-none focus:ring-2 focus:ring-brand-500">
-          Install
-        </button>
-        <button onClick={() => setVisible(false)} className="text-sm underline min-h-[44px] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white">
-          Dismiss
-        </button>
-      </div>
-    </div>
-  )
-}
+import { InstallPrompt } from './components/InstallPrompt'
 
 function AirportDetailRoute() {
   const { code } = useParams<{ code: string }>()

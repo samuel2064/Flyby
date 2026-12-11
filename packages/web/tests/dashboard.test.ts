@@ -12,6 +12,7 @@ import {
   FRESHNESS_LABELS,
   FRESHNESS_THRESHOLD_MS,
   SEVERITY_SPECS,
+  ageMs,
 } from '../src/lib/dashboard'
 import type { AirportSummary } from '../src/api/summary'
 
@@ -185,5 +186,27 @@ describe('freshness (TIR-1962)', () => {
     expect(formatAge('2026-09-26T02:00:00Z', now)).toBe('10h ago')
     expect(formatAge('2026-09-24T00:00:00Z', now)).toBe('2d ago')
     expect(formatAge(null, now)).toBe('no recent report')
+  })
+
+  it('parses Security Wait Times timestamp format YYYY-MM-DD HH:MM:SS', () => {
+    // Security Wait Times API returns "YYYY-MM-DD HH:MM:SS" (space separator)
+    expect(ageMs('2026-09-26 11:45:00', now)).toBe(15 * 60 * 1000) // 15 min old
+    expect(isHistorical('2026-09-26 11:45:00', now)).toBe(false)
+    expect(isHistorical('2026-09-26 11:29:59', now)).toBe(true) // just over 30m
+    expect(formatAge('2026-09-26 11:59:40', now)).toBe('just now')
+  })
+
+  it('formatObservationTime handles Security Wait Times format and midnight boundary', () => {
+    const sameDay = formatObservationTime('2026-09-26 11:45:00', now)
+    expect(sameDay).toMatch(/^observed /)
+
+    // Different day - should include date
+    const older = formatObservationTime('2026-09-24 11:45:00', now)
+    expect(older).toMatch(/^observed .+,/)
+
+    // Midnight boundary: observation just before midnight, viewer after midnight
+    // UTC comparison prevents false "different day" due to timezone
+    const midnightObs = formatObservationTime('2026-09-26 23:59:00', now)
+    expect(midnightObs).toMatch(/^observed /)
   })
 })

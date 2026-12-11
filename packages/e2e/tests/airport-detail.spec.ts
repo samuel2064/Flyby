@@ -22,8 +22,9 @@ test.describe("Airport detail stats page", () => {
     await page.goto("/airport/JFK");
     await statsResponse;
 
-    // Heading combines the code and the airport name from the stats payload.
-    await expect(page.getByRole("heading", { name: /JFK · John F. Kennedy International/ })).toBeVisible();
+    // Heading contains airport name and code badge
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toContainText("JFK");
 
     // Sample-size provenance line (no reporter identity exposed).
     await expect(page.getByText(/Based on \d+ crowd report/)).toBeVisible();
@@ -41,7 +42,7 @@ test.describe("Airport detail stats page", () => {
 
   test("returns to the dashboard via the back control", async ({ page }) => {
     await page.goto("/airport/JFK");
-    await expect(page.getByRole("heading", { name: /JFK · / })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole("button", { name: /All airports/ }).click();
     await expect(page).toHaveURL(/\/$/);

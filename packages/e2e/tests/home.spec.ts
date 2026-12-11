@@ -45,6 +45,7 @@ test.describe("Landing dashboard", () => {
     await jfkRow.click();
 
     await expect(page).toHaveURL(/\/airports\/JFK$/);
-    await expect(page.getByRole("heading", { name: /JFK · John F. Kennedy International/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toContainText("JFK");
   });
 });

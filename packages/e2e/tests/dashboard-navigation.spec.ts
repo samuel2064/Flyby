@@ -17,7 +17,8 @@ test.describe("Dashboard navigation", () => {
   test("direct URL access to /airport/JFK returns 200 and renders airport detail", async ({ page }) => {
     await page.goto("/airport/JFK");
 
-    await expect(page.getByRole("heading", { name: /JFK · John F. Kennedy International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /John F. Kennedy International/ })).toContainText("JFK");
   });
 
   test("direct URL access to /privacy returns 200", async ({ page }) => {
@@ -61,12 +62,14 @@ test.describe("Dashboard navigation", () => {
   test("SPA deep link /airport/LAX returns 200 via client-side route", async ({ page }) => {
     await page.goto("/airport/LAX");
 
-    await expect(page.getByRole("heading", { name: /LAX · Los Angeles International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /Los Angeles International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /Los Angeles International/ })).toContainText("LAX");
   });
 
   test("SPA deep link /airport/DEN returns 200 via client-side route", async ({ page }) => {
     await page.goto("/airport/DEN");
 
-    await expect(page.getByRole("heading", { name: /DEN · Denver International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /Denver International/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /Denver International/ })).toContainText("DEN");
   });
 });

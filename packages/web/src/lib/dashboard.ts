@@ -124,7 +124,12 @@ export const FRESHNESS_LABELS: Record<FreshnessState, string> = {
 
 export function ageMs(reportedAt: string | null, now: number = Date.now()): number | null {
   if (!reportedAt) return null
-  const t = Date.parse(reportedAt)
+  // Security Wait Times API returns "YYYY-MM-DD HH:MM:SS" (space separator,
+  // no T, no Z). Normalize before parsing to avoid locale-dependent parsing.
+  const normalized = reportedAt.trim().includes(" ")
+    ? reportedAt.trim().replace(" ", "T") + "Z"
+    : reportedAt
+  const t = Date.parse(normalized)
   if (!Number.isFinite(t)) return null
   return Math.max(0, now - t)
 }
@@ -164,11 +169,20 @@ export function formatObservationTime(
   now: number = Date.now(),
 ): string {
   if (!reportedAt) return 'no observation'
-  const t = Date.parse(reportedAt)
+  // Security Wait Times API returns "YYYY-MM-DD HH:MM:SS" (space separator,
+  // no T, no Z). Normalize before parsing.
+  const normalized = reportedAt.trim().includes(" ")
+    ? reportedAt.trim().replace(" ", "T") + "Z"
+    : reportedAt
+  const t = Date.parse(normalized)
   if (!Number.isFinite(t)) return 'no observation'
   const observed = new Date(t)
   const clock = observed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  if (observed.toDateString() === new Date(now).toDateString()) {
+  // Compare UTC dates to avoid midnight timezone mismatches between the
+  // observation timestamp (UTC) and the viewer's local date.
+  const observedUtc = observed.toISOString().split('T')[0]
+  const nowUtc = new Date(now).toISOString().split('T')[0]
+  if (observedUtc === nowUtc) {
     return `observed ${clock}`
   }
   const day = observed.toLocaleDateString([], { month: 'short', day: 'numeric' })

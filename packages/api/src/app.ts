@@ -23,6 +23,7 @@ import { deleteReport, flagReport, getFlaggedReports } from "./reports";
 import { getMe, patchMe } from "./me";
 import { getDashboard } from "./dashboard";
 import { getAirportWaitStats, getWaitTimesSummary } from "./waitStatsRoutes";
+import { ingestOfficialWaitTimes } from "./waitTimeIngest";
 import {
   getWaitTimesCompat,
   postWaitTimeCompat,
@@ -207,6 +208,18 @@ app.get("/api/compat/checkpoints/:id/history", compatGetCheckpointHistory);
 // dashboard's paths work unmodified on either backend.
 app.get("/api/wait-times/summary", getWaitTimesSummary);
 app.get("/api/airports/:code/wait-stats", getAirportWaitStats);
+
+// Official wait-time ingestion (TIR-2025): Security Wait Times API integration.
+// GET /api/wait-times/official - ingest latest official data for pilot airports
+app.get("/api/wait-times/official", async (_req, res) => {
+  try {
+    const results = await ingestOfficialWaitTimes();
+    res.json({ airports: results.length, results });
+  } catch (err) {
+    console.error("ingestOfficialWaitTimes error:", err);
+    res.status(500).json({ error: "Ingestion failed" });
+  }
+});
 
 // --- QA/notifications ---
 

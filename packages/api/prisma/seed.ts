@@ -69,6 +69,11 @@ export const getCheckpointsForAirport = (code: string) => {
       { code: "T3", name: "Terminal 3 Security", terminal: "3" },
       { code: "T3-D", name: "Terminal 3 D Gates", terminal: "3" },
     ],
+    LGA: [
+      { code: "CHK-MAIN", name: "Main", terminal: "Main" },
+      { code: "T4", name: "Terminal C Security", terminal: "C" },
+      { code: "T6", name: "Terminal B Security", terminal: "B" },
+    ],
     MCO: [
       { code: "CHK-MAIN", name: "Main", terminal: "Main" },
       { code: "A", name: "Side A Security", terminal: "A" },
