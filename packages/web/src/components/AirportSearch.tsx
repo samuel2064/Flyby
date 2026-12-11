@@ -32,18 +32,19 @@ export function AirportSearch({
   autoFocus = false,
 }: AirportSearchProps) {
   const [query, setQuery] = useState("");
-  const [submittedQuery, setSubmittedQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [manualSearch, setManualSearch] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   const debouncedQuery = useDebounce(query, debounceMs);
 
+  // TIR-2014 (P2 Finding 15): the autocomplete always tracks the live query.
+  // A submitted query used to stick, so typing after pressing Enter kept
+  // querying the stale text and the suggestions no longer followed typing.
   const searchUrl =
-    debouncedQuery.length >= minQueryLength || manualSearch
-      ? `/api/airports/search?q=${encodeURIComponent(submittedQuery || debouncedQuery)}`
+    debouncedQuery.trim().length >= minQueryLength
+      ? `/api/airports/search?q=${encodeURIComponent(debouncedQuery.trim())}`
       : null;
 
   const { data: results, loading, error } = useApi<AirportResult[]>(searchUrl, [searchUrl]);
@@ -64,22 +65,21 @@ export function AirportSearch({
     setQuery(value);
     setIsOpen(value.length >= minQueryLength);
     setSelectedIndex(-1);
-    if (value.length < minQueryLength) {
-      setSubmittedQuery("");
-      setManualSearch(false);
-    }
   }, [minQueryLength]);
 
-  const handleSubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      if (query.length < minQueryLength) return;
-      setSubmittedQuery(query);
-      setManualSearch(true);
-      setIsOpen(false);
-    },
-    [query, minQueryLength]
-  );
+  const handleClear = useCallback(() => {
+    setQuery("");
+    setSelectedIndex(-1);
+    setIsOpen(false);
+  }, []);
+
+  // TIR-2014 (P2 Finding 15): Enter with no highlighted option must not close
+  // the suggestion list — the autocomplete stays open and keeps tracking the
+  // query. Selecting a highlighted option is handled in handleKeyDown.
+  const handleSubmit = useCallback((e: React.FormEvent) => {
+    e.preventDefault();
+    if (query.length >= minQueryLength) setIsOpen(true);
+  }, [query, minQueryLength]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -186,7 +186,7 @@ export function AirportSearch({
           autoFocus={autoFocus}
           aria-autocomplete="list"
           aria-controls="airport-search-results"
-          aria-expanded={isOpen && filteredResults.length > 0}
+          aria-expanded={isOpen && query.length >= minQueryLength}
           // TIR-1757 (design Screen D): the keyboard highlight is exposed to
           // assistive tech only through aria-activedescendant; the input
           // keeps DOM focus for the whole interaction (WAI-ARIA combobox).
@@ -195,8 +195,23 @@ export function AirportSearch({
               ? `airport-option-${selectedIndex}`
               : undefined
           }
-          className={`w-full min-h-[44px] rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand transition ${className}`}
+          className={`w-full min-h-[44px] rounded-lg border border-gray-300 pl-4 pr-11 py-2 focus:outline-none focus:ring-2 focus:ring-brand transition ${className}`}
         />
+        {query.length > 0 && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={handleClear}
+            // keep DOM focus on the input so the combobox never reopens from
+            // a stale onFocus while the query is being cleared
+            onMouseDown={(e) => e.preventDefault()}
+            className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
         {isOpen && filteredResults.length > 0 && (
           <ul
             ref={listRef}
@@ -222,7 +237,7 @@ export function AirportSearch({
                 onMouseEnter={() => setSelectedIndex(index)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleResultClick(airport)}
-                className={`flex items-center justify-between w-full cursor-pointer px-4 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
+                className={`flex items-center justify-between w-full min-h-[44px] cursor-pointer px-4 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${
                   index === selectedIndex ? "bg-brand/10" : "hover:bg-gray-50"
                 } ${
                   // TIR-1757 follow-up (Pattern L-3): the input keeps DOM focus
