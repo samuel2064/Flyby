@@ -13,6 +13,24 @@ function validateUUID(value: unknown): { valid: true; id: string } | { valid: fa
   return { valid: true, id: v };
 }
 
+// Report ids exist in two shapes: the monorepo's own uuid/cuid rows and the
+// deploy-era `rpt_<epochms>_<hex8>` ids that TIR-339's migration copies
+// verbatim into wait_times.id. The deploy id space is what the deploy server
+// accepts (REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/), so the flag/delete
+// routes accept it too; everything else stays invalid.
+const REPORT_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|c[a-z0-9]{24}|rpt_\w+)$/i;
+
+function validateReportId(value: unknown): { valid: true; id: string } | { valid: false; error: string } {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return { valid: false, error: "Invalid or missing ID" };
+  }
+  const v = value.trim();
+  if (!REPORT_ID_RE.test(v)) {
+    return { valid: false, error: "Invalid ID format" };
+  }
+  return { valid: true, id: v };
+}
+
 function validateReportedAt(value: unknown): { valid: true; date: Date } | { valid: false; error: string } {
   if (value === undefined || value === null)
     return { valid: false, error: "reportedAt is required" };
@@ -96,4 +114,4 @@ function validateHours(hoursInput: unknown): { valid: true; hours: number } | { 
   return { valid: true, hours: parsed };
 }
 
-export { validateUUID, validateReportedAt, validateLineType, validateReportType, validateSource, validateMinutes, validateHours };
+export { validateUUID, validateReportId, validateReportedAt, validateLineType, validateReportType, validateSource, validateMinutes, validateHours };

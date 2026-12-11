@@ -1,0 +1,104 @@
+{
+  "source": {
+    "waitTimeReports": 6,
+    "reportFlags": 2,
+    "subscriptions": 2,
+    "userPreferences": 1,
+    "users": 1
+  },
+  "target": {
+    "airports": 51,
+    "checkpoints": 208
+  },
+  "waitReports": {
+    "total": 6,
+    "migrated": 5,
+    "skipped": 1
+  },
+  "reportFlags": {
+    "total": 3,
+    "migrated": 3,
+    "skipped": 0
+  },
+  "subscriptions": {
+    "total": 2,
+    "migrated": 2,
+    "skipped": 0
+  },
+  "userPreferences": {
+    "total": 1,
+    "migrated": 1,
+    "skipped": 0
+  },
+  "users": {
+    "total": 1,
+    "migrated": 1,
+    "skipped": 0
+  },
+  "compatUsers": {
+    "labels": 3
+  },
+  "checkpointResolution": {
+    "exact": 4,
+    "normalized": 1,
+    "ambiguous": 0,
+    "unresolved": 1
+  },
+  "perAirport": [
+    {
+      "airportCode": "CVG",
+      "waitReports": 1,
+      "subscriptions": 0
+    },
+    {
+      "airportCode": "JFK",
+      "waitReports": 2,
+      "subscriptions": 2
+    },
+    {
+      "airportCode": "LAX",
+      "waitReports": 1,
+      "subscriptions": 0
+    },
+    {
+      "airportCode": "SEA",
+      "waitReports": 1,
+      "subscriptions": 0
+    }
+  ],
+  "warnings": [
+    {
+      "message": "moderationStatus \"hidden\" needs flagCount 3 but prod has 1 flag row(s); raised to preserve visibility semantics",
+      "count": 1
+    },
+    {
+      "message": "prod user traveler@example.com has no password in the deploy schema; imported as a non-loginable account",
+      "count": 1
+    },
+    {
+      "message": "report rpt_1800000000004_eeeeeeee was flagged without a session row; materialized one deterministic flag row",
+      "count": 1
+    },
+    {
+      "message": "unknown flag reason \"wrong queue\" -> other (raw reason kept in note)",
+      "count": 1
+    }
+  ],
+  "notMigrated": [
+    {
+      "table": "wait_times",
+      "id": "rpt_1800000000003_dddddddd",
+      "reason": "checkpoint \"Terminal 9 Security\" is unresolved in the target catalog"
+    }
+  ],
+  "writes": {
+    "users": 4,
+    "waitTimes": 5,
+    "reportFlags": 3,
+    "subscriptions": 2,
+    "preferences": 1
+  },
+  "idempotentReRun": false,
+  "dryRun": false,
+  "generatedAt": "2026-12-11T11:02:11.530Z"
+}

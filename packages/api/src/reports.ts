@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Request, Response } from "express";
 import { prisma } from "./prisma";
 import { errorTotal } from "./metrics";
-import { validateUUID } from "./validation";
+import { validateReportId } from "./validation";
 import { FLAG_HIDE_THRESHOLD } from "./waitTimeUtils";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 
@@ -93,7 +93,7 @@ export const FLAG_REASONS = new Set(["wrong_location", "inaccurate", "spam", "ot
 //   201 — { flagId, flagCount, excluded } (excluded = now hidden from math)
 export const flagReport = async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const idValidation = validateUUID(id);
+  const idValidation = validateReportId(id);
   if (!idValidation.valid) {
     res.status(404).json({ error: "Report not found" });
     return;
@@ -263,7 +263,7 @@ export const deleteReport = async (req: Request, res: Response) => {
   }
 
   const id = req.params.id as string;
-  const idValidation = validateUUID(id);
+  const idValidation = validateReportId(id);
   if (!idValidation.valid) {
     res.status(400).json({ error: idValidation.error });
     return;

@@ -1,0 +1,58 @@
+{
+  "verdict": "PASS",
+  "passed": 10,
+  "failed": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "label": "health + services ok",
+      "status": "pass",
+      "detail": "database+redis ok, status ok"
+    },
+    {
+      "label": "environment == production",
+      "status": "pass",
+      "detail": "production"
+    },
+    {
+      "label": "seed >= 51 airports",
+      "status": "pass",
+      "detail": "51 airports, apt- ids ok"
+    },
+    {
+      "label": "airport detail by apt-id (apt-jfk) resolves JFK",
+      "status": "pass",
+      "detail": "code=\"JFK\" id=\"56c3cdd1-c952-4101-a203-8c917c15ce56\""
+    },
+    {
+      "label": "checkpoint detail + ck-slug resolution (ck-jfk-main)",
+      "status": "pass",
+      "detail": "ck-jfk-main resolved to a checkpoint row"
+    },
+    {
+      "label": "vapid public key present",
+      "status": "pass",
+      "detail": "publicKey non-empty"
+    },
+    {
+      "label": "SSE connect frame",
+      "status": "pass",
+      "detail": "type=connected"
+    },
+    {
+      "label": "web index serves app shell",
+      "status": "pass",
+      "detail": "contains id=\"root\""
+    },
+    {
+      "label": "web PWA manifest",
+      "status": "pass",
+      "detail": "name=\"Flyby\""
+    },
+    {
+      "label": "web service worker (sw.js)",
+      "status": "pass",
+      "detail": "2822 bytes"
+    }
+  ]
+}

@@ -1,72 +1,81 @@
 /**
- * Deploy-repo -> monorepo data migration orchestration (TIR-339 condition 5).
+ * Deploy -> monorepo data migration orchestration (TIR-339).
  *
- * Consumes the pure mapping core (./deployMapping) and drives it through two
- * injected ports so every decision in the migration is unit-testable:
+ * The migration copies the deploy database's live rows into the monorepo's
+ * Postgres schema. The airport/checkpoint catalog is NOT copied: prod keeps
+ * it as static JSON, so prod (airport code, checkpoint name) pairs are
+ * resolved against the target catalog and unmapped pairs are skipped and
+ * counted.
  *
- *   DeploySourceReader - reads the deploy Postgres (samuel2064/Flyby schema,
- *                        columns per the deployMapping header).
- *   MigrationSink      - writes into the monorepo Postgres schema
- *                        (prisma/deploy/schema.postgres.prisma) idempotently.
+ * Ports (both sides are plain Postgres, no Prisma client involved):
+ *   DeploySourceReader - read-only access to the deploy database.
+ *   MigrationSink      - idempotent writes into the target database.
  *
- * Invariants (none of these may be weakened):
- *   - Deploy row ids are preserved; every write is createMany+skipDuplicates,
- *     so re-runs converge instead of duplicating (idempotent migration).
- *   - Reports whose checkpoint cannot be resolved are skipped AND counted,
- *     never assigned to a guessed checkpoint.
- *   - Unknown enum values surface as warnings in the report; nothing is
- *     silently coerced.
- *   - Deploy sessionIds become deterministic compat Users (M1b mailbox
- *     convention) so attribution survives without inventing real users.
+ * Invariants:
+ *   - Prod report ids are preserved verbatim; every write is INSERT ... ON
+ *     CONFLICT DO NOTHING, so re-runs converge instead of duplicating.
+ *   - A report whose airport or checkpoint does not resolve is skipped AND
+ *     counted, never attached to a guessed checkpoint.
+ *   - Unknown enum values surface as warnings; nothing is silently coerced.
+ *   - Prod freeform identities (reporter, subscription userId) become compat
+ *     users with the same mailbox the live compat layer uses, so the runtime
+ *     resolves the same rows.
  */
 
 import {
-  compatUserEmail,
-  deriveCheckpointCode,
-  mapDeployAirport,
-  mapDeployCheckpointForCreate,
-  mapDeployReportFlag,
-  mapWaitReport,
-  type DeployAirportRow,
+  compatUserSpec,
+  flagCountForReport,
+  mapDeployFlagReason,
+  mapDeployUser,
+  mapDeployUserPreference,
+  migratedFlagId,
+  reportNeedsSyntheticFlag,
+  resolveCheckpointName,
   type DeployReportFlagRow,
+  type DeploySubscriptionRow,
+  type DeployUserRow,
+  type DeployUserPreferenceRow,
   type DeployWaitReportRow,
-  type MappedAirport,
-  type MappedCheckpointCreate,
+  type MappedPreference,
   type MappedReportFlag,
+  type MappedSubscription,
+  type MappedUser,
   type MappedWaitTime,
 } from "./deployMapping";
+import { loadSeedCatalog } from "./seedCatalog";
+import type { DeployCensus } from "./pgDeploySource";
 
-export interface DeployCheckpointRow {
+export interface TargetAirport {
   id: string;
-  airportId: string;
-  terminal: string | null;
+  code: string;
+}
+
+export interface TargetCheckpoint {
+  id: string;
   name: string;
-  latitude: number | null;
-  longitude: number | null;
-  active: boolean;
-  createdAt: Date;
+  code: string;
+  airportId: string;
+  airportCode: string;
 }
 
 export interface DeploySourceReader {
-  readAirports(): Promise<DeployAirportRow[]>;
-  readCheckpoints(): Promise<DeployCheckpointRow[]>;
+  census(): Promise<DeployCensus>;
   readWaitReports(afterId: string | null, limit: number): Promise<DeployWaitReportRow[]>;
   readReportFlags(): Promise<DeployReportFlagRow[]>;
+  readSubscriptions(): Promise<DeploySubscriptionRow[]>;
+  readUserPreferences(): Promise<DeployUserPreferenceRow[]>;
+  readUsers(): Promise<DeployUserRow[]>;
 }
 
-export type MigratableWaitTime = MappedWaitTime & { checkpointId: string };
-
 export interface MigrationSink {
-  /** Insert airports (skipDuplicates on code); returns monorepo id by airport code. */
-  upsertAirports(rows: MappedAirport[]): Promise<Map<string, string>>;
-  /** Insert checkpoints (skipDuplicates on preserved deploy id). */
-  upsertCheckpoints(rows: MappedCheckpointCreate[]): Promise<void>;
-  /** Ensure compat Users exist for these emails; returns monorepo user id by email. */
-  ensureCompatUsers(emails: string[]): Promise<Map<string, string>>;
-  /** Insert wait reports with resolved checkpoints (skipDuplicates on preserved id). */
-  insertWaitTimes(rows: MigratableWaitTime[]): Promise<void>;
-  /** Insert report flags (skipDuplicates on reportId+sessionId). */
-  insertReportFlags(rows: MappedReportFlag[]): Promise<void>;
+  readAirports(): Promise<TargetAirport[]>;
+  readCheckpoints(): Promise<TargetCheckpoint[]>;
+  /** Ensure the given users exist; returns the target user id per email. */
+  ensureUsers(users: MappedUser[]): Promise<{ ids: Map<string, string>; inserted: number }>;
+  insertWaitTimes(rows: MappedWaitTime[]): Promise<number>;
+  insertReportFlags(rows: MappedReportFlag[]): Promise<number>;
+  insertSubscriptions(rows: MappedSubscription[]): Promise<number>;
+  insertPreferences(rows: MappedPreference[]): Promise<number>;
 }
 
 export interface StageCounts {
@@ -75,17 +84,39 @@ export interface StageCounts {
   skipped: number;
 }
 
+export interface NotMigratedEntry {
+  table: "wait_times" | "report_flags" | "notification_subscriptions" | "notification_preferences" | "users";
+  id: string;
+  reason: string;
+}
+
+export interface CheckpointResolutionCounts {
+  exact: number;
+  normalized: number;
+  ambiguous: number;
+  unresolved: number;
+}
+
 export interface MigrationReport {
-  airports: StageCounts;
-  checkpoints: StageCounts;
-  compatUsers: { sessions: number };
+  source: DeployCensus;
+  target: { airports: number; checkpoints: number };
   waitReports: StageCounts;
-  skippedUnresolvedCheckpoints: number;
   reportFlags: StageCounts;
-  /** Wait reports per destination airport (migratable rows only; unresolved-checkpoint skips are not attributable). Sorted by code. */
-  perAirport: Array<{ airportCode: string; waitReports: number }>;
-  /** Distinct warning messages with occurrence counts, sorted by count desc. */
+  subscriptions: StageCounts;
+  userPreferences: StageCounts;
+  users: StageCounts;
+  compatUsers: { labels: number };
+  checkpointResolution: CheckpointResolutionCounts;
+  perAirport: Array<{ airportCode: string; waitReports: number; subscriptions: number }>;
   warnings: Array<{ message: string; count: number }>;
+  notMigrated: NotMigratedEntry[];
+  writes: {
+    users: number;
+    waitTimes: number;
+    reportFlags: number;
+    subscriptions: number;
+    preferences: number;
+  };
   idempotentReRun: boolean;
 }
 
@@ -115,186 +146,366 @@ function chunk<T>(rows: T[], size: number): T[][] {
 }
 
 /**
- * Write-nothing sink for `--dry-run` preview runs (TIR-339 condition 5).
- * Implements MigrationSink by synthesizing deterministic ids so the
- * orchestration computes exactly the counts/warnings/per-airport projection
- * a real run would produce against an empty target - without opening a
- * connection to the target or writing a single row anywhere. The deploy
- * source is still read normally (read-only SELECTs).
+ * Write-nothing sink for `--dry-run` previews. It resolves against the seed
+ * catalog (the rows the target database holds after seeding) and reports the
+ * counts a first run against an empty target would produce.
  */
 export class DryRunSink implements MigrationSink {
-  async upsertAirports(rows: MappedAirport[]): Promise<Map<string, string>> {
-    return new Map(rows.map((r) => [r.code, `dryrun-apt-${r.code}`]));
+  async readAirports(): Promise<TargetAirport[]> {
+    const catalog = loadSeedCatalog();
+    return catalog.airports.map((airport) => ({
+      id: `dryrun-apt-${airport.code.toUpperCase()}`,
+      code: airport.code.toUpperCase(),
+    }));
   }
 
-  async upsertCheckpoints(): Promise<void> {
-    // No writes in dry-run mode.
+  async readCheckpoints(): Promise<TargetCheckpoint[]> {
+    const catalog = loadSeedCatalog();
+    const rows: TargetCheckpoint[] = [];
+    for (const [airportCode, checkpoints] of Object.entries(catalog.checkpoints)) {
+      checkpoints.forEach((checkpoint, index) => {
+        rows.push({
+          id: `dryrun-cp-${airportCode}-${index}`,
+          name: checkpoint.name,
+          code: checkpoint.code,
+          airportId: `dryrun-apt-${airportCode}`,
+          airportCode,
+        });
+      });
+    }
+    return rows;
   }
 
-  async ensureCompatUsers(emails: string[]): Promise<Map<string, string>> {
-    return new Map(emails.map((email, i) => [email, `dryrun-user-${i + 1}`]));
+  async ensureUsers(users: MappedUser[]): Promise<{ ids: Map<string, string>; inserted: number }> {
+    return { ids: new Map(users.map((user) => [user.email, user.id])), inserted: users.length };
   }
 
-  async insertWaitTimes(): Promise<void> {
-    // No writes in dry-run mode.
+  async insertWaitTimes(rows: MappedWaitTime[]): Promise<number> {
+    return rows.length;
   }
 
-  async insertReportFlags(): Promise<void> {
-    // No writes in dry-run mode.
+  async insertReportFlags(rows: MappedReportFlag[]): Promise<number> {
+    return rows.length;
+  }
+
+  async insertSubscriptions(rows: MappedSubscription[]): Promise<number> {
+    return rows.length;
+  }
+
+  async insertPreferences(rows: MappedPreference[]): Promise<number> {
+    return rows.length;
   }
 }
 
-/**
- * Run the full migration. Every stage is idempotent; running it twice against
- * the same target yields the same counts (the second pass skips on duplicate
- * keys) and is reported via `idempotentReRun` heuristics in the report.
- */
 export async function migrateDeployData(
   reader: DeploySourceReader,
   sink: MigrationSink,
   options: MigrateOptions = {},
 ): Promise<MigrationReport> {
-  const batchSize = options.batchSize ?? 500;
   const pageSize = options.waitReportPageSize ?? 500;
+  const batchSize = options.batchSize ?? 200;
   const warnings = new WarningCollector();
+  const notMigrated: NotMigratedEntry[] = [];
 
-  // --- 1. Airports -----------------------------------------------------------
-  const deployAirports = await reader.readAirports();
-  const mappedAirports: MappedAirport[] = [];
-  const monorepoIdByDeployAirportId = new Map<string, string>();
-  let airportsSkipped = 0;
-  for (const row of deployAirports) {
-    const mapped = mapDeployAirport(row);
-    for (const w of mapped.warnings) warnings.add(w);
-    if (mapped.value === null) {
-      airportsSkipped++;
-      continue;
-    }
-    monorepoIdByDeployAirportId.set(row.id, mapped.value.code);
-    mappedAirports.push(mapped.value);
-  }
-  const airportIdByCode = await sink.upsertAirports(mappedAirports);
+  const census = await reader.census();
 
-  // --- 2. Checkpoints ----------------------------------------------------------
-  const deployCheckpoints = await reader.readCheckpoints();
-  const migratedCheckpointIds = new Set<string>();
-  const checkpointCreates: MappedCheckpointCreate[] = [];
-  // Deploy checkpoints of airports that failed validation must not block the
-  // migration: they are skipped and their reports will skip-and-count later.
-  const takenCodesByAirport = new Map<string, Set<string>>();
-  let checkpointsSkipped = 0;
-  for (const cp of deployCheckpoints) {
-    const code = monorepoIdByDeployAirportId.get(cp.airportId);
-    if (code === undefined) {
-      checkpointsSkipped++;
-      continue;
-    }
-    const monorepoAirportId = airportIdByCode.get(code);
-    if (monorepoAirportId === undefined) {
-      checkpointsSkipped++;
-      continue;
-    }
-    let taken = takenCodesByAirport.get(cp.airportId);
-    if (!taken) {
-      taken = new Set<string>();
-      takenCodesByAirport.set(cp.airportId, taken);
-    }
-    const derived = deriveCheckpointCode(cp.name, taken);
-    checkpointCreates.push(mapDeployCheckpointForCreate(cp, monorepoAirportId, derived));
-    migratedCheckpointIds.add(cp.id);
-  }
-  for (const batch of chunk(checkpointCreates, batchSize)) {
-    await sink.upsertCheckpoints(batch);
+  const [targetAirports, targetCheckpoints] = await Promise.all([
+    sink.readAirports(),
+    sink.readCheckpoints(),
+  ]);
+  const airportIdByCode = new Map(targetAirports.map((airport) => [airport.code.toUpperCase(), airport.id]));
+  const checkpointsByAirport = new Map<string, TargetCheckpoint[]>();
+  for (const checkpoint of targetCheckpoints) {
+    const code = checkpoint.airportCode.toUpperCase();
+    const list = checkpointsByAirport.get(code) ?? [];
+    list.push(checkpoint);
+    checkpointsByAirport.set(code, list);
   }
 
-  // --- 3. Wait reports (paged read, single processing pass) --------------------
-  const allReports: DeployWaitReportRow[] = [];
+  const reports: DeployWaitReportRow[] = [];
   let afterId: string | null = null;
   for (;;) {
     const page = await reader.readWaitReports(afterId, pageSize);
     if (page.length === 0) break;
-    allReports.push(...page);
+    reports.push(...page);
     afterId = page[page.length - 1].id;
     if (page.length < pageSize) break;
   }
-
-  // Compat users for every distinct deploy session (deterministic mailboxes).
-  const sessionIds = [...new Set(allReports.map((r) => r.sessionId).filter((s): s is string => s !== null))];
-  const emailBySession = new Map(sessionIds.map((s) => [s, compatUserEmail(s)]));
-  const userIdByEmail = await sink.ensureCompatUsers([...new Set(emailBySession.values())]);
-  const userIdBySession = new Map<string, string>();
-  for (const [sessionId, email] of emailBySession) {
-    const userId = userIdByEmail.get(email);
-    if (userId !== undefined) userIdBySession.set(sessionId, userId);
-  }
-
-  // --- 4. Flags + per-report flag counts --------------------------------------
   const deployFlags = await reader.readReportFlags();
-  const flagCountByReport = new Map<string, number>();
-  for (const flag of deployFlags) {
-    flagCountByReport.set(flag.reportId, (flagCountByReport.get(flag.reportId) ?? 0) + 1);
+  const deploySubscriptions = await reader.readSubscriptions();
+  const deployPreferences = await reader.readUserPreferences();
+  const deployUsers = await reader.readUsers();
+
+  const labels = new Set<string>();
+  for (const report of reports) {
+    const reporter = report.reporter?.trim();
+    if (reporter) labels.add(reporter);
+  }
+  for (const subscription of deploySubscriptions) {
+    const label = subscription.userId?.trim();
+    if (label) labels.add(label);
+  }
+  const specs = new Map<string, ReturnType<typeof compatUserSpec>>();
+  for (const label of labels) {
+    const spec = compatUserSpec(label);
+    specs.set(label, spec);
+    for (const warning of spec.warnings) warnings.add(warning);
   }
 
-  const mappedFlags: MappedReportFlag[] = [];
-  for (const flag of deployFlags) {
-    const mapped = mapDeployReportFlag(flag);
-    for (const w of mapped.warnings) warnings.add(w);
-    mappedFlags.push(mapped.value);
+  const now = new Date();
+  const usersToEnsure: MappedUser[] = [];
+  for (const spec of specs.values()) {
+    usersToEnsure.push({
+      id: spec.id,
+      email: spec.email,
+      displayName: null,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-
-  const migratable: MigratableWaitTime[] = [];
-  let skippedUnresolvedCheckpoints = 0;
-  // Migrated checkpoints keep their deploy id as the monorepo id, so the
-  // source->target map is the identity over the migrated id set.
-  const checkpointIdBySourceId = new Map([...migratedCheckpointIds].map((id) => [id, id]));
-  for (const report of allReports) {
-    const mapped = mapWaitReport(report, checkpointIdBySourceId, userIdBySession, flagCountByReport.get(report.id) ?? 0);
-    for (const w of mapped.warnings) warnings.add(w);
-    if (mapped.value.checkpointId === null) {
-      skippedUnresolvedCheckpoints++;
+  const prodUsers: MappedUser[] = [];
+  for (const row of deployUsers) {
+    const mapped = mapDeployUser(row);
+    for (const warning of mapped.warnings) warnings.add(warning);
+    if (mapped.value === null) {
+      notMigrated.push({ table: "users", id: String(row.id), reason: "unusable email" });
       continue;
     }
-    migratable.push(mapped.value as MigratableWaitTime);
+    prodUsers.push(mapped.value);
+    usersToEnsure.push(mapped.value);
+  }
+  const ensured = await sink.ensureUsers(usersToEnsure);
+  const userIdByLabel = new Map<string, string>();
+  for (const [label, spec] of specs) {
+    const userId = ensured.ids.get(spec.email);
+    if (userId) {
+      userIdByLabel.set(label, userId);
+      continue;
+    }
+    warnings.add(`compat user for label "${label}" could not be resolved in the target`);
   }
 
-  for (const batch of chunk(migratable, batchSize)) {
-    await sink.insertWaitTimes(batch);
-  }
-  for (const batch of chunk(mappedFlags, batchSize)) {
-    await sink.insertReportFlags(batch);
+  const flagsByReport = new Map<string, DeployReportFlagRow[]>();
+  for (const flag of deployFlags) {
+    const list = flagsByReport.get(flag.reportId) ?? [];
+    list.push(flag);
+    flagsByReport.set(flag.reportId, list);
   }
 
-  // Per-airport wait-report projection (checklist "per-airport count parity").
-  // Reports whose checkpoint resolved keep their deploy checkpoint id, and the
-  // deploy checkpoint's airportId maps back to the destination airport code.
-  const airportIdByCheckpointId = new Map(deployCheckpoints.map((cp) => [cp.id, cp.airportId]));
-  const waitReportsByAirportCode = new Map<string, number>();
-  for (const row of migratable) {
-    const airportId = airportIdByCheckpointId.get(row.checkpointId);
-    const code = airportId !== undefined ? monorepoIdByDeployAirportId.get(airportId) : undefined;
-    if (code === undefined) continue;
-    waitReportsByAirportCode.set(code, (waitReportsByAirportCode.get(code) ?? 0) + 1);
+  const waitTimes: MappedWaitTime[] = [];
+  const reportFlags: MappedReportFlag[] = [];
+  const resolution: CheckpointResolutionCounts = { exact: 0, normalized: 0, ambiguous: 0, unresolved: 0 };
+  const waitReportsByAirport = new Map<string, number>();
+  let syntheticFlagRows = 0;
+  let skippedFlagRows = 0;
+
+  for (const report of reports) {
+    const airportCode = report.airport.trim().toUpperCase();
+    const candidates = checkpointsByAirport.get(airportCode) ?? [];
+    if (!airportIdByCode.has(airportCode) || candidates.length === 0) {
+      resolution.unresolved += 1;
+      skippedFlagRows += (flagsByReport.get(report.id) ?? []).length;
+      notMigrated.push({
+        table: "wait_times",
+        id: report.id,
+        reason: `airport ${airportCode} is not in the target catalog`,
+      });
+      continue;
+    }
+    const resolved = resolveCheckpointName(
+      report.checkpoint,
+      candidates.map((checkpoint) => checkpoint.name),
+    );
+    resolution[resolved.resolution] += 1;
+    const checkpoint = resolved.name
+      ? candidates.find((candidate) => candidate.name.trim() === resolved.name!.trim())
+      : undefined;
+    if (!checkpoint) {
+      skippedFlagRows += (flagsByReport.get(report.id) ?? []).length;
+      notMigrated.push({
+        table: "wait_times",
+        id: report.id,
+        reason: `checkpoint "${report.checkpoint}" is ${resolved.resolution} in the target catalog`,
+      });
+      continue;
+    }
+
+    const prodFlags = flagsByReport.get(report.id) ?? [];
+    const mappedFlags: MappedReportFlag[] = prodFlags.map((flag) => {
+      const reason = mapDeployFlagReason(flag.reason);
+      for (const warning of reason.warnings) warnings.add(warning);
+      return {
+        id: migratedFlagId(report.id, flag.sessionId),
+        reportId: report.id,
+        reason: reason.value.reason,
+        note: reason.value.note,
+        sessionId: flag.sessionId,
+        createdAt: flag.createdAt,
+      };
+    });
+    if (reportNeedsSyntheticFlag(prodFlags.length, report.moderationStatus)) {
+      const reason = mapDeployFlagReason(report.flagReason);
+      for (const warning of reason.warnings) warnings.add(warning);
+      const sessionId = `prod-noflag-${report.id}`;
+      mappedFlags.push({
+        id: migratedFlagId(report.id, sessionId),
+        reportId: report.id,
+        reason: reason.value.reason,
+        note: reason.value.note,
+        sessionId,
+        createdAt: report.flaggedAt ?? report.createdAt,
+      });
+      syntheticFlagRows += 1;
+      warnings.add(
+        `report ${report.id} was flagged without a session row; materialized one deterministic flag row`,
+      );
+    }
+    const counted = flagCountForReport(mappedFlags.length, report.moderationStatus);
+    for (const warning of counted.warnings) warnings.add(warning);
+
+    const reporter = report.reporter?.trim();
+    const userId = reporter ? userIdByLabel.get(reporter) ?? null : null;
+    if (reporter && !userId) {
+      warnings.add(`reporter "${reporter}" has no target user; report ${report.id} migrated without attribution`);
+    }
+
+    waitTimes.push({
+      id: report.id,
+      checkpointId: checkpoint.id,
+      minutes: report.waitMinutes,
+      source: "crowd",
+      reportType: "standard",
+      reportedAt: report.createdAt,
+      createdAt: report.createdAt,
+      updatedAt: report.createdAt,
+      userId,
+      flagCount: counted.value,
+    });
+    reportFlags.push(...mappedFlags);
+    waitReportsByAirport.set(airportCode, (waitReportsByAirport.get(airportCode) ?? 0) + 1);
   }
+
+  const subscriptions: MappedSubscription[] = [];
+  const subscriptionsByAirport = new Map<string, number>();
+  for (const subscription of deploySubscriptions) {
+    const airportCode = subscription.airportCode.trim().toUpperCase();
+    const airportId = airportIdByCode.get(airportCode);
+    if (!airportId) {
+      notMigrated.push({
+        table: "notification_subscriptions",
+        id: subscription.id,
+        reason: `airport ${airportCode} is not in the target catalog`,
+      });
+      continue;
+    }
+    const label = subscription.userId?.trim();
+    const userId = label ? userIdByLabel.get(label) ?? null : null;
+    if (label && !userId) {
+      warnings.add(`subscription ${subscription.id} has no resolvable user; imported without a user link`);
+    }
+    if (
+      subscription.updatedAt &&
+      subscription.createdAt &&
+      subscription.updatedAt.getTime() !== subscription.createdAt.getTime()
+    ) {
+      warnings.add(
+        `subscription ${subscription.id} changed after creation; the target schema has no updatedAt column`,
+      );
+    }
+    subscriptions.push({
+      id: subscription.id,
+      endpoint: subscription.endpoint,
+      keys: JSON.stringify({ p256dh: subscription.p256dh, auth: subscription.auth }),
+      airportId,
+      userId,
+      createdAt: subscription.createdAt,
+    });
+    subscriptionsByAirport.set(airportCode, (subscriptionsByAirport.get(airportCode) ?? 0) + 1);
+  }
+
+  const preferences: MappedPreference[] = [];
+  for (const row of deployPreferences) {
+    const mapped = mapDeployUserPreference(row);
+    for (const warning of mapped.warnings) warnings.add(warning);
+    preferences.push(mapped.value);
+  }
+
+  let insertedWaitTimes = 0;
+  for (const batch of chunk(waitTimes, batchSize)) {
+    insertedWaitTimes += await sink.insertWaitTimes(batch);
+  }
+  let insertedReportFlags = 0;
+  for (const batch of chunk(reportFlags, batchSize)) {
+    insertedReportFlags += await sink.insertReportFlags(batch);
+  }
+  let insertedSubscriptions = 0;
+  for (const batch of chunk(subscriptions, batchSize)) {
+    insertedSubscriptions += await sink.insertSubscriptions(batch);
+  }
+  let insertedPreferences = 0;
+  for (const batch of chunk(preferences, batchSize)) {
+    insertedPreferences += await sink.insertPreferences(batch);
+  }
+
+  const airportCodes = new Set<string>([
+    ...waitReportsByAirport.keys(),
+    ...subscriptionsByAirport.keys(),
+  ]);
+  const writes = {
+    users: ensured.inserted,
+    waitTimes: insertedWaitTimes,
+    reportFlags: insertedReportFlags,
+    subscriptions: insertedSubscriptions,
+    preferences: insertedPreferences,
+  };
+  const migratedRows =
+    waitTimes.length +
+    reportFlags.length +
+    subscriptions.length +
+    preferences.length +
+    prodUsers.length;
+  const writtenRows = Object.values(writes).reduce((total, count) => total + count, 0);
 
   return {
-    airports: { total: deployAirports.length, migrated: mappedAirports.length, skipped: airportsSkipped },
-    checkpoints: {
-      total: deployCheckpoints.length,
-      migrated: checkpointCreates.length,
-      skipped: checkpointsSkipped,
-    },
-    compatUsers: { sessions: sessionIds.length },
+    source: census,
+    target: { airports: targetAirports.length, checkpoints: targetCheckpoints.length },
     waitReports: {
-      total: allReports.length,
-      migrated: migratable.length,
-      skipped: allReports.length - migratable.length,
+      total: reports.length,
+      migrated: waitTimes.length,
+      skipped: reports.length - waitTimes.length,
     },
-    skippedUnresolvedCheckpoints,
-    reportFlags: { total: deployFlags.length, migrated: mappedFlags.length, skipped: 0 },
-    perAirport: [...waitReportsByAirportCode.entries()]
-      .map(([airportCode, waitReports]) => ({ airportCode, waitReports }))
+    reportFlags: {
+      total: deployFlags.length + syntheticFlagRows,
+      migrated: reportFlags.length,
+      skipped: skippedFlagRows,
+    },
+    subscriptions: {
+      total: deploySubscriptions.length,
+      migrated: subscriptions.length,
+      skipped: deploySubscriptions.length - subscriptions.length,
+    },
+    userPreferences: {
+      total: deployPreferences.length,
+      migrated: preferences.length,
+      skipped: deployPreferences.length - preferences.length,
+    },
+    users: {
+      total: deployUsers.length,
+      migrated: prodUsers.length,
+      skipped: deployUsers.length - prodUsers.length,
+    },
+    compatUsers: { labels: specs.size },
+    checkpointResolution: resolution,
+    perAirport: [...airportCodes]
+      .map((airportCode) => ({
+        airportCode,
+        waitReports: waitReportsByAirport.get(airportCode) ?? 0,
+        subscriptions: subscriptionsByAirport.get(airportCode) ?? 0,
+      }))
       .sort((a, b) => a.airportCode.localeCompare(b.airportCode)),
     warnings: warnings.listed(),
-    idempotentReRun: false,
+    notMigrated,
+    writes,
+    idempotentReRun: migratedRows > 0 && writtenRows === 0,
   };
 }
