@@ -56,6 +56,10 @@ function trackingFetch(hangFirst: boolean, hangBothDetailRequests = false) {
       if (hangBothDetailRequests) return hang(signal)
       return settle({ data: [] })
     }
+    if (url.includes('/forecasts')) {
+      if (hangBothDetailRequests) return hang(signal)
+      return settle({ data: { forecasts: [] } })
+    }
     return settle({})
   }
   const spy = vi.fn(impl as never)
@@ -72,7 +76,7 @@ function renderDetail(strict = false) {
 }
 
 describe('AirportDetail in-flight abort (TIR-1683)', () => {
-  it('threads a caller signal into both detail requests', async () => {
+  it('threads a caller signal into every detail request', async () => {
     const { spy, calls } = trackingFetch(false)
     vi.spyOn(globalThis, 'fetch').mockImplementation(spy)
 
@@ -82,8 +86,10 @@ describe('AirportDetail in-flight abort (TIR-1683)', () => {
 
     const statsCall = calls.find((c) => c.url.includes('/wait-stats'))
     const checkpointsCall = calls.find((c) => c.url.includes('/checkpoints/airport/'))
+    const forecastsCall = calls.find((c) => c.url.includes('/forecasts'))
     expect(statsCall?.signal).toBeInstanceOf(AbortSignal)
     expect(checkpointsCall?.signal).toBeInstanceOf(AbortSignal)
+    expect(forecastsCall?.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('aborts in-flight requests when the route unmounts (Back / navigation away)', async () => {

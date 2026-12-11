@@ -34,6 +34,17 @@ beforeAll(async () => {
   const cp = await prisma.checkpoint.findFirst();
   expect(cp).not.toBeNull();
   seededCheckpointId = cp!.id;
+  for (let i = 0; i < 3; i += 1) {
+    await prisma.waitTime.create({
+      data: {
+        checkpointId: seededCheckpointId,
+        minutes: 15 + i,
+        source: "crowd",
+        reportType: "standard",
+        reportedAt: new Date(Date.now() - (i + 1) * 10 * 60 * 1000),
+      },
+    });
+  }
 
   // Dedicated airport/checkpoint for deterministic pattern assertions.
   const airport = await prisma.airport.create({
@@ -347,7 +358,7 @@ describe("GET /api/checkpoints/:id/predict — timezone bucketing", () => {
     const at = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     at.setUTCHours(4, 0, 0, 0);
     const expectedLocalHour = localHourOf(at, "America/New_York");
-    for (const minutes of [20, 30, 40]) {
+    for (const minutes of [20, 30, 40, 20, 40]) {
       await prisma.waitTime.create({
         data: {
           checkpointId: nyId,
@@ -364,7 +375,7 @@ describe("GET /api/checkpoints/:id/predict — timezone bucketing", () => {
       expect(res.status).toBe(200);
       const d = res.body.data;
       expect(d.timezone).toBe("America/New_York");
-      expect(d.sampleCount).toBe(3);
+      expect(d.sampleCount).toBe(5);
       expect(d.overallAverageMinutes).toBe(30);
 
       // With a 24h horizon every local hour appears exactly once.
@@ -372,8 +383,8 @@ describe("GET /api/checkpoints/:id/predict — timezone bucketing", () => {
       expect(expectedPred).toBeDefined();
       expect(expectedPred.source).toBe("pattern");
       expect(expectedPred.predictedMinutes).toBe(30); // (20+30+40)/3
-      expect(expectedPred.sampleCount).toBe(3);
-      expect(expectedPred.confidence).toBe(0.3); // 3/10
+      expect(expectedPred.sampleCount).toBe(5);
+      expect(expectedPred.confidence).toBe(0.5); // 5/10
 
       // Samples must land in the airport-LOCAL hour, never the UTC hour —
       // 04:00Z is never local hour 4 in New York, in any DST regime.
@@ -510,7 +521,7 @@ describe("GET /api/checkpoints/:id/predict — live blending of imminent slots",
 });
 
 describe("GET /api/checkpoints/:id/predict — live window boundary", () => {
-  it("does not blend when reports are inside the 6h consensus window but outside the 60min live window", async () => {
+  it("suppresses the forecast below 5 reports inside the 6h consensus window", async () => {
     const airport = await prisma.airport.create({
       data: {
         code: "STALE1",
@@ -541,19 +552,8 @@ describe("GET /api/checkpoints/:id/predict — live window boundary", () => {
       expect(d.currentConsensusMinutes).toBe(30); // 6h window sees the report
       expect(d.liveConsensusMinutes).toBeNull(); // 60min window does not
 
-      // No live signal -> no blending anywhere, including the imminent slots.
-      expect(d.predictions[0].source).toBe("fallback"); // current hour has no history
-
-      // The report's own hour-of-day slot is pure pattern.
-      const reportHour = new Date(at).getUTCHours();
-      const reportSlot = d.predictions.find((p: { hour: number }) => p.hour === reportHour);
-      expect(reportSlot).toBeDefined();
-      expect(reportSlot.source).toBe("pattern");
-      expect(reportSlot.predictedMinutes).toBe(30);
-
-      // The pattern-backed slot is the only bestHours candidate.
-      expect(d.bestHours.length).toBe(1);
-      expect(d.bestHours[0].predictedMinutes).toBe(30);
+      expect(d.predictions).toEqual([]);
+      expect(d.bestHours).toEqual([]);
     } finally {
       await prisma.waitTime.deleteMany({ where: { checkpointId: cpId } });
       await prisma.checkpoint.deleteMany({ where: { airport: { code: "STALE1" } } });

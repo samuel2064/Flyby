@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
+import { MIN_REPORTS_FOR_STATS } from "../src/waitStats";
 
 const prisma = new PrismaClient();
 
@@ -88,8 +89,8 @@ beforeAll(async () => {
     });
   }
 
-  // Live-only checkpoint: two identical fresh reports -> exact live consensus.
-  for (let i = 0; i < 2; i++) {
+  // Live-only checkpoint: four identical fresh reports -> exact live consensus.
+  for (let i = 0; i < 4; i++) {
     await prisma.waitTime.create({
       data: {
         checkpointId: liveId,
@@ -187,9 +188,9 @@ describe("GET /api/airports/:code/forecasts — shape", () => {
       expect(typeof f.sampleCount).toBe("number");
       expect(Array.isArray(f.predictions)).toBe(true);
       expect(Array.isArray(f.bestHours)).toBe(true);
-      // Checkpoints with reports get a full horizon of predictions; the
-      // report-less checkpoint correctly returns an empty array.
-      expect(f.predictions.length).toBe(f.sampleCount > 0 ? 12 : 0);
+      expect(f.predictions.length).toBe(
+        f.sampleCount >= MIN_REPORTS_FOR_STATS ? 12 : 0,
+      );
     }
   });
 
@@ -199,7 +200,9 @@ describe("GET /api/airports/:code/forecasts — shape", () => {
     const d = res.body.data;
     expect(d.horizon).toBe(2);
     for (const f of d.forecasts) {
-      expect(f.predictions.length).toBe(f.sampleCount > 0 ? 2 : 0);
+      expect(f.predictions.length).toBe(
+        f.sampleCount >= MIN_REPORTS_FOR_STATS ? 2 : 0,
+      );
     }
   });
 
@@ -214,7 +217,7 @@ describe("GET /api/airports/:code/forecasts — shape", () => {
     expect(f1.bestHours).toEqual([]);
     // Live reports are minutes old: still inside a 1-day window.
     const f3 = d.forecasts.find((f: { code: string }) => f.code === "CKPT_F3");
-    expect(f3.sampleCount).toBe(2);
+    expect(f3.sampleCount).toBe(4);
   });
 
   it("returns an empty forecasts array for an airport with no checkpoints", async () => {
@@ -285,36 +288,16 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(f2.liveConsensusMinutes).toBeNull();
   });
 
-  it("blends the live consensus into imminent slots for the live-only checkpoint", async () => {
+  it("suppresses predictions and best hours for a checkpoint below 5 reports", async () => {
     const res = await request(app).get("/api/airports/FBA/forecasts?horizon=12");
     expect(res.status).toBe(200);
     const f3 = res.body.data.forecasts.find((f: { code: string }) => f.code === "CKPT_F3");
 
-    expect(f3.sampleCount).toBe(2);
+    expect(f3.sampleCount).toBe(4);
     expect(f3.liveConsensusMinutes).toBe(liveMinutes);
     expect(f3.currentConsensusMinutes).toBe(liveMinutes);
-
-    // Slot 0: 60% live + 40% pattern. Live reports are excluded from the
-    // pattern baseline, so the fallback baseline IS the overall average (100):
-    // 0.6*100 + 0.4*100 = 100. Confidence pools live corroboration: (0+2)/10.
-    expect(f3.predictions[0].source).toBe("blended");
-    expect(f3.predictions[0].predictedMinutes).toBe(liveMinutes);
-    expect(f3.predictions[0].confidence).toBe(0.2);
-
-    // Beyond the blend window: pure fallback (no history buckets exist).
-    expect(f3.predictions[2].source).toBe("fallback");
-    expect(f3.predictions[2].sampleCount).toBe(0);
-
-    // Blended slots carry real live evidence -> eligible best hours; fallback slots never are.
-    const blended = f3.predictions.filter(
-      (p: { source: string }) => p.source === "blended"
-    );
-    expect(blended.length).toBe(2);
-    for (const b of f3.bestHours) {
-      expect(
-        blended.some((p: { forecastFor: string }) => p.forecastFor === b.forecastFor)
-      ).toBe(true);
-    }
+    expect(f3.predictions).toEqual([]);
+    expect(f3.bestHours).toEqual([]);
   });
 });
 

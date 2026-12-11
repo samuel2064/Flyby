@@ -92,26 +92,27 @@ describe('AirportDetail API-failure gate (TIR-1663)', () => {
     const retry = screen.getByRole('button', { name: 'Retry' })
     expect(retry).toBeDefined()
     expect(screen.queryByText(/Loading JFK stats/)).toBeNull()
-    // Both gated endpoints were aborted (wait-stats + checkpoint list).
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    // All gated endpoints were aborted (wait-stats + checkpoints + forecasts).
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
   })
 
   it('retries from the error card and recovers when the API answers', async () => {
     vi.useFakeTimers()
     let calls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(((_url: string, init?: RequestInit) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(((url: string, init?: RequestInit) => {
       const call = (calls += 1)
-      if (call <= 2) {
-        // Mount: both requests hang (held-open connection).
+      if (call <= 3) {
         return new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
             reject(new DOMException('The operation was aborted.', 'AbortError'))
           })
         })
       }
-      // Retry: stats first, checkpoint list second. Snapshot `call` eagerly -
-      // both fetches are invoked before either response body is read.
-      const payload = call === 3 ? stats : { data: checkpoints }
+      const payload = url.includes('/wait-stats')
+        ? stats
+        : url.includes('/checkpoints/airport/')
+          ? { data: checkpoints }
+          : { data: { forecasts: [] } }
       return Promise.resolve({
         ok: true,
         status: 200,

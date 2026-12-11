@@ -57,6 +57,20 @@ const checkpoints = [
   },
 ];
 
+const forecastEntry = (sampleCount: number) => ({
+  checkpointId: "ck-den-bridge",
+  code: "DEN-BRIDGE",
+  name: "Bridge Security",
+  terminal: "A",
+  timezone: "America/Denver",
+  sampleCount,
+  overallAverageMinutes: 18,
+  currentConsensusMinutes: 19,
+  liveConsensusMinutes: null,
+  predictions: [],
+  bestHours: [{ hour: 6, forecastFor: "2026-12-10T12:00:00.000Z", predictedMinutes: 9 }],
+});
+
 // Fail-first / succeed-next style sequence; the last entry repeats so an
 // unbounded call count (the 60s refresh timer) never throws.
 function mockFetchSequence(responses: Array<{ ok: boolean; json?: unknown }>) {
@@ -69,6 +83,32 @@ function mockFetchSequence(responses: Array<{ ok: boolean; json?: unknown }>) {
       json: () => Promise.resolve(resp.json ?? {}),
     } as Response);
   });
+}
+
+function mockDetailWithForecast(sampleCount: number) {
+  const forecastCalls: string[] = [];
+  vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+    const payload = url.includes("/wait-stats")
+      ? stats
+      : url.includes("/checkpoints/airport/")
+        ? { data: checkpoints }
+        : (forecastCalls.push(url), {
+            data: {
+              airportCode: "DEN",
+              airportName: "Denver International Airport",
+              timezone: "America/Denver",
+              historyDays: 30,
+              horizon: 12,
+              forecasts: [forecastEntry(sampleCount)],
+            },
+          });
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(payload),
+    } as Response);
+  });
+  return forecastCalls;
 }
 
 describe("AirportDetail retry control", () => {
@@ -125,11 +165,48 @@ describe("AirportDetail retry control", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      // load() fires 2 fetches (stats + checkpoint list): 2 on mount + 2 on retry.
-      expect(spy).toHaveBeenCalledTimes(4);
+      // load() fires 3 fetches (stats + checkpoints + forecasts): 3 on mount + 3 on retry.
+      expect(spy).toHaveBeenCalledTimes(6);
     });
     expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+  });
+});
+
+describe("AirportDetail forecast enrichment", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders the best-time chip and consensus line with at least 5 reports", async () => {
+    const forecastCalls = mockDetailWithForecast(5);
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const chip = await screen.findByTestId("best-time-chip");
+    expect(chip.textContent).toContain("Best ~6 AM · 9 min");
+    expect(screen.getByTestId("crowd-consensus-line").textContent).toContain(
+      "Crowd consensus ~19 min (5 reports)",
+    );
+    expect(forecastCalls).toHaveLength(1);
+  });
+
+  it("renders neither enrichment element below 5 reports", async () => {
+    mockDetailWithForecast(4);
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("best-time-skeleton")).toBeNull();
+    });
+    expect(screen.queryByTestId("best-time-chip")).toBeNull();
+    expect(screen.queryByTestId("crowd-consensus-line")).toBeNull();
   });
 });
 
