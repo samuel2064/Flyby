@@ -32,19 +32,19 @@ export default defineConfig({
       manifest: {
         name: 'Flyby',
         short_name: 'Flyby',
-        description: 'Airport security checkpoint wait times, reported by travelers',
-        theme_color: '#0b72d9',
-        background_color: '#ffffff',
+        description:
+          'Airport security checkpoint wait times, reported by travelers, with the observation age shown on every reading.',
+        theme_color: '#0f3a66',
+        background_color: '#0f3a66',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
+        lang: undefined,
         icons: [
-          // PNG first: Chrome's install prompt needs a raster icon, and the
-          // maskable variant is what Android's adaptive launcher crops.
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: '/icon-192.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
-          { src: '/icon-512.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'any' },
+          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
         ],
       },
     workbox: {

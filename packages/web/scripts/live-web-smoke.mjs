@@ -57,10 +57,19 @@ export const ERROR_STATE_PATTERNS = {
   stats: /Could not load stats for/i,
 };
 export const REQUIRED_MANIFEST_ICONS = [
-  { sizes: "192x192" },
-  { sizes: "512x512" },
-  { sizes: "512x512", purpose: "maskable" },
+  { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+  { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+  {
+    src: "/icon-maskable-512.png",
+    sizes: "512x512",
+    type: "image/png",
+    purpose: "maskable",
+  },
+  { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
 ];
+export const REQUIRED_MANIFEST_COLOR = "#0f3a66";
+export const REQUIRED_MANIFEST_DESCRIPTION =
+  "Airport security checkpoint wait times, reported by travelers, with the observation age shown on every reading.";
 
 export function parseArgs(argv) {
   // Same guard as scripts/live-smoke.mjs: a flag's value must not swallow the
@@ -161,27 +170,48 @@ export function classifyTouchTargets({ small = [], nested = [] } = {}) {
 }
 
 /**
- * PWA installability floor: the manifest must ship a 192px, a 512px and a
- * 512px maskable icon, and every icon it points at must actually resolve.
+ * PWA installability floor: the manifest must ship the four-icon deployed
+ * contract, and every icon it points at must actually resolve.
  */
 export function checkManifestIcons(manifest, required = REQUIRED_MANIFEST_ICONS) {
   const problems = [];
   const advisories = [];
   const icons = Array.isArray(manifest?.icons) ? manifest.icons : [];
   if (icons.length === 0) problems.push("manifest has no icons");
+  if (icons.length < 4) {
+    problems.push(`manifest has ${icons.length} icons; expected at least 4`);
+  }
   for (const req of required) {
     const match = icons.find(
       (icon) =>
-        icon.sizes === req.sizes && (!req.purpose || icon.purpose === req.purpose),
+        icon.src === req.src &&
+        icon.sizes === req.sizes &&
+        icon.type === req.type &&
+        icon.purpose === req.purpose,
     );
     if (!match) {
       problems.push(
-        `manifest is missing a ${req.sizes}${req.purpose ? ` ${req.purpose}` : ""} icon`,
+        `manifest is missing ${req.src} (${req.sizes}${req.purpose ? ` ${req.purpose}` : ""})`,
       );
     }
   }
-  if (!icons.some((icon) => icon.type === "image/png")) {
-    advisories.push("manifest has no PNG icon - Chrome install prompts prefer PNG");
+  if (String(manifest?.theme_color ?? "").toLowerCase() !== REQUIRED_MANIFEST_COLOR) {
+    problems.push(
+      `manifest theme_color must be ${REQUIRED_MANIFEST_COLOR}`,
+    );
+  }
+  if (
+    String(manifest?.background_color ?? "").toLowerCase() !== REQUIRED_MANIFEST_COLOR
+  ) {
+    problems.push(
+      `manifest background_color must be ${REQUIRED_MANIFEST_COLOR}`,
+    );
+  }
+  if (manifest?.scope !== "/") {
+    problems.push("manifest scope must be /");
+  }
+  if (manifest?.description !== REQUIRED_MANIFEST_DESCRIPTION) {
+    problems.push("manifest description does not match the deployed contract");
   }
   return { problems, advisories };
 }
