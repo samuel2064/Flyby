@@ -200,6 +200,17 @@ export default function Checkpoint() {
     }));
   }, [historyData]);
 
+  // P2 Finding 16 (chart readability): screen-reader summary of the chart so
+  // the wait trend is perceivable without seeing the graphic.
+  const chartSummary = useMemo(() => {
+    if (chartData.length === 0) return "";
+    const mins = chartData.map((p) => p.minutes);
+    const min = Math.min(...mins);
+    const max = Math.max(...mins);
+    const last = chartData[chartData.length - 1].minutes;
+    return `Wait time history for the last ${historyHours} hours: ranged from ${min} to ${max} minutes, latest ${last} minutes.`;
+  }, [chartData, historyHours]);
+
   // Submit a queued report to the API
   const submitReport = useCallback(async ({ checkpointId, minutes, source, reportType, reportedAt }: { checkpointId: string; minutes: number; source: string; reportType?: string; reportedAt: string }): Promise<boolean> => {
     try {
@@ -456,25 +467,37 @@ onClick={() => openReportSheet(data.airportCode)}
           </div>
         ) : (
           <>
-            <div className="mt-4">
+            {/* P2 Finding 16: thicker line, larger dots, spaced ticks, unit
+                label and high-contrast tooltip so the trend reads at a
+                glance on mobile; role=img + aria-label for screen readers. */}
+            <div className="mt-4" role="img" aria-label={chartSummary}>
               <ResponsiveContainer width="100%" height={250}>
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
-                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: "#475569" }} />
-                  <YAxis tick={{ fontSize: 12, fill: "#475569" }} />
+                  <XAxis dataKey="time" tick={{ fontSize: 12, fill: "#475569" }} minTickGap={28} />
+                  <YAxis
+                    tick={{ fontSize: 12, fill: "#475569" }}
+                    width={48}
+                    allowDecimals={false}
+                    domain={[0, (dataMax: number) => Math.max(10, Math.ceil((dataMax * 1.15) / 5) * 5)]}
+                    label={{ value: "min", angle: -90, position: "insideLeft", style: { fill: "#475569", fontSize: 12 } }}
+                  />
                   <Tooltip
                     formatter={(value: unknown) => {
                       if (typeof value === 'number') return [`${value} min`, "Wait Time"];
                       return ["", "Wait Time"];
                     }}
                     labelFormatter={(label) => `Time: ${label}`}
+                    contentStyle={{ backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: 8, color: "#0f172a", fontSize: 12 }}
+                    labelStyle={{ color: "#0f172a", fontWeight: 600 }}
                   />
                   <Line
                     type="monotone"
                     dataKey="minutes"
                     stroke="#0b72d9"
-                    strokeWidth={2}
-                    dot={{ fill: "#0b72d9" }}
+                    strokeWidth={3}
+                    dot={{ fill: "#0b72d9", r: 4 }}
+                    activeDot={{ r: 6 }}
                   />
                 </LineChart>
               </ResponsiveContainer>

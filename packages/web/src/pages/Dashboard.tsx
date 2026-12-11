@@ -287,38 +287,72 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Accuracy over time — internal metrics chart */}
+      {/* Accuracy over time — internal metrics chart. P2 Finding 16:
+          high-contrast ticks/grid, unit on the axis, thicker line; empty
+          history gets an explanation instead of a fake flat zero line. */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Accuracy Score Over Time</h3>
-        <ResponsiveContainer width="100%" height={250}>
-          <LineChart data={accuracyHistory.length > 0 ? accuracyHistory : [{ hour: "0:00", accuracy: 0 }]}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="hour" tick={{ fontSize: 12 }} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Line
-              type="monotone"
-              dataKey="accuracy"
-              stroke="#0b72d9"
-              strokeWidth={2}
-              dot={{ fill: "#0b72d9" }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+        {accuracyHistory.length === 0 ? (
+          <p data-testid="accuracy-chart-empty" className="text-sm text-slate-600">
+            No accuracy data yet — once reports come in and estimates are checked, this chart shows how accurate Flyby has been.
+          </p>
+        ) : (
+          <div
+            role="img"
+            aria-label={`Accuracy history: ${accuracyHistory[0].accuracy}% at ${accuracyHistory[0].hour}, latest ${accuracyHistory[accuracyHistory.length - 1].accuracy}% at ${accuracyHistory[accuracyHistory.length - 1].hour}.`}
+          >
+            <ResponsiveContainer width="100%" height={250}>
+              <LineChart data={accuracyHistory}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
+                <XAxis dataKey="hour" tick={{ fontSize: 12, fill: "#475569" }} minTickGap={28} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: "#475569" }} tickFormatter={(v: number) => `${v}%`} width={44} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: 8, color: "#0f172a", fontSize: 12 }}
+                  labelStyle={{ color: "#0f172a", fontWeight: 600 }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="accuracy"
+                  stroke="#0b72d9"
+                  strokeWidth={3}
+                  dot={{ fill: "#0b72d9", r: 4 }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
 
-      {/* Processing time per checkpoint — internal metrics chart */}
+      {/* Processing time per checkpoint — internal metrics chart. P2 Finding
+          16: readable angled labels, min unit, high-contrast tooltip; empty
+          data gets an explanation instead of a zero-height "N/A" bar. */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Processing Time per Checkpoint</h3>
-        <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={checkpointBars.length > 0 ? checkpointBars : [{ name: "N/A", accuracy: 0, waitTime: 0 }]}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
-            <YAxis tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        {checkpointBars.length === 0 ? (
+          <p data-testid="checkpoint-chart-empty" className="text-sm text-slate-600">
+            No checkpoint wait data yet — traveler reports will show up here.
+          </p>
+        ) : (
+          <div
+            role="img"
+            aria-label={`Wait time per checkpoint: ${checkpointBars.map((b) => `${b.name} ${b.waitTime} minutes`).join(", ")}.`}
+          >
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={checkpointBars}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: "#475569" }} angle={-20} textAnchor="end" height={60} minTickGap={16} />
+                <YAxis tick={{ fontSize: 12, fill: "#475569" }} tickFormatter={(v: number) => `${v} min`} width={52} allowDecimals={false} />
+                <Tooltip
+                  formatter={(value: unknown) => (typeof value === "number" ? [`${value} min`, "Wait time"] : ["", "Wait time"])}
+                  contentStyle={{ backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: 8, color: "#0f172a", fontSize: 12 }}
+                  labelStyle={{ color: "#0f172a", fontWeight: 600 }}
+                />
+                <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
 
     </div>

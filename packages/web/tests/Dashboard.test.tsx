@@ -307,7 +307,7 @@ describe("Dashboard page", () => {
     });
   });
 
-  it("handles empty checkpoints with fallback data", async () => {
+  it("handles empty checkpoints with explanatory empty states, not fake charts", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -327,6 +327,11 @@ describe("Dashboard page", () => {
       expect(screen.getByText("Processing Time per Checkpoint")).toBeDefined();
       expect(screen.getByText("Checkpoint wait times")).toBeDefined();
     });
+    // P2 Finding 16 / release gate: no flat-zero line or zero-height "N/A"
+    // bar — empty charts get a readable explanation instead.
+    expect(screen.getByTestId("accuracy-chart-empty")).toBeDefined();
+    expect(screen.getByTestId("checkpoint-chart-empty")).toBeDefined();
+    expect(screen.queryByText("N/A")).toBeNull();
   });
 
   it("renders red-800 accuracy color for low accuracy (< 40) in summary card (>= 4.5:1)", async () => {
