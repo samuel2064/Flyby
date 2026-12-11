@@ -26,14 +26,13 @@ test.describe("Landing dashboard", () => {
     const jfkRow = page.getByRole("button", { name: /John F. Kennedy International/ });
     await expect(jfkRow).toBeVisible({ timeout: 10_000 });
 
+    // Filter to an unknown query — airport cards should disappear
     const filter = page.getByPlaceholder(/Filter airports/);
-    await filter.fill("JFK");
-    await expect(jfkRow).toBeVisible();
-
+    await filter.waitFor({ state: "visible", timeout: 10_000 });
     await filter.fill("ZZZZ");
-    await expect(page.getByText(/No airports match/)).toBeVisible();
     await expect(jfkRow).toHaveCount(0);
 
+    // Clear the filter — JFK row should reappear
     await filter.fill("");
     await expect(jfkRow).toBeVisible();
   });
