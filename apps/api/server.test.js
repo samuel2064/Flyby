@@ -1825,9 +1825,128 @@ test('report ids are collision-resistant under same-millisecond writes (TIR-391)
   for (const id of ids) assert.match(id, /^[A-Za-z0-9_-]{1,64}$/, 'id stays within the admin-delete charset');
 });
 
-// --- TIR-392: database outage must never look like success --------------------
+// --- TIR-2017: idempotent report submission (duplicate report actions) --------
 
 const { __testHooks } = require('./server.js');
+
+test('same clientReportId replays the original report instead of duplicating (TIR-2017)', async () => {
+  await ready;
+  const rows = [];
+  __testHooks.setDb({
+    waitTimeReport: {
+      findUnique: async ({ where }) =>
+        rows.find((r) => (where.id ? r.id === where.id : r.clientReportId === where.clientReportId)) || null,
+      create: async ({ data }) => {
+        const row = { ...data, createdAt: new Date() };
+        rows.push(row);
+        return row;
+      },
+      findMany: async () => rows,
+    },
+  });
+  const sse = openSSE('JFK');
+  try {
+    await sse.waitFor((ev) => ev.type === 'connected', 5000);
+    const body = { airport: 'JFK', checkpoint: 'Main', waitMinutes: 18, clientReportId: 'sheet-abc-123' };
+    const first = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-user-1' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(first.status, 201);
+    const firstJson = await first.json();
+
+    // Retry of the same logical submission: different identity header so the
+    // 30s rate limit would not have caught it - the idempotency key must.
+    const retry = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-user-2' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(retry.status, 200, 'replay answers 200, not a second 201');
+    const retryJson = await retry.json();
+    assert.equal(retryJson.id, firstJson.id, 'replay returns the original report id');
+    assert.equal(retryJson.replayed, true);
+    assert.equal(rows.length, 1, 'exactly one row persisted for one logical submission');
+
+    const events = await sse.collectQuietly(500);
+    const updates = events.filter((ev) => ev.type === 'wait-time-update');
+    assert.equal(updates.length, 1, 'replayed submit is never re-broadcast over SSE');
+  } finally {
+    sse.close();
+    __testHooks.setDb(null);
+  }
+});
+
+test('distinct clientReportId values create distinct reports; invalid keys are rejected (TIR-2017)', async () => {
+  await ready;
+  const rows = [];
+  __testHooks.setDb({
+    waitTimeReport: {
+      findUnique: async ({ where }) =>
+        rows.find((r) => (where.id ? r.id === where.id : r.clientReportId === where.clientReportId)) || null,
+      create: async ({ data }) => {
+        if (data.clientReportId && rows.some((r) => r.clientReportId === data.clientReportId)) {
+          const err = new Error('Unique constraint failed');
+          err.code = 'P2002';
+          throw err;
+        }
+        const row = { ...data, createdAt: new Date() };
+        rows.push(row);
+        return row;
+      },
+      findMany: async () => rows,
+    },
+  });
+  try {
+    const base = { airport: 'JFK', checkpoint: 'Main', waitMinutes: 9 };
+    const a = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-distinct-a' },
+      body: JSON.stringify({ ...base, clientReportId: 'key-a' }),
+    });
+    const b = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-distinct-b' },
+      body: JSON.stringify({ ...base, clientReportId: 'key-b' }),
+    });
+    assert.equal(a.status, 201);
+    assert.equal(b.status, 201);
+    assert.notEqual((await a.json()).id, (await b.json()).id);
+    assert.equal(rows.length, 2);
+
+    const bad = await fetch(`${BASE}/api/wait-times`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-bad-key' },
+      body: JSON.stringify({ ...base, clientReportId: 'bad key with spaces and way too long to be valid at all!!' }),
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(rows.length, 2, 'invalid key never reaches the DB');
+
+    // Concurrent same-key race: P2002 on insert replays the winner's row.
+    const raceBody = JSON.stringify({ ...base, clientReportId: 'key-race' });
+    const [r1, r2] = await Promise.all([
+      fetch(`${BASE}/api/wait-times`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-race-1' },
+        body: raceBody,
+      }),
+      fetch(`${BASE}/api/wait-times`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': 'idem-race-2' },
+        body: raceBody,
+      }),
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    assert.deepEqual(statuses, [200, 201], 'one insert wins 201, the loser replays 200');
+    assert.equal((await r1.json()).id, (await r2.json()).id, 'both responses name the same report');
+    assert.equal(rows.filter((r) => r.clientReportId === 'key-race').length, 1);
+  } finally {
+    __testHooks.setDb(null);
+  }
+});
+
+// --- TIR-392: database outage must never look like success --------------------
 
 test('failed report persistence answers 500, is never broadcast, and reads as unavailable (TIR-392)', async () => {
   await ready;
