@@ -134,29 +134,29 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
             type="button"
             onClick={() => onSelectAirport(a)}
             aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${FRESHNESS_LABELS[fs].toLowerCase()}, ${observed}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
-            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
+            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="text-base font-semibold text-slate-900 tracking-tight">{a.airport}</span>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide ${spec.chipClass}`}
                 >
                   <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
                   {spec.label}
                 </span>
                 <FreshnessBadge state={fs} testId="dashboard-freshness-badge" />
               </div>
-              <p className="mt-0.5 truncate text-sm text-slate-600 font-medium">{a.airportName}</p>
+              <p className="mt-0.5 text-sm text-slate-700 font-medium line-clamp-2">{a.airportName}</p>
             </div>
             <div className="shrink-0 text-right">
-              <p className={`text-2xl font-bold ${historical ? 'text-slate-500' : 'text-slate-900'}`}>
+              <p className={`text-2xl font-bold ${historical ? 'text-slate-600' : spec.valueClass}`}>
                 {formatMinutes(a.latestWaitMinutes)}
               </p>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-600">
                 {observed} · {age}
               </p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-sm text-slate-600 mt-1">
                 {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}
               </p>
             </div>

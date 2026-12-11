@@ -43,7 +43,7 @@ describe("PublicDashboard a11y contrast (TIR-308 rule)", () => {
     vi.restoreAllMocks();
   });
 
-  it("stale wait value uses slate-500 (AA), never slate-400", async () => {
+  it("stale wait value uses slate-600 (AA), never slate-400", async () => {
     mockFetchJson({ airports: [summaryRow()], airportCount: 1 });
     render(<PublicDashboard onSelectAirport={() => {}} />);
 
@@ -53,11 +53,11 @@ describe("PublicDashboard a11y contrast (TIR-308 rule)", () => {
 
     const row = screen.getByRole("button", { name: /Denver International Airport/ });
     const value = within(row).getByText("42 min");
-    expect(value).toHaveClass("text-slate-500");
+    expect(value).toHaveClass("text-slate-600");
     expect(value).not.toHaveClass("text-slate-400");
   });
 
-  it("fresh wait value keeps slate-900 and never regresses to slate-400", async () => {
+  it("fresh wait value uses the severity color (AA), never slate-400", async () => {
     mockFetchJson({
       airports: [summaryRow({ latestReportedAt: new Date().toISOString() })],
       airportCount: 1,
@@ -70,11 +70,12 @@ describe("PublicDashboard a11y contrast (TIR-308 rule)", () => {
 
     const row = screen.getByRole("button", { name: /Denver International Airport/ });
     const value = within(row).getByText("42 min");
-    expect(value).toHaveClass("text-slate-900");
+    // 42 min -> 'long' severity band (TIR-2011: severity-colored value)
+    expect(value).toHaveClass("text-orange-800");
     expect(value).not.toHaveClass("text-slate-400");
   });
 
-  it("sample-size line uses slate-500 (AA), never slate-400", async () => {
+  it("sample-size line uses slate-600 (AA), never slate-400", async () => {
     mockFetchJson({ airports: [summaryRow()], airportCount: 1 });
     render(<PublicDashboard onSelectAirport={() => {}} />);
 
@@ -84,7 +85,7 @@ describe("PublicDashboard a11y contrast (TIR-308 rule)", () => {
 
     const row = screen.getByRole("button", { name: /Denver International Airport/ });
     const sampleLine = within(row).getByText("5 reports");
-    expect(sampleLine).toHaveClass("text-slate-500");
+    expect(sampleLine).toHaveClass("text-slate-600");
     expect(sampleLine).not.toHaveClass("text-slate-400");
   });
 });
