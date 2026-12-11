@@ -360,7 +360,8 @@ describe("Airport page", () => {
 
     const dialog = await waitFor(() => {
       const d = screen.getByRole("dialog");
-      expect(within(d).getByText("Submit report")).toBeDefined();
+      // TIR-2019: submit stays disabled until a wait time is picked explicitly.
+      expect(within(d).getByText("Pick a wait time")).toBeDefined();
       return d;
     });
 

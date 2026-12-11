@@ -2,7 +2,7 @@
   "name": "Flyby",
   "short_name": "Flyby",
   "description": "Live security wait times at every airport checkpoint",
-  "theme_color": "#0ea5e9",
+  "theme_color": "#0b72d9",
   "background_color": "#ffffff",
   "display": "standalone",
   "start_url": "/",
