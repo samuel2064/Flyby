@@ -25,6 +25,8 @@ import {
 import { FreshnessBadge } from './FreshnessBadge'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 import { useReportSheet } from '../contexts/ReportSheetContext'
+import NoCheckpointsState from './states/NoCheckpointsState'
+import NotFoundState from './states/NotFoundState'
 
 interface AirportDetailProps {
   // Airport code (from the URL param). When arriving via the dashboard drill,
@@ -32,6 +34,11 @@ interface AirportDetailProps {
   code: string
   summary?: AirportSummary
   onBack: () => void
+  // The honest no-checkpoints state needs somewhere to send the traveler
+  // (PR #119: a view that shows neither data nor an honest empty state is
+  // the defect; a zero-checkpoint airport is a data state, not a failure).
+  onSearchAgain?: () => void
+  onBrowsePopular?: () => void
 }
 
 // API-failure gate (TIR-1663): every request now settles one way or the other
@@ -74,7 +81,7 @@ function failureDetail(failure: LoadFailure): string {
 // Per-airport drill (TIR-317): Avg / Median / P90 strip plus busiest-hours and
 // day-of-week CSS bar charts. Bars are divs, not a chart lib; color is never
 // the sole signal (values are printed next to every bar).
-export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
+export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePopular }: AirportDetailProps) {
   const { openReportSheet, setReportedHandler } = useReportSheet()
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
@@ -185,6 +192,9 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
     }
     return map
   }, [forecasts])
+  // A 404 means the airport is not in Flyby, so offering "Report wait time"
+  // for it would be offering an action the API cannot complete.
+  const notFound = failure?.kind === 'http' && failure.status === 404
 
   return (
     <section className="pt-8" aria-labelledby="detail-heading">
@@ -195,15 +205,26 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
       >
         ← All airports
       </button>
-      <button
-        type="button"
-        onClick={() => openReportSheet(code)}
-        className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 ml-2"
-      >
-        Report wait time
-      </button>
+      {!notFound && (
+        <button
+          type="button"
+          onClick={() => openReportSheet(code)}
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 ml-2"
+        >
+          Report wait time
+        </button>
+      )}
 
-      {failure && (
+      {failure && failure.kind === 'http' && failure.status === 404 && (
+        <NotFoundState
+          title="We couldn't find that airport."
+          description={`${code} isn't in Flyby yet, or the link may be wrong. Search for an airport to report a wait time.`}
+          onSearchAgain={onSearchAgain ?? onBack}
+          onBrowsePopular={onBrowsePopular ?? onBack}
+        />
+      )}
+
+      {failure && !(failure.kind === 'http' && failure.status === 404) && (
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm" role="alert">
           <p className="text-sm font-semibold text-slate-900">Could not load stats for {code}.</p>
           <p className="mt-1 text-xs text-slate-500">{failureDetail(failure)}</p>
@@ -388,6 +409,22 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
               )
             })}
           </ul>
+        </section>
+      )}
+
+      {/* PR #119 (converged port): an airport with zero checkpoints is a data
+          state, not a defect - but the view must say so honestly. Without this
+          the section simply vanished, leaving a traveler with a stats drill
+          and no way to tell "no checkpoints yet" from "the list failed". */}
+      {checkpoints && checkpoints.length === 0 && (
+        <section aria-labelledby="checkpoints-heading" className="mt-8">
+          <h2 id="checkpoints-heading" className="text-lg font-semibold text-slate-900">
+            Checkpoints
+          </h2>
+          <NoCheckpointsState
+            onSearchAgain={onSearchAgain ?? onBack}
+            onBrowsePopular={onBrowsePopular ?? onBack}
+          />
         </section>
       )}
     </section>

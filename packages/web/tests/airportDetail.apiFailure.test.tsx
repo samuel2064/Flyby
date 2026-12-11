@@ -151,8 +151,29 @@ describe('AirportDetail API-failure gate (TIR-1663)', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
   })
 
-  it('keeps the success path unchanged when both requests succeed', async () => {
-    let calls = 0
+  it('says the airport does not exist when the API answers 404', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      headers: new Headers(),
+      json: () => Promise.resolve({ error: 'Airport not found' }),
+    } as Response)
+    renderDetail()
+
+    // A 404 is not a transient failure: "try again in a moment" would be a
+    // promise the app cannot keep.
+    expect(await screen.findByText(/couldn't find that airport/i)).toBeDefined()
+    expect(screen.getByText(/ZZZ|JFK isn't in Flyby yet/)).toBeDefined()
+    expect(screen.queryByText(/Could not load stats/)).toBeNull()
+    expect(screen.queryByText(/Try again in a moment/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    // A way out, and no action the API cannot complete.
+    expect(screen.getByRole('button', { name: /Search airports/i })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Report wait time' })).toBeNull()
+  })
+
+  it('keeps the success path unchanged when both requests succeed', async () => {    let calls = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(((_url: string) => {
       const call = (calls += 1)
       const payload = call === 1 ? stats : { data: checkpoints }

@@ -1,19 +1,46 @@
 // Service Worker registration helper
 // Handles registration, update notifications, and offline/online event propagation
 
+/**
+ * Decide what a `controllerchange` means.
+ *
+ * A page that is NOT controlled yet is the worker claiming this page for the
+ * FIRST time. Reloading there would bounce the traveler off the page they
+ * just opened - and destroy whatever they had typed (a half-filled report
+ * sheet, a search query). A page that was already controlled is watching an
+ * UPDATE take over, and it must reload or it keeps running the old bundle.
+ *
+ * The deploy tree's worker has no reload-on-claim behaviour at all; this
+ * keeps the converged tree's update handling without the first-visit reload.
+ */
+export function createControllerChangeHandler(
+  reload: () => void,
+  initiallyControlled = false,
+): () => void {
+  let wasControlled = initiallyControlled;
+  let refreshing = false;
+  return () => {
+    if (!wasControlled) {
+      wasControlled = true;
+      return;
+    }
+    if (refreshing) return;
+    refreshing = true;
+    reload();
+  };
+}
+
 export function registerServiceWorker(): void {
   if (!('serviceWorker' in navigator)) {
     return
   }
 
-  let refreshing = false
-
   // Listen for controller changes (new service worker activated)
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return
-    refreshing = true
-    window.location.reload()
-  })
+  const handleControllerChange = createControllerChangeHandler(
+    () => window.location.reload(),
+    Boolean(navigator.serviceWorker.controller),
+  );
+  navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
   // Register the service worker
   window.addEventListener('load', () => {

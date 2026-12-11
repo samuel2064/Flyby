@@ -2,6 +2,13 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
 import { AIRPORTS, checkpointOptions } from '../data/airports'
 import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
+import {
+  CUSTOM_MINUTES_ERROR,
+  CUSTOM_MINUTES_MAX,
+  CUSTOM_MINUTES_MIN,
+  parseCustomMinutes,
+  resolveReportedMinutes,
+} from '../lib/reportMinutes'
 import { extractRateLimitSeconds, formatWaitMessage } from '../lib/rateLimitFeedback'
 import { LANE_TYPES, type LaneType } from '../lib/lane'
 import type { WaitLevel } from '../api/types'
@@ -23,7 +30,7 @@ const LANE_BUTTON_LABELS: Record<LaneType, string> = {
   clear: 'CLEAR',
 }
 
-const CUSTOM_MAX_MINUTES = 120
+const CUSTOM_MAX_MINUTES = CUSTOM_MINUTES_MAX
 
 export function ReportSheet({
   open,
@@ -49,14 +56,19 @@ export function ReportSheet({
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const prevOpen = useRef<boolean>(open)
 
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
-  const canSubmit =
-    canSubmitReport(activeCheckpoint) && effectiveAirportCode.trim().length > 0
+  // The reported wait time is whatever the traveler chose: the parsed custom
+  // field, or the preset. An invalid custom value blocks the submit instead
+  // of quietly reporting the preset that happened to be selected before -
+  // the field said 999 while the report said 15.
+  const reportedMinutes = resolveReportedMinutes({ isCustom, customMinutes, presetMinutes: minutes })
+  const hasCheckpoint = canSubmitReport(activeCheckpoint) && effectiveAirportCode.trim().length > 0
+  const canSubmit = hasCheckpoint && reportedMinutes !== null
 
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
@@ -72,9 +84,29 @@ export function ReportSheet({
     rateLimitUntil === null ? 0 : Math.max(0, Math.ceil((rateLimitUntil - nowTick) / 1000))
   const rateLimited = rateLimitUntil !== null && secondsLeft > 0
 
+  // The disabled label must name the actual blocker: "Pick a checkpoint first"
+  // is wrong when the checkpoint is fine and the custom minutes are not.
+  const submitLabel = submitting
+    ? 'Submitting…'
+    : rateLimited
+      ? formatWaitMessage(secondsLeft)
+      : !hasCheckpoint
+        ? 'Pick a checkpoint first'
+        : reportedMinutes === null
+          ? 'Enter a valid wait time'
+          : 'Submit report'
+
   useEffect(() => {
     if (!open) return
-    setReturnFocus(document.activeElement as HTMLElement | null)
+    // The element that had focus when the sheet opened - kept in a REF, never
+    // in state: a state value here would put the effect's own dependency in
+    // its dependency array, and every re-run would capture the focused
+    // element back into state, re-triggering the effect. That loop never
+    // settled: the sheet burned CPU, focus ping-ponged between the trigger
+    // and the dialog, the post-submit auto-close timer never got to run (the
+    // sheet stayed open over its own confirmation), and a test that rendered
+    // the sheet never finished.
+    returnFocusRef.current = document.activeElement as HTMLElement | null
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose()
@@ -99,9 +131,11 @@ export function ReportSheet({
     window.addEventListener('keydown', handler)
     return () => {
       window.removeEventListener('keydown', handler)
-      if (returnFocus) returnFocus.focus()
+      const target = returnFocusRef.current
+      returnFocusRef.current = null
+      target?.focus()
     }
-  }, [open, onClose, returnFocus])
+  }, [open, onClose])
 
   useEffect(() => {
     if (!open || !dialogRef.current) return
@@ -125,13 +159,12 @@ export function ReportSheet({
 
   const handleCustomChange = useCallback((value: string) => {
     setCustomMinutes(value)
-    setCustomError(null)
-    const v = parseInt(value, 10)
-    if (value === '') return
-    if (isNaN(v) || v < 1 || v > CUSTOM_MAX_MINUTES) {
-      setCustomError(`Enter 1–${CUSTOM_MAX_MINUTES} minutes`)
+    const v = parseCustomMinutes(value)
+    if (v === null) {
+      setCustomError(CUSTOM_MINUTES_ERROR)
       return
     }
+    setCustomError(null)
     setMinutes(v)
   }, [])
 
@@ -144,7 +177,7 @@ export function ReportSheet({
       await submitWaitTimeReport({
         airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
-        waitMinutes: minutes,
+        waitMinutes: reportedMinutes,
         ...(lane !== 'standard' ? { reportType: lane } : {}),
       })
       setSubmitted(true)
@@ -164,7 +197,7 @@ export function ReportSheet({
     } finally {
       setSubmitting(false)
     }
-  }, [canSubmit, effectiveAirportCode, activeCheckpoint, minutes, lane, onReported, onClose])
+  }, [canSubmit, effectiveAirportCode, activeCheckpoint, reportedMinutes, lane, onReported, onClose])
 
   const level: WaitLevel = waitLevel(minutes)
 
@@ -302,7 +335,12 @@ export function ReportSheet({
                   type="button"
                   role="radio"
                   aria-checked={isCustom}
-                  onClick={() => setIsCustom(true)}
+                  onClick={() => {
+                    setIsCustom(true)
+                    if (parseCustomMinutes(customMinutes) === null) {
+                      setCustomError(CUSTOM_MINUTES_ERROR)
+                    }
+                  }}
                   className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
                     isCustom ? 'border-brand-500 bg-brand-500 text-white focus:ring-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
                   }`}
@@ -318,7 +356,7 @@ export function ReportSheet({
                   <input
                     id="custom-minutes"
                     type="number"
-                    min="1"
+                    min={CUSTOM_MINUTES_MIN}
                     max={CUSTOM_MAX_MINUTES}
                     aria-label="Custom wait time in minutes"
                     aria-invalid={customError !== null ? true : undefined}
@@ -385,13 +423,7 @@ export function ReportSheet({
               disabled={submitting || !canSubmit || rateLimited}
               className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
             >
-              {submitting
-                ? 'Submitting…'
-                : rateLimited
-                  ? formatWaitMessage(secondsLeft)
-                  : canSubmit
-                    ? 'Submit report'
-                    : 'Pick a checkpoint first'}
+              {submitLabel}
             </button>
           </>
         )}
