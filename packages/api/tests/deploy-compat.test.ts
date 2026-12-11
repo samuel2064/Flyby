@@ -259,6 +259,54 @@ describe("POST /api/wait-times (deploy-compat)", () => {
     expect(listing.status).toBe(200);
     expect(listing.body.some((r: { waitMinutes: number }) => r.waitMinutes === 21)).toBe(true);
   });
+
+  it("replays instead of duplicating when clientReportId repeats (TIR-2017)", async () => {
+    const body = { airport: COMP_CODE, checkpoint: "Main", waitMinutes: 13, clientReportId: "idem-key-1" };
+    const first = await request(app)
+      .post("/api/wait-times")
+      .set({ "X-User-Id": "cmp-idem-1" })
+      .send(body);
+    expect(first.status).toBe(201);
+
+    // Retry with a DIFFERENT identity: the 30s rate limit would not catch it,
+    // the idempotency key must.
+    const retry = await request(app)
+      .post("/api/wait-times")
+      .set({ "X-User-Id": "cmp-idem-2" })
+      .send(body);
+    expect(retry.status).toBe(200);
+    expect(retry.body.replayed).toBe(true);
+    expect(retry.body.id).toBe(first.body.id);
+
+    const rows = await prisma.waitTime.findMany({ where: { clientReportId: "idem-key-1" } });
+    expect(rows.length).toBe(1);
+  });
+
+  it("rejects malformed clientReportId with 400 and persists nothing (TIR-2017)", async () => {
+    const res = await request(app)
+      .post("/api/wait-times")
+      .set({ "X-User-Id": "cmp-idem-bad" })
+      .send({ airport: COMP_CODE, checkpoint: "Main", waitMinutes: 5, clientReportId: "bad key!!" });
+    expect(res.status).toBe(400);
+    expect(res.body.errors?.[0]?.field).toBe("clientReportId");
+    const rows = await prisma.waitTime.findMany({ where: { clientReportId: "bad key!!" } });
+    expect(rows.length).toBe(0);
+  });
+
+  it("treats distinct clientReportId values as distinct reports (TIR-2017)", async () => {
+    const base = { airport: COMP_CODE, checkpoint: "Main", waitMinutes: 8 };
+    const a = await request(app)
+      .post("/api/wait-times")
+      .set({ "X-User-Id": "cmp-idem-a" })
+      .send({ ...base, clientReportId: "idem-a" });
+    const b = await request(app)
+      .post("/api/wait-times")
+      .set({ "X-User-Id": "cmp-idem-b" })
+      .send({ ...base, clientReportId: "idem-b" });
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(a.body.id).not.toBe(b.body.id);
+  });
 });
 
 describe("deploy-compat checkpoint ids (ck-<code>-<slug>) in native routes", () => {

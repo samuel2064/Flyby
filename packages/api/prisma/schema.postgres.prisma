@@ -80,6 +80,7 @@ model WaitTime {
   reportedAt   DateTime         @map("reported_at")
   userId       String?          @map("user_id")
   flagCount    Int              @default(0) @map("flag_count") // denormalized abuse-flag count; >=3 hides report from traffic math
+  clientReportId String? @unique @map("client_report_id") // TIR-2017 idempotency key
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   checkpoint   Checkpoint       @relation(fields: [checkpointId], references: [id], onDelete: Cascade)

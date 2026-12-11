@@ -52,6 +52,9 @@ export function ReportSheet({
   const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const prevOpen = useRef<boolean>(open)
+  // TIR-2017: one idempotency key per sheet opening, reused across retries of
+  // the same submission (double-tap, network retry) so the API dedupes.
+  const clientReportIdRef = useRef<string>('')
 
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
@@ -121,6 +124,10 @@ export function ReportSheet({
     setError(null)
     setCustomError(null)
     setPickedAirport('')
+    clientReportIdRef.current =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `rpt-${Date.now()}-${Math.random().toString(36).slice(2)}`
   }, [open])
 
   const handleCustomChange = useCallback((value: string) => {
@@ -146,6 +153,7 @@ export function ReportSheet({
         checkpoint: activeCheckpoint,
         waitMinutes: minutes,
         ...(lane !== 'standard' ? { reportType: lane } : {}),
+        clientReportId: clientReportIdRef.current || undefined,
       })
       setSubmitted(true)
       onReported()

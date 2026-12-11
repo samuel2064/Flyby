@@ -144,6 +144,20 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       reportType = laneValidation.type;
     }
   }
+  // TIR-2017: optional client idempotency key. A retried submission (double-tap,
+  // offline replay, timeout retry) carries the same clientReportId; the data
+  // layer replays the original row instead of inserting a duplicate.
+  const CLIENT_REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+  let clientReportId: string | null = null;
+  if (body.clientReportId !== undefined && body.clientReportId !== null) {
+    if (typeof body.clientReportId !== "string" || !CLIENT_REPORT_ID_PATTERN.test(body.clientReportId)) {
+      res.status(400).json({
+        errors: [{ field: "clientReportId", message: "clientReportId must be 1-64 chars of [A-Za-z0-9_-]" }],
+      });
+      return;
+    }
+    clientReportId = body.clientReportId;
+  }
   if (errors.length > 0) {
     res.status(400).json({ errors });
     return;
@@ -173,6 +187,29 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       return;
     }
 
+    // TIR-2017: idempotent replay runs BEFORE the rate limit so a client retry
+    // after the 30s window still dedupes instead of being 429'd into a new
+    // report. Replay never consumes a rate-limit slot and never re-publishes.
+    if (clientReportId) {
+      const existing = await prisma.waitTime.findUnique({ where: { clientReportId } });
+      if (existing) {
+        const existingCheckpoint = await prisma.checkpoint.findUnique({
+          where: { id: existing.checkpointId },
+          select: { name: true },
+        });
+        res.status(200).json({
+          id: existing.id,
+          airport: airportCode,
+          checkpoint: existingCheckpoint?.name ?? "",
+          waitMinutes: existing.minutes,
+          reportType: existing.reportType,
+          receivedAt: existing.reportedAt.toISOString(),
+          replayed: true,
+        });
+        return;
+      }
+    }
+
     // Same rate rule as the rest of the surface: one report per identity / 30s.
     const limitKey = `compat:${req.get("X-User-Id") || req.ip || "anonymous"}`;
     if (!reportWindowOk(limitKey)) {
@@ -196,10 +233,35 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
           source: "crowd",
           reportType,
           reportedAt: receivedAt,
+          clientReportId,
         },
       });
       return created;
+    }).catch(async (err) => {
+      // TIR-2017: unique-violation on clientReportId means a concurrent submit
+      // with the same key won the insert race - replay that row.
+      if (clientReportId && err?.code === "P2002") {
+        const winner = await prisma.waitTime.findUnique({ where: { clientReportId } });
+        if (winner) {
+          const winnerCheckpoint = await prisma.checkpoint.findUnique({
+            where: { id: winner.checkpointId },
+            select: { name: true },
+          });
+          res.status(200).json({
+            id: winner.id,
+            airport: airportCode,
+            checkpoint: winnerCheckpoint?.name ?? "",
+            waitMinutes: winner.minutes,
+            reportType: winner.reportType,
+            receivedAt: winner.reportedAt.toISOString(),
+            replayed: true,
+          });
+          return null;
+        }
+      }
+      throw err;
     });
+    if (!waitTime) return; // replayed via the P2002 race path above
 
     // TIR-378: broadcast only after the insert committed; a failed write never reaches here.
     await publishWaitTime({
@@ -217,6 +279,7 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       waitMinutes: waitTime.minutes,
       reportType: waitTime.reportType,
       receivedAt: receivedAt.toISOString(),
+      ...(clientReportId ? { clientReportId } : {}),
     });
   } catch (err) {
     console.error("postWaitTimeCompat error:", err);
