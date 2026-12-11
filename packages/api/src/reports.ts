@@ -278,6 +278,8 @@ export const deleteReport = async (req: Request, res: Response) => {
 
     await prisma.waitTime.delete({ where: { id: report.id } });
 
+    invalidateWaitStatsCaches();
+
     auditReportDeletion(req, report);
 
     res.status(204).send();

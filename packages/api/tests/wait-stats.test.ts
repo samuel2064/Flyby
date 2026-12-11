@@ -115,6 +115,7 @@ describe("computeWaitStats", () => {
       { minutes: 40, reportedAt: new Date(now - 4 * 60 * 60 * 1000) },
     ]);
     expect(stats.sampleSize).toBe(3);
+    expect(stats.latestReportedAt).toBe(new Date(now - 30 * 60 * 1000).toISOString());
     expect(stats.overall.averageMinutes).toBe(23.3);
     // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
     expect(stats.overall.p50Minutes).toBeNull();
@@ -147,6 +148,7 @@ describe("computeWaitStats", () => {
   it("returns nulls (not fabricated zeros) where buckets have no samples", () => {
     const stats = computeWaitStats("UTC", []);
     expect(stats.sampleSize).toBe(0);
+    expect(stats.latestReportedAt).toBeNull();
     expect(stats.overall.averageMinutes).toBeNull();
     expect(stats.byHourOfDay[3].sampleSize).toBe(0);
     expect(stats.byDayOfWeek[5].averageMinutes).toBeNull();
@@ -229,6 +231,7 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     const body = res.body;
     expect(body.airport).toBe(WS_CODE);
     expect(body.sampleSize).toBe(3);
+    expect(body.latestReportedAt).not.toBeNull();
     expect(body.overall.averageMinutes).toBe(23.3);
     // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
     expect(body.overall.p50Minutes).toBeNull();
@@ -241,10 +244,35 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.cacheTtlSeconds).toBe(300);
   });
 
+  it("reflects report writes and deletes without waiting for cache expiry", async () => {
+    const before = await request(app).get(`/api/airports/${WS_CODE}/wait-stats`);
+    expect(before.body.sampleSize).toBe(3);
+
+    const reportedAt = new Date().toISOString();
+    const created = await request(app)
+      .post("/api/reports")
+      .set("X-Session-Id", `wait-stats-cache-${Date.now()}`)
+      .send({ checkpointId: wsCpId, minutes: 25, source: "crowd", reportedAt });
+    expect(created.status).toBe(201);
+
+    const afterCreate = await request(app).get(`/api/airports/${WS_CODE}/wait-stats`);
+    expect(afterCreate.body.sampleSize).toBe(4);
+    expect(afterCreate.body.latestReportedAt).toBe(reportedAt);
+
+    const deleted = await request(app)
+      .delete(`/api/reports/${created.body.data.id}`)
+      .set("X-Admin-Key", "dev-admin-key-local-only");
+    expect(deleted.status).toBe(204);
+
+    const afterDelete = await request(app).get(`/api/airports/${WS_CODE}/wait-stats`);
+    expect(afterDelete.body.sampleSize).toBe(3);
+  });
+
   it("returns an empty bucketed shape (never fabricated) for a no-report airport", async () => {
     const res = await request(app).get(`/api/airports/${WS_EMPTY}/wait-stats`);
     expect(res.status).toBe(200);
     expect(res.body.sampleSize).toBe(0);
+    expect(res.body.latestReportedAt).toBeNull();
     expect(res.body.overall.averageMinutes).toBeNull();
   });
 

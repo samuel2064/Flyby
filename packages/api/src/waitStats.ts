@@ -27,6 +27,7 @@ export interface BucketStats {
 export interface WaitStatsResult {
   timezone: string;
   sampleSize: number;
+  latestReportedAt: string | null;
   overall: BucketStats;
   byHourOfDay: Array<{ hour: number } & BucketStats>;
   byDayOfWeek: Array<{ day: number } & BucketStats>;
@@ -126,11 +127,15 @@ export function computeWaitStats(timezone: string, reports: WaitReportInput[]): 
   const byHour: number[][] = Array.from({ length: 24 }, () => []);
   const byDay: number[][] = Array.from({ length: 7 }, () => []);
   const all: number[] = [];
+  let latestReportedAtMs: number | null = null;
   for (const report of reports ?? []) {
     const at = report.reportedAt instanceof Date ? report.reportedAt : new Date(report.reportedAt);
     if (!Number.isFinite(at.getTime())) continue;
     if (!Number.isFinite(report.minutes)) continue;
     all.push(report.minutes);
+    if (latestReportedAtMs === null || at.getTime() > latestReportedAtMs) {
+      latestReportedAtMs = at.getTime();
+    }
     byHour[localHourOf(at, hourFmt)].push(report.minutes);
     const dayIndex = DOW_INDEX[dayFmt.format(at)];
     byDay[dayIndex === undefined ? at.getUTCDay() : dayIndex].push(report.minutes);
@@ -139,6 +144,7 @@ export function computeWaitStats(timezone: string, reports: WaitReportInput[]): 
   return {
     timezone: tz,
     sampleSize: all.length,
+    latestReportedAt: latestReportedAtMs === null ? null : new Date(latestReportedAtMs).toISOString(),
     overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,

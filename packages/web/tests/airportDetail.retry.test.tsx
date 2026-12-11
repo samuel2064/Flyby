@@ -14,6 +14,7 @@ const stats = {
   airportName: "Denver International Airport",
   timezone: "America/Denver",
   sampleSize: 12,
+  latestReportedAt: new Date().toISOString(),
   overall: { averageMinutes: 20, p50Minutes: 18, p90Minutes: 35, sampleSize: 12 },
   byHourOfDay: [
     { hour: 14, averageMinutes: 25, p50Minutes: 24, p90Minutes: 30, sampleSize: 3 },
@@ -170,6 +171,111 @@ describe("AirportDetail retry control", () => {
     });
     expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
+  });
+});
+
+describe("AirportDetail airport freshness state", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function mockDetail(
+    statsPayload: typeof stats,
+    checkpointPayload: typeof checkpoints,
+  ) {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      const payload = url.includes("/wait-stats")
+        ? statsPayload
+        : url.includes("/checkpoints/airport/")
+          ? { data: checkpointPayload }
+          : { data: { forecasts: [] } };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(payload),
+      } as Response);
+    });
+  }
+
+  it("shows Live now when the airport has a recent report", async () => {
+    const reportedAt = new Date().toISOString();
+    mockDetail(
+      { ...stats, latestReportedAt: reportedAt },
+      [{ ...checkpoints[0], latestReportedAt: reportedAt }],
+    );
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const badge = await screen.findByTestId("airport-stats-freshness-badge");
+    await waitFor(() => {
+      expect(badge.textContent).toContain("Live now");
+    });
+    expect(badge.textContent).not.toContain("Waiting for first report");
+  });
+
+  it("shows Historical instead of waiting when the airport has old reports", async () => {
+    const reportedAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    mockDetail(
+      { ...stats, latestReportedAt: reportedAt },
+      [{ ...checkpoints[0], latestReportedAt: reportedAt }],
+    );
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const badge = await screen.findByTestId("airport-stats-freshness-badge");
+    await waitFor(() => {
+      expect(badge.textContent).toContain("Historical");
+    });
+    expect(badge.textContent).not.toContain("Waiting for first report");
+  });
+
+  it("shows Waiting for first report only when the airport has no reports", async () => {
+    mockDetail(
+      {
+        ...stats,
+        sampleSize: 0,
+        latestReportedAt: null,
+        overall: { averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 0 },
+        byHourOfDay: [],
+        byDayOfWeek: [],
+      },
+      [],
+    );
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const badge = await screen.findByTestId("airport-stats-freshness-badge");
+    await waitFor(() => {
+      expect(badge.textContent).toContain("Waiting for first report");
+    });
+  });
+
+  it("falls back to the newest checkpoint reading when the stats payload carries no timestamp", async () => {
+    const reportedAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    mockDetail(
+      { ...stats, latestReportedAt: undefined } as unknown as typeof stats,
+      [{ ...checkpoints[0], latestReportedAt: reportedAt }],
+    );
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const badge = await screen.findByTestId("airport-stats-freshness-badge");
+    await waitFor(() => {
+      expect(badge.textContent).toContain("Historical");
+    });
+    expect(badge.textContent).not.toContain("Waiting for first report");
   });
 });
 
@@ -388,7 +494,9 @@ describe("AirportDetail checkpoint card display conventions (TIR-465)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/4h ago/)).toBeDefined();
+      expect(screen.getByTestId("checkpoint-latest-ck-den-bridge").textContent).toContain(
+        "4h ago",
+      );
     });
     expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain("Historical");
     expect(screen.getByRole("link", { name: /historical/ })).toBeDefined();

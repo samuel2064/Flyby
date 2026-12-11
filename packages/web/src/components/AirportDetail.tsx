@@ -17,6 +17,7 @@ import {
   formatObservationTime,
   freshnessState,
   isHistorical,
+  latestTimestamp,
   MIN_REPORTS_FOR_STATS,
   severityFor,
   SEVERITY_SPECS,
@@ -74,7 +75,7 @@ function failureDetail(failure: LoadFailure): string {
 // day-of-week CSS bar charts. Bars are divs, not a chart lib; color is never
 // the sole signal (values are printed next to every bar).
 export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
-  const { openReportSheet } = useReportSheet()
+  const { openReportSheet, setReportedHandler } = useReportSheet()
   const [stats, setStats] = useState<AirportStats | null>(null)
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
   const [forecasts, setForecasts] = useState<AirportForecastEntry[] | null>(null)
@@ -145,6 +146,15 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
 
   useEffect(() => load(), [load])
 
+  useEffect(() => {
+    setReportedHandler(() => {
+      void load()
+    })
+    return () => {
+      setReportedHandler(() => {})
+    }
+  }, [load, setReportedHandler])
+
   // Pick up new crowd data every 60s, in step with the dashboard refresh.
   useRefreshInterval(() => {
     const signal = startRequests()
@@ -154,7 +164,20 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
   }, 60_000)
 
   const airportName = summary?.airportName ?? stats?.airportName ?? code
-  const latestReportedAt = summary?.latestReportedAt ?? null
+  // The airport-level badge has to agree with the page's own data: "Waiting
+  // for first report" is only true when the airport has NO reports at all
+  // (P0 Finding 1: the three states are mutually exclusive). The routed app
+  // never passes a summary row, so the timestamp comes from the stats payload
+  // and, as a fallback, from the newest checkpoint reading the page already
+  // loads - without one of those the badge contradicts the statistics printed
+  // right next to it.
+  const checkpointLatestReportedAt = useMemo(
+    () => latestTimestamp((checkpoints ?? []).map((cp) => cp.latestReportedAt)),
+    [checkpoints],
+  )
+  const latestReportedAt =
+    stats?.latestReportedAt ?? summary?.latestReportedAt ?? checkpointLatestReportedAt
+  const hasReports = latestReportedAt !== null || (stats?.sampleSize ?? 0) > 0
   const forecastByCheckpoint = useMemo(() => {
     const map = new Map<string, AirportForecastEntry>()
     for (const forecast of forecasts ?? []) {
@@ -209,7 +232,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
             Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
             <span className="ml-2 inline-flex align-middle">
               <FreshnessBadge
-                state={freshnessState(latestReportedAt, latestReportedAt !== null)}
+                state={freshnessState(latestReportedAt, hasReports)}
                 testId="airport-stats-freshness-badge"
               />
             </span>
