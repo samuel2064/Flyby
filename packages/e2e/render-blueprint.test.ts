@@ -31,6 +31,11 @@ describe("render.yaml staging blueprint (TIR-339 M2)", () => {
     expect(blueprint).toContain(
       "npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts",
     );
+    // A deploy must never wipe the rows migrate:deploy-data imported from prod
+    // and must never inject synthetic wait times into the candidate that has
+    // to mirror prod (TIR-339 S2 parity gate).
+    expect(blueprint).toContain("npx tsx prisma/seed.ts --catalog-only");
+    expect(blueprint).not.toMatch(/preDeployCommand:.*seed\.ts\s*$/m);
     expect(blueprint).toContain("startCommand: node dist/server.js");
   });
 
@@ -47,7 +52,10 @@ describe("render.yaml staging blueprint (TIR-339 M2)", () => {
   it("secrets follow the dashboard pattern, never baked into git", () => {
     // Match with flexible whitespace (handles CRLF and varying indentation)
     expect(blueprint).toMatch(/-\s+key: ADMIN_API_KEY\s+generateValue: true/);
-    for (const key of ["DATABASE_URL", "REDIS_URL", "VITE_API_BASE_URL"]) {
+    // DATABASE_URL is wired from the staging database's own connection string
+    // (fromDatabase), never from a literal secret in git.
+    expect(blueprint).toMatch(/-\s+key: DATABASE_URL\s+fromDatabase:/);
+    for (const key of ["REDIS_URL", "VITE_API_BASE_URL"]) {
       expect(blueprint).toMatch(new RegExp(`-\\s+key: ${key}\\s+sync: false`));
     }
   });

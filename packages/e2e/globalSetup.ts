@@ -20,9 +20,9 @@ export default async function globalSetup() {
     env: { ...process.env, DATABASE_URL: `file:${dbPath}` },
   });
 
-  // Seed the database with test data (seed.ts now cleans mutable tables first)
+  // Seed the database with test data (--reset wipes the mutable tables first)
   console.log("[globalSetup] Seeding E2E database...");
-  execSync(`${npx} tsx prisma/seed.ts`, {
+  execSync(`${npx} tsx prisma/seed.ts --reset`, {
     cwd: apiDir,
     stdio: "inherit",
     env: { ...process.env, DATABASE_URL: `file:${dbPath}` },

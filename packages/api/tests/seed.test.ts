@@ -1,4 +1,15 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  waitTimeDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  checkpointDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  airportDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  userDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  waitTimeCreate: vi.fn().mockResolvedValue({}),
+  waitTimeCount: vi.fn().mockResolvedValue(0),
+  checkpointFindMany: vi.fn().mockResolvedValue([]),
+  airportFindMany: vi.fn().mockResolvedValue([]),
+}))
 
 // Mock PrismaClient before seed.ts imports it.
 // Factory must be self-contained (no references to top-level variables)
@@ -10,27 +21,28 @@ vi.mock('@prisma/client', () => {
       $disconnect = vi.fn()
       $queryRaw = vi.fn().mockResolvedValue([{ now: new Date() }])
       user = {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: mocks.userDeleteMany,
         count: vi.fn().mockResolvedValue(0),
       }
       airport = {
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: mocks.airportDeleteMany,
         upsert: vi.fn().mockResolvedValue({ id: 'air-1' }),
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: mocks.airportFindMany,
         findUnique: vi.fn(),
         count: vi.fn().mockResolvedValue(0),
       }
       checkpoint = {
         upsert: vi.fn().mockResolvedValue({ id: 'cp-1' }),
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: mocks.checkpointDeleteMany,
+        findMany: mocks.checkpointFindMany,
         findUnique: vi.fn(),
         count: vi.fn().mockResolvedValue(0),
       }
       waitTime = {
+        create: mocks.waitTimeCreate,
         createMany: vi.fn().mockResolvedValue({ count: 0 }),
-        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-        count: vi.fn().mockResolvedValue(0),
+        deleteMany: mocks.waitTimeDeleteMany,
+        count: mocks.waitTimeCount,
       }
     },
   }
@@ -40,6 +52,13 @@ vi.mock('@prisma/client', () => {
 import { main as seedMain, getCheckpointsForAirport, data } from '../prisma/seed'
 
 describe('Seed logic', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.waitTimeCount.mockResolvedValue(0)
+    mocks.checkpointFindMany.mockResolvedValue([])
+    mocks.airportFindMany.mockResolvedValue([])
+  })
+
   it('exports airports array with at least 50 airports', () => {
     expect(Array.isArray(data.airports)).toBe(true)
     expect(data.airports.length).toBeGreaterThanOrEqual(50)
@@ -54,5 +73,53 @@ describe('Seed logic', () => {
 
   it('seed function runs without error', async () => {
     await expect(seedMain()).resolves.toBeUndefined()
+  })
+
+  it('does not wipe existing rows by default', async () => {
+    await seedMain({ reset: false })
+
+    expect(mocks.waitTimeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.checkpointDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.airportDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.userDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('wipes mutable tables only when reset is requested', async () => {
+    await seedMain({ reset: true })
+
+    expect(mocks.waitTimeDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.checkpointDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.airportDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.userDeleteMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes synthetic wait times only into an empty database', async () => {
+    mocks.checkpointFindMany.mockResolvedValue([{ id: 'cp-1' }])
+    mocks.waitTimeCount.mockResolvedValue(5)
+
+    await seedMain({ reset: false })
+
+    expect(mocks.waitTimeCreate).not.toHaveBeenCalled()
+  })
+
+  it('catalog-only mode never writes synthetic wait times', async () => {
+    mocks.checkpointFindMany.mockResolvedValue([{ id: 'cp-1' }])
+    mocks.waitTimeCount.mockResolvedValue(0)
+
+    await seedMain({ catalogOnly: true })
+
+    expect(mocks.waitTimeCreate).not.toHaveBeenCalled()
+  })
+
+  it('synthetic reports can be forced explicitly', async () => {
+    mocks.checkpointFindMany.mockResolvedValue([{ id: 'cp-1' }])
+    // First count() call is the global table count (non-empty), the per
+    // checkpoint count that follows returns 0.
+    mocks.waitTimeCount.mockResolvedValueOnce(5)
+    mocks.waitTimeCount.mockResolvedValue(0)
+
+    await seedMain({ syntheticReports: true })
+
+    expect(mocks.waitTimeCreate).toHaveBeenCalledTimes(2)
   })
 })

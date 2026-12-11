@@ -32,7 +32,11 @@ services:
     buildCommand: npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npx tsc
     # preDeployCommand runs after build, before start (migrations + seed gate).
     # DATABASE_URL must point at the STAGING database, never prod (write-safety).
-    preDeployCommand: npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts
+    # --catalog-only upserts the airport catalog without wiping rows and
+    # without writing synthetic wait times: a deploy must never destroy the
+    # rows imported by migrate:deploy-data nor inject fake reports into the
+    # candidate that has to mirror prod (TIR-339 S2 parity gate).
+    preDeployCommand: npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts --catalog-only
     startCommand: node dist/server.js
     healthCheckPath: /api/health
     autoDeploy: true
