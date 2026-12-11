@@ -1,0 +1,415 @@
+{
+  "verdict": "PARTIAL (approved divergences)",
+  "pass": 15,
+  "knownDivergence": 17,
+  "fail": 0,
+  "report": [
+    {
+      "label": "health probe",
+      "path": "GET /api/health",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/health$",
+        "note": "Ops-only surface, richer on the monorepo: candidate adds uptime_seconds/environment/version/services{database,redis} where deploy returns {status,timestamp,service}. Not a traveler read/write surface; QA probes retarget to status+timestamp. deployCompat mount decision recorded 2026-11-06."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "airports list",
+      "path": "GET /api/airports",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports$",
+        "note": "Wrapper convention differs: monorepo returns { data: [...] } where deploy-era returned { airports: [...] }. The deployed WEB's search reads the shared data file (TIR-313) and never calls it without a query - QA probes retargeted. Order and names now canonical (seed file reconciled to deploy data file, 2026-11-06)."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "airport search filter",
+      "path": "GET /api/airports?q=jfk",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports$",
+        "note": "Wrapper convention differs: monorepo returns { data: [...] } where deploy-era returned { airports: [...] }. The deployed WEB's search reads the shared data file (TIR-313) and never calls it without a query - QA probes retargeted. Order and names now canonical (seed file reconciled to deploy data file, 2026-11-06)."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "airport detail by code",
+      "path": "GET /api/airports/JFK",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+$",
+        "note": "Same wrapper convention: monorepo returns { data: { ...airport, checkpoints } } (richer) for /api/airports/:code; deploy returned the flat airport object. Developer-documented; QA retargets to contract, not to byte shape, for detail endpoints."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "airport detail by id alias",
+      "path": "GET /api/airports/apt-jfk",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+$",
+        "note": "Same wrapper convention: monorepo returns { data: { ...airport, checkpoints } } (richer) for /api/airports/:code; deploy returned the flat airport object. Developer-documented; QA retargets to contract, not to byte shape, for detail endpoints."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "unknown airport 404s",
+      "path": "GET /api/airports/QQQ",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+$",
+        "note": "Same wrapper convention: monorepo returns { data: { ...airport, checkpoints } } (richer) for /api/airports/:code; deploy returned the flat airport object. Developer-documented; QA retargets to contract, not to byte shape, for detail endpoints."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "wait-times unfiltered",
+      "path": "GET /api/wait-times",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "wait-times filter by code",
+      "path": "GET /api/wait-times?airport=JFK",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "wait-times filter by apt-id",
+      "path": "GET /api/wait-times?airportId=apt-jfk",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "wait-times unknown airport 404",
+      "path": "GET /api/wait-times?airport=YYY",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      }
+    },
+    {
+      "label": "report POST malformed body -> 400 errors[]",
+      "path": "POST /api/wait-times",
+      "prodStatus": 400,
+      "candidateStatus": 400,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "report POST unknown airport -> 404",
+      "path": "POST /api/wait-times",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times$",
+        "note": "Monorepo's compat route added in M1; shape mirrored exactly from deploy. Row population is live-data dependent: the candidate serves the synthetic seed rows until the data-parity run replaces them (prisma/seed.ts --reset --catalog-only + migrate:deploy-data), after which it mirrors prod row for row. 2026-11-08 (TIR-367): rows additionally carry reportType (standard|preclear|clear) - the lane discriminator the deploy repo never serialized; deploy-era clients ignore unknown fields, QA retargets to contract."
+      }
+    },
+    {
+      "label": "checkpoints list",
+      "path": "GET /api/checkpoints?airport=JFK",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "checkpoints list id form",
+      "path": "GET /api/checkpoints?airportId=apt-jfk",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "checkpoint forecasts by airport",
+      "path": "GET /api/airports/JFK/forecasts",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+/forecasts$",
+        "note": "Checkpoint row values come from the DB: prod rows carry ck-* slug ids with code:null and terminal:null; the candidate carries derived codes (main, north-checkpoint, ...) after migrate:deploy-data and UUID ids on a freshly seeded DB. terminal mirrors the source row (null on prod checkpoints). The response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal; the code field stays divergent by design."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "forecasts unknown airport -> 404",
+      "path": "GET /api/airports/QQQ/forecasts",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+/forecasts$",
+        "note": "Checkpoint row values come from the DB: prod rows carry ck-* slug ids with code:null and terminal:null; the candidate carries derived codes (main, north-checkpoint, ...) after migrate:deploy-data and UUID ids on a freshly seeded DB. terminal mirrors the source row (null on prod checkpoints). The response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal; the code field stays divergent by design."
+      }
+    },
+    {
+      "label": "predict with ck-slug id resolves or 404s canonically",
+      "path": "GET /api/checkpoints/ck-jfk-main/predict",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/checkpoints/[^/]+/predict$",
+        "note": "Same checkpoint-row data dependency as forecasts: checkpointId/code/terminal come from the DB (checkpointId is normalized to #instance#, code is derived post-migration and terminal mirrors prod's null). Contract (status, shape, no fabricated stats) enforced by probe predicates."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "summary aggregation",
+      "path": "GET /api/wait-times/summary",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/wait-times/summary$",
+        "note": "generatedAt/cacheTtlSeconds are self-generated; airport rows with data are live-data dependent (fresh candidate DB has no reports). Canonical order + names reconciled to deploy data file 2026-11-06; remaining byte diffs are data-population only."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "per-airport wait-stats",
+      "path": "GET /api/airports/JFK/wait-stats",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+/wait-stats$",
+        "note": "generatedAt is self-generated; sampleSize/buckets are live-data dependent (fresh candidate DB has no reports). Names reconciled 2026-11-06."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "wait-stats unknown code 404",
+      "path": "GET /api/airports/QQQ/wait-stats",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+/wait-stats$",
+        "note": "generatedAt is self-generated; sampleSize/buckets are live-data dependent (fresh candidate DB has no reports). Names reconciled 2026-11-06."
+      }
+    },
+    {
+      "label": "wait-stats malformed code -> 404 deploy-contract",
+      "path": "GET /api/airports/Q1/wait-stats",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/airports/[^/]+/wait-stats$",
+        "note": "generatedAt is self-generated; sampleSize/buckets are live-data dependent (fresh candidate DB has no reports). Names reconciled 2026-11-06."
+      }
+    },
+    {
+      "label": "subscriptions list redacted on both sides",
+      "path": "GET /api/subscriptions",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/subscriptions$",
+        "note": "Redaction contract enforced (no endpoint/userId/p256dh on the wire); row contents are live-data dependent (fresh candidate DB legitimately serves fewer rows)."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "subscriptions delete unknown -> 404 guarded",
+      "path": "DELETE /api/subscriptions/sub_contract_probe_never",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "moderation queue requires admin key",
+      "path": "GET /api/moderation/reports",
+      "prodStatus": 401,
+      "candidateStatus": 401,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "moderation hide/clear need keys",
+      "path": "POST /api/moderation/reports/rpt_contract/hide",
+      "prodStatus": 401,
+      "candidateStatus": 401,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "report flagging canonical contract",
+      "path": "POST /api/reports/not-a-real-row/flag",
+      "prodStatus": 404,
+      "candidateStatus": 404,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "admin delete no key behavior",
+      "path": "DELETE /api/reports/rpt_contract-probe",
+      "prodStatus": 401,
+      "candidateStatus": 401,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "vapid public key shape",
+      "path": "GET /api/vapid-public-key",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/vapid-public-key$",
+        "note": "Instance-config dependent: the public key value equals the VAPID keypair provisioned per environment. Byte equality requires copying prod's VAPID private key into the staging/cutover service env (push subscriptions otherwise break). Shape contract (string publicKey) is enforced by the probe."
+      },
+      "note": "normalized-shape differs from prod while contract holds"
+    },
+    {
+      "label": "prefs singleton get",
+      "path": "GET /api/preferences",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "per-user prefs defaults",
+      "path": "GET /api/notifications/preferences/contract_probe_user",
+      "prodStatus": 404,
+      "candidateStatus": 200,
+      "statusesMatch": false,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/notifications/preferences/[^/]+$",
+        "note": "Behavioural difference (measured 2026-12-11): prod answers 404 {\"error\":\"not_found\"} for an unknown user id, the candidate answers 200 with the default preference set (superset behaviour, no data loss). The QA corpus accepts both status codes; the candidate behaviour is a deliberate product improvement, not a regression."
+      },
+      "fail": true,
+      "note": "status mismatch (prod 404 -> candidate 200)"
+    },
+    {
+      "label": "notifications listing unknown user",
+      "path": "GET /api/notifications/contract_probe_user",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": true,
+      "contractOk": true,
+      "approved": null
+    },
+    {
+      "label": "SSE connect frame",
+      "path": "GET /api/events",
+      "prodStatus": 200,
+      "candidateStatus": 200,
+      "statusesMatch": true,
+      "byteMatch": false,
+      "contractOk": true,
+      "approved": {
+        "routePattern": "^/api/events$",
+        "note": "SSE connect frame is byte-equal modulo the self-generated timestamp inside the frame; normalize() marks it #iso#. Time-variant by construction."
+      }
+    }
+  ]
+}

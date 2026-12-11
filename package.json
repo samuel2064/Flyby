@@ -17,7 +17,7 @@
     "lint": "npm run lint --workspace=packages/api --if-present && npm run lint --workspace=packages/web --if-present",
     "db:generate": "cd packages/api && npx prisma generate",
     "db:migrate": "cd packages/api && npx prisma migrate dev",
-    "db:seed": "cd packages/api && npx ts-node prisma/seed.ts"
+    "db:seed": "cd packages/api && npx tsx prisma/seed.ts"
   },
   "workspaces": [
     "packages/*"

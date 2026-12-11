@@ -94,66 +94,117 @@ auto-deploy tracks only `main`, so prod is untouched.
 
 ## Data parity (CEO condition 5 — non-negotiable)
 
-Prod `WaitReport` rows live on the deploy Postgres. The cutover must move
-them with zero loss. The mapping core already exists and is unit-tested:
+Prod rows live on the deploy Postgres. The cutover must move them with zero
+loss. The migration reads the deploy database and writes the monorepo's
+Postgres schema; both sides are plain `pg` (no Prisma client involved, so the
+PG client generation footgun cannot break the copy).
 
-- **`packages/api/src/migration/deployMapping.ts`** — pure mapping functions
-  (source/reportType/flagReason enum translation with warn-and-default,
-  checkpoint code derivation, compat-user session mailboxes, airport row
-  validation). Tests: `tests/deployMapping.test.ts` (22).
-- **`packages/api/src/migration/migrateDeployData.ts`** — orchestration with
-  injected reader/sink ports: stage sequencing, per-airport checkpoint code
-  derivation, compat-user session mapping, per-report flag counts, batched
-  writes, aggregated warnings, stage counts. Tests:
-  `tests/migrateDeployData.test.ts` (6) incl. idempotent re-run;
-  `tests/migrationDryRun.test.ts` (6) lock the `DryRunSink` projection
-  (real-run count parity, no writes, per-airport attribution rules).
-- **`packages/api/src/migration/pgDeploySource.ts`** — the deploy-Postgres
-  reader (keyset-paginated WaitReport reads, `DEPLOY_DATABASE_URL`).
-- **`packages/api/src/migration/prismaMigrationSink.ts`** — the
-  monorepo-Postgres writer (createMany+skipDuplicates everywhere: preserved
-  deploy ids make re-runs converge).
-- **Runner**: `npm run migrate:deploy-data` with both `DEPLOY_DATABASE_URL`
-  (deploy PG, read-only usage) and `DATABASE_URL` (target PG) set. It refuses
-  non-postgres URLs, prints a JSON stage-count/warnings/per-airport report, and
-  exits 0 on completed runs (skips are counted, not fatal) / 1 on config or IO
-  errors.
-- **Dry-run preview**: `npm run migrate:deploy-data -- --dry-run` with only
-  `DEPLOY_DATABASE_URL` set. Reads the deploy PG (SELECTs only), connects to
-  nothing else, writes nothing anywhere, and prints the report with
-  `"dryRun": true` — the projection onto an EMPTY target (what a first real
-  run would write), including per-airport wait-report counts for the
-  checklist's per-airport count-parity review. Run it before staging PG
-  exists and again right before the real run; counts must match.
+### The deploy database's real schema (verified 2026-12-11)
 
-One-time pre-flight before the real run: confirm the deploy database's table
-names match the reader's SQL (PascalCase `"Airport"`/`"Checkpoint"`/
-`"WaitReport"`/`"ReportFlag"`, camelCase columns) against the
-`pg_dump --schema-only` from step 1 below. Any drift fails loudly in the
-reader, by design.
+The deploy repo's migrations (`deploy-0001/0002/0003` of
+`samuel2064/Flyby`) are authoritative. Prod has **no** `Airport`,
+`Checkpoint` or `WaitReport` table — the airport/checkpoint catalog is static
+JSON (`data/airports.json`) in the deploy repo:
 
-Deploy schema columns the mapper targets (verified against
-`samuel2064/Flyby`):
-
-| Deploy model | Columns |
+| Deploy table | Columns |
 |---|---|
-| `Airport` | `id, iataCode, name, city, country, latitude, longitude, timezone, createdAt` |
-| `Checkpoint` | `id, airportId, terminal, name, latitude, longitude, active, createdAt` |
-| `WaitReport` | `id, checkpointId, minutes, source, reportType, sessionId, reportedAt, createdAt` |
-| `ReportFlag` | `id, reportId, reason, note, sessionId, createdAt` |
+| `WaitTimeReport` | `id, airport, checkpoint, "waitMinutes", reporter, "createdAt", "flaggedAt", "flagReason", "moderationStatus"` |
+| `ReportFlag` | `id, "reportId", "sessionId", reason, "createdAt"` |
+| `NotificationSubscription` | `id, endpoint, p256dh, auth, "airportId", "airportCode", "userId", "createdAt", "updatedAt"` |
+| `UserPreference` | `"userId", enabled, "dndStart", "dndEnd", "thresholdMinutes", frequency, "updatedAt"` |
+| `User` | `id, email, name, "createdAt", "updatedAt"` |
 
-Migration rules baked into the mapper (none fabricate data):
+`tests/deploySourceSql.test.ts` pins those table/column names so the reader can
+never drift back to the fictional schema.
 
-- Deploy row ids are preserved as monorepo ids → `createMany` with
-  `skipDuplicates` makes re-runs idempotent.
-- Unknown enum values map to the closest safe default **and** emit a warning
-  string; the migration report counts them. Nothing is silently dropped.
-- Reports whose checkpoint cannot be resolved return `checkpointId: null`
-  and are skipped-and-counted, never assigned to a guessed checkpoint.
-- Deploy `sessionId`s become deterministic compat Users via the M1b mailbox
-  convention (`compat-<sha1-12>@flyby.local`), so attribution and per-identity
-  rate limiting survive without inventing real users.
-- Airports missing required `country`/`timezone` are skipped-and-counted.
+### Modules
+
+- **`packages/api/src/migration/deployMapping.ts`** — pure mapping core
+  (flag-reason translation with the raw text kept in `note`, checkpoint-name
+  resolution against the target catalog, prod moderation visibility to
+  `flag_count`, compat-user mailboxes, preference mapping). Tests:
+  `tests/deployMapping.test.ts` (27).
+- **`packages/api/src/migration/migrateDeployData.ts`** — orchestration with
+  injected reader/sink ports: catalog resolution, compat identities, per-report
+  flag counts, batched writes, aggregated warnings, skip-and-count list,
+  idempotency flag. Tests: `tests/migrateDeployData.test.ts` (8),
+  `tests/migrationDryRun.test.ts` (4) locks the `DryRunSink` projection
+  (real-run count parity, no writes).
+- **`packages/api/src/migration/pgDeploySource.ts`** — the deploy-Postgres
+  reader (read-only SELECTs, keyset pagination by report id, per-table census).
+- **`packages/api/src/migration/pgTargetSink.ts`** — the monorepo-Postgres
+  writer (`INSERT ... ON CONFLICT DO NOTHING` everywhere: preserved prod ids
+  make re-runs converge).
+- **`packages/api/src/migration/seedCatalog.ts`** — runtime reader for
+  `packages/api/prisma/seed/checkpoints.json` (the catalog the target holds
+  after seeding); used by the dry run and the tests.
+- **`packages/api/src/migration/deployCatalogCheck.ts`** — compares the deploy
+  repo's static catalog with the target's rows (`--deploy-catalog`).
+- **Runner**: `node scripts/migrate-deploy-data.mjs` (the repo-root command
+  the CTO directive names) or `npm run migrate:deploy-data` from
+  `packages/api`. Both need `DEPLOY_DATABASE_URL` (deploy PG, read-only) and
+  `DATABASE_URL` (target PG). Non-postgres URLs are refused; the command
+  prints a JSON report (stage counts, warnings, per-airport counts, skip list,
+  idempotency flag) and exits 0 on completed runs / 1 on config or IO errors.
+- **Dry-run preview**: `node scripts/migrate-deploy-data.mjs --dry-run` with
+  only `DEPLOY_DATABASE_URL` set. Reads the deploy PG (SELECTs only), connects
+  to nothing else, writes nothing anywhere, and prints the report with
+  `"dryRun": true` — the projection onto an EMPTY target (what a first real
+  run would write), including per-airport wait-report counts. Run it before
+  staging PG exists and again right before the real run; the counts must
+  match.
+- **Parity check (read-only, HTTP)**: `node scripts/parity-check.mjs --prod
+  <prod url> --candidate <staging url> --report <path>` compares airports,
+  checkpoint names per airport, wait-time rows per airport and subscriptions
+  between the two deployments.
+- **Rehearsal (no credentials needed)**: `node
+  scripts/rehearsal-s2-migration.mjs` starts two throwaway Postgres
+  containers — one with the real deploy DDL and prod-shaped rows, one with the
+  monorepo PG schema and the seeded catalog — runs the real command twice
+  (second run must write nothing) and checks row-level plus visibility
+  parity. Evidence: `docs/evidence/tir-339/s2-rehearsal.json`.
+
+### Migration rules baked into the mapper (none fabricate data)
+
+- Prod report ids are preserved verbatim (`rpt_<epochms>_<hex8>`) → the public
+  `/api/wait-times` payload and the `report_flags` FK stay identical to prod.
+  `ON CONFLICT DO NOTHING` makes re-runs idempotent.
+- Unknown enum values map to a safe default **and** emit a warning; the report
+  counts them. Nothing is silently dropped. A prod flag reason that is not one
+  of `wrong_location|inaccurate|spam|other` becomes `other` with the raw text
+  kept in `report_flags.note`.
+- Prod checkpoint names are resolved against the target catalog (exact name
+  first, then the deploy slug candidates, so prod's `Main Checkpoint` matches
+  the seed's `Main`). A name that does not resolve — or that resolves
+  ambiguously — is skipped-and-counted, never attached to a guessed
+  checkpoint.
+- Prod moderation visibility survives: a report prod marked `hidden` gets
+  `flag_count >= 3` (the monorepo's hide threshold) even when prod stored
+  fewer flag rows, and a report prod marked `flagged` without any
+  `ReportFlag` row (the deploy server only writes a flag row when the flag
+  carries a session id) gets one deterministic flag row so `flag_count` and
+  the flag rows agree. Both cases raise a warning.
+- Prod freeform identities (report `reporter`, subscription `userId`) become
+  compat users with the same mailbox the live compat layer uses
+  (`compat-<label>@flyby.local`), so the runtime resolves the same row.
+  `UserPreference` rows keep the raw prod `"userId"` label (the target table
+  has no FK there and the compat preferences routes look the row up by that
+  label).
+- Prod `User` rows are imported as non-loginable accounts (the deploy schema
+  has no password column) with a warning.
+- Migrated push subscriptions carry prod's VAPID-bound `p256dh`/`auth` keys,
+  so the target must use prod's VAPID key pair (the runbook's env table
+  already requires copying prod's VAPID keys into staging).
+
+### Checkpoint catalog divergence (known, for the CTO/board)
+
+The target's seeded catalog (51 airports, 208 checkpoint rows) is a superset
+of prod's static catalog (51 airports, 164 names): every prod name resolves
+(162 exact + 2 normalized: CVG/IAD `Main Checkpoint` → `Main`), but the seed
+adds a generic `Main` row for 44 airports that prod does not have, and prod's
+CVG/IAD name differs by the ` Checkpoint` suffix. The migration does not
+change the catalog; `scripts/parity-check.mjs` reports the difference.
+
 
 ### Seed modes (deploy safety)
 
@@ -198,52 +249,55 @@ Read-only probes against the live environments before the data-parity run:
 
 ### Target preparation before the copy
 
-The candidate database must hold **only** the airport catalog before the copy,
-otherwise the synthetic rows and the seeded coded checkpoints (`CHK-MAIN`, `N`,
-`S`, ...) survive alongside the migrated prod rows and the per-airport count
-parity gate can never pass:
+The candidate database must hold **only** the airport/checkpoint catalog
+before the copy, otherwise the synthetic rows survive alongside the migrated
+prod rows and the per-airport count parity gate can never pass:
 
 ```bash
 cd packages/api
-# 1. wipe synthetic rows + seeded checkpoints, keep a canonical 51-airport catalog
+# 1. wipe synthetic rows, re-create the catalog (51 airports, 208 checkpoints, 0 wait times)
 npx tsx prisma/seed.ts --reset --catalog-only
 # 2. copy prod rows (prod is read-only here; the candidate is the write target)
-DEPLOY_DATABASE_URL="<deploy-prod-pg>" DATABASE_URL="<staging-pg>" npm run migrate:deploy-data
+DEPLOY_DATABASE_URL="<deploy-prod-pg>" DATABASE_URL="<staging-pg>" node ../../scripts/migrate-deploy-data.mjs
 ```
 
 `--reset --catalog-only` deletes wait times, checkpoints, airports and users and
-re-creates the airport catalog only (no checkpoints, no synthetic reports), so
-step 2 brings every checkpoint and report straight from prod. The migrated
-checkpoint rows carry a derived `code` (`main`, `north-checkpoint`, ...) while
-prod's own checkpoint rows have `code: null` and `terminal: null`; that
-difference is visible in `forecasts` / `wait-stats` payloads and is recorded in
-`scripts/approved-divergences.json`.
+re-creates the catalog: **51 airports, 208 checkpoint rows, 0 wait times**
+(the seed always upserts the checkpoints — it does not create an
+airport-only catalog). The migrated rows then reference those seeded
+checkpoints: prod's checkpoint names resolve against them (exact name first,
+then the ` Checkpoint`-suffix fallback), and the seeded checkpoint `code`
+(`CHK-MAIN`, `N`, `S`, ...) stays as it is — the migration does not derive
+codes and does not create checkpoint rows. A prod checkpoint name that does not
+resolve is skipped-and-counted in the migration report.
 
 Load sequence:
 
-1. **Get the deploy repo's prod schema dump** (CTO, TIR-336) to confirm the
-   column list above against the live database before the run.
-2. Seed staging (airports/checkpoints incl. `Main` checkpoint rows) →
-   then load deploy airports/checkpoints, then wait reports, then flags —
-   with a counts-per-stage report at each step. The target must be prepared
-   with `prisma/seed.ts --reset --catalog-only` first (see "Target
-   preparation before the copy") so no synthetic row or seeded checkpoint
-   survives the copy.
-3. Verify per-airport counts against prod (`SELECT airport, count(*)` on
-   both). That parity check is the gate.
+1. **Confirm the deploy schema** — the deploy repo's migrations
+   (`deploy-0001/0002/0003`) are authoritative; `tests/deploySourceSql.test.ts`
+   pins the reader's table/column names. No `pg_dump` is needed, but any
+   drift fails loudly in the reader, by design.
+2. Seed staging (`prisma/seed.ts --reset --catalog-only` → 51 airports, 208
+   checkpoints, 0 wait times), then run the migration: compat users, wait
+   reports, flags, subscriptions, preferences — with a counts-per-stage report
+   in the command's JSON output.
+3. Verify per-airport counts against prod (`node scripts/parity-check.mjs`
+   compares both deployments over HTTP; `SELECT airport, count(*)` on both
+   databases is the same check). That parity check is the gate.
 4. **Dual-write window** (alternative if cutover risk is judged too high):
    keep the old service as writer of record, replay the delta into staging PG
    immediately before the flip. Both paths end with the same count parity gate.
 
 ## Seed gate for staging
 
-`prisma/seed.ts` seeds the 51-airport catalog; prod's historic rows reference
-a `Main` checkpoint per airport, which the seed must include (the compat layer
-already maps missing checkpoint names to `Main`, but the row FK needs the
-checkpoint row to exist). Verify with a count query after seed:
+`prisma/seed.ts` seeds the 51-airport catalog and its 208 checkpoint rows;
+prod's historic rows reference a `Main` checkpoint per airport, which the seed
+must include (the compat layer already maps missing checkpoint names to
+`Main`, but the row FK needs the checkpoint row to exist). Verify with a count
+query after seed (Postgres column names are camelCase in the PG schema):
 
 ```sql
-SELECT a.code, count(c.id) FROM airports a LEFT JOIN checkpoints c ON c.airport_id = a.id GROUP BY a.code;
+SELECT a.code, count(c.id) FROM airports a LEFT JOIN checkpoints c ON c."airportId" = a.id GROUP BY a.code;
 ```
 
 ## Rollback story (M4 dependency)

@@ -23,7 +23,7 @@ the linked doc is the source of truth - do not improvise commands here.
 ### Database (staging first)
 - [ ] First staging deploy auto-runs `prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma` + seed (preDeployCommand)
 - [ ] Verify the automated checks pass (next section) - the seed gate query is in the runbook
-- [ ] **Data migration** (CEO condition 5 - no prod data loss): `npm run migrate:deploy-data` with `DEPLOY_DATABASE_URL` (prod, read-only usage) + `DATABASE_URL` (staging PG); review the JSON report + per-airport count parity. Full sequence: `docs/M2-POSTGRES-RUNBOOK.md`
+- [ ] **Data migration** (CEO condition 5 - no prod data loss): `node scripts/migrate-deploy-data.mjs` with `DEPLOY_DATABASE_URL` (prod, read-only usage) + `DATABASE_URL` (staging PG); review the JSON report + per-airport count parity. Dry-run first: `--dry-run` (no target connection, writes nothing). Parity gate afterwards: `node scripts/parity-check.mjs --prod <prod url> --candidate <staging url>`. Full sequence: `docs/M2-POSTGRES-RUNBOOK.md`
 
 ## Launch Day
 

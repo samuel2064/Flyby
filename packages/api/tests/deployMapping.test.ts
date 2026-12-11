@@ -1,255 +1,233 @@
 import { describe, it, expect } from "vitest";
 import {
-  mapDeploySource,
-  mapDeployReportType,
+  compatUserSpec,
+  deterministicUuid,
+  flagCountForReport,
+  isUuidLike,
   mapDeployFlagReason,
-  deriveCheckpointCode,
-  compatUserEmail,
-  mapWaitReport,
-  mapDeployAirport,
-  mapDeployCheckpointForCreate,
-  mapDeployReportFlag,
-  type DeployWaitReportRow,
+  mapDeployUser,
+  mapDeployUserPreference,
+  migratedFlagId,
+  migratedPreferenceId,
+  reportNeedsSyntheticFlag,
+  resolveCheckpointName,
+  type DeployUserRow,
 } from "../src/migration/deployMapping";
 
 /**
- * Tests for the deploy-repo -> monorepo data-migration mapping core
- * (TIR-339 CEO condition 5: prod data survives the convergence, nothing
- * silently dropped or fabricated). The mapping module's doc header records
- * the verified deploy schema these fixtures mirror.
+ * Tests for the deploy-repo -> monorepo migration mapping core (TIR-339).
+ * The fixtures mirror the VERIFIED prod deploy schema (WaitTimeReport,
+ * ReportFlag, NotificationSubscription, UserPreference, User) - prod has no
+ * Airport/Checkpoint/WaitReport table.
  */
 
-function deployReport(overrides: Partial<DeployWaitReportRow> = {}): DeployWaitReportRow {
-  return {
-    id: "wtr_001",
-    checkpointId: "ckp_001",
-    minutes: 25,
-    source: "user_report",
-    reportType: "wait_time",
-    sessionId: "sess_abc",
-    reportedAt: new Date("2026-10-01T10:00:00Z"),
-    createdAt: new Date("2026-10-01T10:00:05Z"),
-    ...overrides,
-  };
-}
-
-describe("mapDeploySource", () => {
-  it("maps deploy enum values to monorepo equivalents", () => {
-    expect(mapDeploySource("user_report")).toEqual({ value: "crowd", warnings: [] });
-    expect(mapDeploySource("api_sync")).toEqual({ value: "official", warnings: [] });
-    expect(mapDeploySource("historical")).toEqual({ value: "pattern", warnings: [] });
-  });
-
-  it("passes already-monorepo-shaped values through (re-run safety)", () => {
-    for (const src of ["crowd", "pattern", "official"]) {
-      const r = mapDeploySource(src);
-      expect(r.value).toBe(src);
-      expect(r.warnings).toEqual([]);
-    }
-  });
-
-  it("unknown/null sources fall back to crowd WITH a warning (never silent)", () => {
-    const unknown = mapDeploySource("telepathy");
-    expect(unknown.value).toBe("crowd");
-    expect(unknown.warnings).toHaveLength(1);
-    expect(unknown.warnings[0]).toContain("telepathy");
-
-    const nulled = mapDeploySource(null);
-    expect(nulled.value).toBe("crowd");
-    expect(nulled.warnings[0]).toContain("null");
-  });
-});
-
-describe("mapDeployReportType", () => {
-  it("maps clear/precheck and folds deploy variants into standard", () => {
-    expect(mapDeployReportType("clear").value).toBe("clear");
-    expect(mapDeployReportType("precheck").value).toBe("precheck");
-    for (const rt of ["wait_time", "busy", "standard", null, undefined]) {
-      expect(mapDeployReportType(rt)).toEqual({ value: "standard", warnings: [] });
-    }
-  });
-
-  it("unknown values warn and fall back to standard", () => {
-    const r = mapDeployReportType("chaos");
-    expect(r.value).toBe("standard");
-    expect(r.warnings[0]).toContain("chaos");
-  });
-});
-
 describe("mapDeployFlagReason", () => {
-  it("keeps canonical reasons", () => {
+  it("keeps canonical reasons untouched", () => {
     for (const reason of ["wrong_location", "inaccurate", "spam", "other"]) {
-      expect(mapDeployFlagReason(reason)).toEqual({ value: reason, warnings: [] });
+      expect(mapDeployFlagReason(reason)).toEqual({ value: { reason, note: null }, warnings: [] });
     }
   });
 
-  it("renames deploy's wrong_checkpoint to wrong_location", () => {
-    expect(mapDeployFlagReason("wrong_checkpoint")).toEqual({ value: "wrong_location", warnings: [] });
+  it("maps the legacy wrong_checkpoint alias to wrong_location and keeps the raw text", () => {
+    expect(mapDeployFlagReason("wrong_checkpoint")).toEqual({
+      value: { reason: "wrong_location", note: "wrong_checkpoint" },
+      warnings: [],
+    });
   });
 
-  it("unknown/null reasons fall back to other with a warning", () => {
+  it("keeps unknown prod wording in note instead of dropping it", () => {
+    const r = mapDeployFlagReason("wrong queue");
+    expect(r.value.reason).toBe("other");
+    expect(r.value.note).toBe("wrong queue");
+    expect(r.warnings[0]).toContain("wrong queue");
+  });
+
+  it("maps a missing reason to other with a warning", () => {
     const r = mapDeployFlagReason(null);
-    expect(r.value).toBe("other");
+    expect(r.value).toEqual({ reason: "other", note: null });
     expect(r.warnings[0]).toContain("null");
   });
 });
 
-describe("deriveCheckpointCode", () => {
-  it("produces a stable slug and uniquifies collisions", () => {
-    const taken = new Set<string>();
-    expect(deriveCheckpointCode("Terminal 4 Security", taken)).toBe("terminal-4-security");
-    expect(deriveCheckpointCode("Terminal 4 Security", taken)).toBe("terminal-4-security-2");
-    expect(deriveCheckpointCode("Terminal 4 Security", taken)).toBe("terminal-4-security-3");
+describe("compatUserSpec", () => {
+  it("uses the same mailbox as the live compat layer", () => {
+    const spec = compatUserSpec("user-owner-001");
+    expect(spec.email).toBe("compat-user-owner-001@flyby.local");
+    expect(spec.warnings).toEqual([]);
+    expect(isUuidLike(spec.id)).toBe(true);
   });
 
-  it("is deterministic across independent runs with the same taken set", () => {
-    const a = deriveCheckpointCode("Main Checkpoint", new Set());
-    const b = deriveCheckpointCode("Main Checkpoint", new Set());
-    expect(a).toBe(b);
-    expect(a).toBe("main-checkpoint");
+  it("keeps a uuid-shaped label as its own id (the compat layer looks those up by id)", () => {
+    const label = "6f1b7e6e-0f9d-4d0a-9f37-3a1d1a2b3c4d";
+    const spec = compatUserSpec(label);
+    expect(spec.id).toBe(label);
+    expect(spec.email).toBe(`compat-${label}@flyby.local`);
   });
 
-  it("falls back to 'checkpoint' for punctuation-only names", () => {
-    expect(deriveCheckpointCode("***", new Set())).toBe("checkpoint");
+  it("is deterministic across calls", () => {
+    expect(compatUserSpec("qa-user-1").id).toBe(compatUserSpec("qa-user-1").id);
+    expect(compatUserSpec("qa-user-1").id).not.toBe(compatUserSpec("qa-user-2").id);
   });
 
-  it("caps the base length so the suffix never pushes past the cap", () => {
-    const long = "x".repeat(60);
-    const first = deriveCheckpointCode(long, new Set());
-    expect(first.length).toBeLessThanOrEqual(48);
-  });
-});
-
-describe("compatUserEmail", () => {
-  it("is deterministic and follows the M1b mailbox convention", () => {
-    const a = compatUserEmail("sess_abc");
-    const b = compatUserEmail("sess_abc");
-    expect(a).toBe(b);
-    expect(a).toMatch(/^compat-[0-9a-f]{12}@flyby\.local$/);
-    expect(compatUserEmail("sess_other")).not.toBe(a);
+  it("falls back to a hashed mailbox for labels that cannot be a mailbox", () => {
+    const spec = compatUserSpec("x".repeat(500));
+    expect(spec.email).toMatch(/^compat-[0-9a-f]{32}@flyby\.local$/);
+    expect(spec.warnings[0]).toContain("too long");
   });
 });
 
-describe("mapWaitReport", () => {
-  it("maps a fully resolvable row preserving the deploy id and timestamps", () => {
-    const cpMap = new Map([["ckp_001", "monorepo-cp-1"]]);
-    const userMap = new Map([["sess_abc", "user-1"]]);
-    const r = mapWaitReport(deployReport(), cpMap, userMap, 2);
-    expect(r.warnings).toEqual([]);
-    expect(r.value).toEqual({
-      id: "wtr_001",
-      checkpointId: "monorepo-cp-1",
-      minutes: 25,
-      source: "crowd",
-      reportType: "standard",
-      reportedAt: new Date("2026-10-01T10:00:00Z"),
-      userId: "user-1",
-      flagCount: 2,
-      createdAt: new Date("2026-10-01T10:00:05Z"),
+describe("resolveCheckpointName", () => {
+  it("prefers an exact name match", () => {
+    const r = resolveCheckpointName("Terminal 4 Security", ["Main", "Terminal 4 Security"]);
+    expect(r).toEqual({ name: "Terminal 4 Security", resolution: "exact", candidates: ["Terminal 4 Security"] });
+  });
+
+  it("resolves prod's Main Checkpoint against the seed's Main", () => {
+    const r = resolveCheckpointName("Main Checkpoint", ["Checkpoint A", "Checkpoint B", "Main"]);
+    expect(r.resolution).toBe("normalized");
+    expect(r.name).toBe("Main");
+  });
+
+  it("prefers the exact name over another slug-family match", () => {
+    const r = resolveCheckpointName("Main", ["Main Checkpoint", "Main"]);
+    expect(r.resolution).toBe("exact");
+    expect(r.name).toBe("Main");
+  });
+
+  it("reports an ambiguous name instead of guessing", () => {
+    const r = resolveCheckpointName("Main checkpoint", ["Main Checkpoint", "Main"]);
+    expect(r.resolution).toBe("ambiguous");
+    expect(r.name).toBeNull();
+    expect(r.candidates).toEqual(["Main Checkpoint", "Main"]);
+  });
+
+  it("reports an unresolved name", () => {
+    const r = resolveCheckpointName("Terminal 9 Security", ["Main", "Terminal 4 Security"]);
+    expect(r.resolution).toBe("unresolved");
+    expect(r.name).toBeNull();
+  });
+});
+
+describe("flagCountForReport", () => {
+  it("keeps the prod flag count when it already hides the report", () => {
+    expect(flagCountForReport(3, "hidden")).toEqual({ value: 3, warnings: [] });
+  });
+
+  it("raises a hidden report to the hide threshold so visibility semantics survive", () => {
+    const r = flagCountForReport(1, "hidden");
+    expect(r.value).toBe(3);
+    expect(r.warnings[0]).toContain("hidden");
+  });
+
+  it("raises a flagged report to at least one flag", () => {
+    expect(flagCountForReport(0, "flagged").value).toBe(1);
+  });
+
+  it("keeps an unflagged report at zero", () => {
+    expect(flagCountForReport(0, "none")).toEqual({ value: 0, warnings: [] });
+  });
+
+  it("warns about an unknown moderation status", () => {
+    const r = flagCountForReport(0, "banished");
+    expect(r.value).toBe(0);
+    expect(r.warnings[0]).toContain("banished");
+  });
+});
+
+describe("reportNeedsSyntheticFlag", () => {
+  it("is true for a session-less flag (report row only)", () => {
+    expect(reportNeedsSyntheticFlag(0, "flagged")).toBe(true);
+    expect(reportNeedsSyntheticFlag(0, "hidden")).toBe(true);
+  });
+
+  it("is false when prod already stored flag rows", () => {
+    expect(reportNeedsSyntheticFlag(1, "flagged")).toBe(false);
+    expect(reportNeedsSyntheticFlag(0, "none")).toBe(false);
+  });
+});
+
+describe("mapDeployUserPreference", () => {
+  it("maps the deploy preference shape onto the target columns", () => {
+    const r = mapDeployUserPreference({
+      userId: "user-owner-001",
+      enabled: false,
+      dndStart: "22:00",
+      dndEnd: "07:00",
+      thresholdMinutes: 45,
+      frequency: "realtime",
+      updatedAt: new Date("2026-10-01T10:00:00Z"),
     });
+    expect(r.warnings).toEqual([]);
+    expect(r.value).toMatchObject({
+      userId: "user-owner-001",
+      dndEnabled: false,
+      dndStartHour: 22,
+      dndEndHour: 7,
+      thresholdMinutes: 45,
+    });
+    expect(r.value.id).toBe(migratedPreferenceId("user-owner-001"));
   });
 
-  it("unresolved checkpoints return null checkpointId plus a warning (skip-and-count, never guessed)", () => {
-    const r = mapWaitReport(deployReport(), new Map(), new Map(), 0);
-    expect(r.value.checkpointId).toBeNull();
-    expect(r.warnings.some((w) => w.includes("unresolved"))).toBe(true);
-    expect(r.warnings.some((w) => w.includes("wtr_001"))).toBe(true);
+  it("warns when the DND window loses its minutes", () => {
+    const r = mapDeployUserPreference({
+      userId: "u",
+      enabled: true,
+      dndStart: "22:30",
+      dndEnd: "07:00",
+      thresholdMinutes: 30,
+      frequency: "realtime",
+      updatedAt: new Date("2026-10-01T10:00:00Z"),
+    });
+    expect(r.value.dndStartHour).toBe(22);
+    expect(r.warnings.some((w) => w.includes("minutes"))).toBe(true);
   });
 
-  it("null sessionId maps to null userId; unknown sessions warn nothing (sparse map is legal)", () => {
-    const noSession = mapWaitReport(deployReport({ sessionId: null }), new Map([["ckp_001", "cp"]]), new Map(), 0);
-    expect(noSession.value.userId).toBeNull();
-
-    const unknownSession = mapWaitReport(deployReport(), new Map([["ckp_001", "cp"]]), new Map(), 0);
-    expect(unknownSession.value.userId).toBeNull();
+  it("warns about a frequency the target cannot store", () => {
+    const r = mapDeployUserPreference({
+      userId: "u",
+      enabled: true,
+      dndStart: "22:00",
+      dndEnd: "07:00",
+      thresholdMinutes: 30,
+      frequency: "daily",
+      updatedAt: new Date("2026-10-01T10:00:00Z"),
+    });
+    expect(r.warnings.some((w) => w.includes("daily"))).toBe(true);
   });
 });
 
-describe("mapDeployAirport", () => {
-  const valid = {
-    id: "apt_1",
-    iataCode: "JFK",
-    name: "John F. Kennedy International",
-    city: "New York",
-    country: "US",
-    timezone: "America/New_York",
-    latitude: 40.64,
-    longitude: -73.78,
-    createdAt: new Date("2025-01-01T00:00:00Z"),
+describe("mapDeployUser", () => {
+  const row: DeployUserRow = {
+    id: 1,
+    email: "traveler@example.com",
+    name: "Traveler",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-02T00:00:00Z"),
   };
 
-  it("maps a complete row preserving identity fields", () => {
-    const r = mapDeployAirport(valid);
-    expect(r.warnings).toEqual([]);
-    expect(r.value).toMatchObject({ code: "JFK", city: "New York", timezone: "America/New_York" });
+  it("maps the prod user row and flags the missing password", () => {
+    const r = mapDeployUser(row);
+    expect(r.value).toMatchObject({ email: "traveler@example.com", displayName: "Traveler" });
+    expect(r.warnings.some((w) => w.includes("non-loginable"))).toBe(true);
   });
 
-  it("skips rows with missing required identity (warned, never invented)", () => {
-    expect(mapDeployAirport({ ...valid, iataCode: "" }).value).toBeNull();
-    expect(mapDeployAirport({ ...valid, name: null as unknown as string }).warnings.length).toBe(1);
-    expect(mapDeployAirport({ ...valid, city: null as unknown as string }).value).toBeNull();
-  });
-
-  it("skips rows missing country or timezone (monorepo requires them)", () => {
-    const noTz = mapDeployAirport({ ...valid, timezone: null });
-    expect(noTz.value).toBeNull();
-    expect(noTz.warnings[0]).toContain("JFK");
-
-    const noCountry = mapDeployAirport({ ...valid, country: null });
-    expect(noCountry.value).toBeNull();
+  it("skips a row without a usable email", () => {
+    const r = mapDeployUser({ ...row, email: "not-an-email" });
+    expect(r.value).toBeNull();
+    expect(r.warnings[0]).toContain("unusable email");
   });
 });
 
-describe("mapDeployCheckpointForCreate", () => {
-  it("preserves the deploy id (idempotent re-runs) and builds create shape", () => {
-    const row = { id: "ckp_001", name: "Terminal 4 Security", terminal: "T4", createdAt: new Date("2025-06-01T00:00:00Z") };
-    const created = mapDeployCheckpointForCreate(row, "monorepo-airport-1", "terminal-4-security");
-    expect(created).toEqual({
-      id: "ckp_001",
-      airportId: "monorepo-airport-1",
-      code: "terminal-4-security",
-      name: "Terminal 4 Security",
-      terminal: "T4",
-      createdAt: row.createdAt,
-    });
-  });
-});
-
-describe("mapDeployReportFlag", () => {
-  it("maps flags and placeholders a null sessionId (unique constraint requires one)", () => {
-    const r = mapDeployReportFlag({
-      id: "flag_1",
-      reportId: "wtr_001",
-      reason: "inaccurate",
-      note: "wrong line",
-      sessionId: "sess_1",
-      createdAt: new Date("2026-10-02T00:00:00Z"),
-    });
-    expect(r.warnings).toEqual([]);
-    expect(r.value).toMatchObject({ reportId: "wtr_001", reason: "inaccurate", sessionId: "sess_1" });
-
-    const noSession = mapDeployReportFlag({
-      id: "flag_2",
-      reportId: "wtr_002",
-      reason: "spam",
-      note: null,
-      sessionId: null,
-      createdAt: new Date("2026-10-02T00:00:00Z"),
-    });
-    expect(noSession.value.sessionId).toBe("migrated-deploy-session");
-    expect(noSession.value.reason).toBe("spam");
+describe("deterministic ids", () => {
+  it("produces stable uuid-shaped ids", () => {
+    const id = deterministicUuid("seed");
+    expect(id).toBe(deterministicUuid("seed"));
+    expect(isUuidLike(id)).toBe(true);
+    expect(id).not.toBe(deterministicUuid("other"));
   });
 
-  it("warns on unknown reasons instead of dropping the flag", () => {
-    const r = mapDeployReportFlag({
-      id: "flag_3",
-      reportId: "wtr_003",
-      reason: "vibes",
-      note: null,
-      sessionId: "s",
-      createdAt: new Date("2026-10-02T00:00:00Z"),
-    });
-    expect(r.value.reason).toBe("other");
-    expect(r.warnings[0]).toContain("vibes");
+  it("derives flag ids from the report and session", () => {
+    expect(migratedFlagId("rpt_1", "sess_1")).toBe(migratedFlagId("rpt_1", "sess_1"));
+    expect(migratedFlagId("rpt_1", "sess_1")).not.toBe(migratedFlagId("rpt_1", "sess_2"));
   });
 });

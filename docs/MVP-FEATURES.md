@@ -53,7 +53,7 @@
 - [x] Per-subscriber alert evaluation (thresholdMinutes + spikePercent from NotificationPreference drive evaluateAlert per subscriber; DND preference already wired)
 - [x] Per-subscriber leave-now multiplier (leaveNowPercent on NotificationPreference replaces the hard-coded 1.5x historical-average gate; wired through evaluateAlert + dispatch + Profile UI slider)
 - [x] Per-subscriber notification cooldown (rateLimitMinutes on NotificationPreference, 5-1440 min, drives dispatch rate-limit window per airport; Profile UI slider)
-- [x] Data-migration CLI (migrate:deploy-data) with --dry-run preview (prod read-only; counts, warnings, per-airport parity in the report; sink bound to the validated URL) for the Option-A data migration
+- [x] Data-migration CLI (`node scripts/migrate-deploy-data.mjs`, also `npm run migrate:deploy-data`) with --dry-run preview (prod read-only; counts, warnings, per-airport parity in the report; writes bound to the validated target URL) for the Option-A data migration, plus `scripts/parity-check.mjs` (HTTP parity gate) and `scripts/rehearsal-s2-migration.mjs` (two-container rehearsal against the real deploy DDL)
 - [x] VAPID env-key validation (TIR-364 class): malformed env keys degrade to ephemeral generation with a warning; keys validated lazily in the send path, never at module load
 
 ## DevEx

@@ -43,7 +43,7 @@
     },
     {
       "routePattern": "^/api/airports/[^/]+/forecasts$",
-      "note": "Checkpoint row values come from the DB: prod rows carry ck-* slug ids with code:null and terminal:null; the candidate carries derived codes (main, north-checkpoint, ...) after migrate:deploy-data and UUID ids on a freshly seeded DB. terminal mirrors the source row (null on prod checkpoints). The response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal; the code field stays divergent by design."
+      "note": "Checkpoint row values come from the DB: prod rows carry ck-* slug ids with code:null and terminal:null; the candidate carries the seeded catalog codes (CHK-MAIN, N, S, ...) and UUID ids - the data-parity migration resolves prod checkpoint names against that catalog and never derives new codes. terminal mirrors the source row (null on prod checkpoints). The response skeleton (airportCode/name/timezone/horizon/forecast arrays) is contract-equal; the code field stays divergent by design."
     },
     {
       "routePattern": "^/api/checkpoints/[^/]+/predict$",

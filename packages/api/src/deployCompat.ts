@@ -5,8 +5,11 @@ import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 import { errorTotal } from "./metrics";
 import { publishWaitTime, subscribeCheckpoint } from "./redis";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
+import { deployNameCandidates, deploySlugify } from "./deployNames";
 import { validateReportType } from "./validation";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
+
+export { deploySlugify };
 
 // Deploy-compat surface (TIR-339 / M1): the endpoints the live traveler web
 // and QA probes call verbatim, served by the monorepo. Contract is the deploy
@@ -16,24 +19,6 @@ import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 // hidden) and do not fabricate ids, rows, timestamps, or wait values.
 
 const DEPLOY_ID_RE = /^ck-[a-z]{3}-[a-z0-9-]+$/;
-
-// "Terminal 4 Security" -> "terminal-4-security" (deploy slug convention).
-export function deploySlugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-
-// Deploy-era rows name the generic line "Main"; the seed catalog names it
-// "Main Checkpoint" (code CHK-MAIN). Prod ids/slug names therefore lose the
-// trailing " Checkpoint" suffix relative to seed rows. This strips it before
-// slug comparison so ck-<code>-main and checkpoint name "Main" both resolve
-// against seed-style rows while exact matches keep priority.
-function deployNameCandidates(name: string): string[] {
-  const trimmed = name.trim();
-  const stripped = trimmed.replace(/\s+checkpoint$/i, "").trim();
-  const slugs = [deploySlugify(trimmed)];
-  if (stripped !== trimmed && stripped !== "") slugs.push(deploySlugify(stripped));
-  return slugs;
-}
 
 // ck-<airportLower>-<nameSlug> -> { airportCode, checkpoint row } via a
 // case-insensitive exact-name match against the airport's real checkpoints
