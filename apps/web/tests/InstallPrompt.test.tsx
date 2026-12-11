@@ -4,10 +4,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { InstallPrompt } from '../src/components/InstallPrompt'
 import { DISMISS_COOLDOWN_MS, UNSUPPORTED_DETECT_MS, PROMPT_TIMEOUT_MS } from '../src/lib/installGate'
 
-// apps/web's vitest.setup replaces localStorage/matchMedia with bare mocks;
-// give this suite a real in-memory store and a spec-shaped matchMedia.
-let store: Map<string, string>
-
+// jsdom provides a real localStorage (cleared per test); matchMedia is not
+// implemented in jsdom, so give this suite a spec-shaped mock.
 const reportSheetState = { open: false }
 
 vi.mock('../src/contexts/ReportSheetContext', () => ({
@@ -41,12 +39,7 @@ const originalChrome = (window as unknown as { chrome?: unknown }).chrome
 
 beforeEach(() => {
   vi.restoreAllMocks()
-  store = new Map()
-  vi.spyOn(window.localStorage, 'getItem').mockImplementation((k: string) => store.get(k) ?? null)
-  vi.spyOn(window.localStorage, 'setItem').mockImplementation((k: string, v: string) => {
-    store.set(k, String(v))
-  })
-  vi.spyOn(window.localStorage, 'clear').mockImplementation(() => store.clear())
+  window.localStorage.clear()
   reportSheetState.open = false
   setUserAgent(CHROME_UA)
   Object.defineProperty(window, 'chrome', { value: {}, configurable: true })
