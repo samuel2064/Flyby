@@ -49,8 +49,9 @@ export const DEFAULT_ATTEMPT_DELAY_MS = 45_000;
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const ONBOARDING_STORAGE_KEY = "flyby.onboarding.complete";
 export const REPORT_ROUTE = "**/api/wait-times/report";
+export const DASHBOARD_ROW_SELECTOR = '[data-testid="dashboard-list"] li button';
 export const EMPTY_STATE_PATTERNS = {
-  airports: /No airports match/i,
+  airports: /No airports match|No live wait reports/i,
   checkpoints: /No checkpoints found/i,
 };
 export const ERROR_STATE_PATTERNS = {
@@ -201,9 +202,39 @@ export function checkManifestIcons(manifest, required = REQUIRED_MANIFEST_ICONS)
 export const DEAD_LINK_PROBE_PATHS = [
   "/api/checkpoints/00000000-0000-4000-8000-000000000000",
   "/api/checkpoints/not-a-checkpoint-id",
-  "/api/airports/ZZZ",
+  "/api/airports/ZZZ/wait-stats",
+  "/api/airports/ZZZ/forecasts",
   "/api/checkpoints/airport/ZZZ",
 ];
+
+function requestPath(url) {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return String(url).split("?")[0];
+  }
+}
+
+export function isDeadLinkProbeRequest(url, status) {
+  if (status !== 400 && status !== 404) return false;
+  const path = requestPath(url);
+  const checkpointProbePaths = DEAD_LINK_PROBE_PATHS.filter(
+    (probePath) =>
+      probePath.startsWith("/api/checkpoints/") && !probePath.startsWith("/api/checkpoints/airport/"),
+  );
+  const airportProbePaths = DEAD_LINK_PROBE_PATHS.filter(
+    (probePath) => !checkpointProbePaths.includes(probePath),
+  );
+  return (
+    checkpointProbePaths.some(
+      (probePath) =>
+        path === probePath ||
+        ["/history", "/predict", "/stream"].some(
+          (suffix) => path === `${probePath}${suffix}`,
+        ),
+    ) || airportProbePaths.includes(path)
+  );
+}
 
 export function isIgnorableConsoleError(entry) {
   const text = String(entry?.text ?? "");
@@ -215,13 +246,11 @@ export function isIgnorableConsoleError(entry) {
   ) {
     return true;
   }
-  if (
-    /Failed to load resource/i.test(text) &&
-    DEAD_LINK_PROBE_PATHS.some((path) => url.includes(path))
-  ) {
-    return true;
-  }
-  return false;
+  if (!/Failed to load resource/i.test(text)) return false;
+  const statusMatch = text.match(/\b(400|404)\b/);
+  return statusMatch
+    ? isDeadLinkProbeRequest(url, Number(statusMatch[1]))
+    : false;
 }
 
 /**
@@ -328,26 +357,26 @@ async function checkDeployedBuild(page) {
 
 /**
  * The dashboard must mount and resolve to rows, an honest empty state or an
- * honest error state. The loading skeleton also renders a
- * data-testid="dashboard-list" list, so rows are counted as the buttons
- * inside it - the skeleton has none.
+ * honest error state. The ready dashboard groups rows by freshness, so rows
+ * are identified by their stable dashboard-row test id.
  */
 async function checkDashboard(page, config) {
   await page.waitForSelector("#dashboard-filter", { state: "visible", timeout: config.timeoutMs });
   await page.waitForFunction(
-    () => {
-      const list = document.querySelector('ul[data-testid="dashboard-list"]');
-      if (!list) return false;
-      if (list.querySelector("li button")) return true;
+    ({ rowSelector, emptyPattern }) => {
+      if (document.querySelectorAll(rowSelector).length > 0) return true;
       const text = document.body.innerText || "";
-      if (/No airports match/.test(text)) return true;
+      if (new RegExp(emptyPattern, "i").test(text)) return true;
       if (document.querySelector('[role="alert"]')) return true;
       return false;
     },
-    undefined,
+    {
+      rowSelector: DASHBOARD_ROW_SELECTOR,
+      emptyPattern: EMPTY_STATE_PATTERNS.airports.source,
+    },
     { timeout: config.timeoutMs },
   );
-  const rowCount = await page.locator('ul[data-testid="dashboard-list"] li button').count();
+  const rowCount = await page.locator(DASHBOARD_ROW_SELECTOR).count();
   const text = await bodyText(page);
   const hasErrorState = (await page.locator('[role="alert"]').count()) > 0;
   const classification = classifyCheckpointSurface({
@@ -564,6 +593,9 @@ async function checkReportSheet(page, config) {
   const picker = page.locator('select[data-testid="checkpoint-picker"]');
   await picker.waitFor({ state: "visible", timeout: config.timeoutMs });
   const options = await picker.locator("option").allTextContents();
+  const optionValues = await picker
+    .locator("option")
+    .evaluateAll((nodes) => nodes.map((node) => node.value));
   if (options.length < 1) {
     return { ok: false, detail: "checkpoint picker opened with zero options" };
   }
@@ -655,8 +687,10 @@ async function checkReportSheet(page, config) {
   }
 
   // Submission (intercepted - the smoke never writes a real report).
+  let submittedPayload = null;
   await page.route(REPORT_ROUTE, async (route) => {
     const payload = JSON.parse(route.request().postData() || "{}");
+    submittedPayload = payload;
     await route.fulfill({
       status: 201,
       contentType: "application/json",
@@ -681,6 +715,21 @@ async function checkReportSheet(page, config) {
     ).trim();
     if (!/Thanks! Your report is live\./i.test(confirmation)) {
       return { ok: false, detail: `report confirmation was "${confirmation}"` };
+    }
+    if (!submittedPayload) {
+      return { ok: false, detail: "report submission did not reach the intercepted endpoint" };
+    }
+    if (submittedPayload.airport !== "ATL") {
+      return { ok: false, detail: `report submission airport was "${submittedPayload.airport}"` };
+    }
+    if (submittedPayload.waitMinutes !== 10) {
+      return { ok: false, detail: `report submission wait was "${submittedPayload.waitMinutes}"` };
+    }
+    if (!optionValues.includes(submittedPayload.checkpoint)) {
+      return {
+        ok: false,
+        detail: `report submission checkpoint "${submittedPayload.checkpoint}" was not a picker option`,
+      };
     }
   } finally {
     await page.unroute(REPORT_ROUTE);
@@ -776,19 +825,31 @@ async function checkCheckpointDrill(page, config) {
   }
   const links = page.locator('ul[data-testid="checkpoint-links"] > li > a');
   const count = await links.count();
-  if (count > 0) {
-    const labels = await links.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("aria-label") || ""),
-    );
-    const dishonest = labels.filter(
-      (label) => !/latest wait|no reports yet/i.test(label),
-    );
-    if (dishonest.length > 0) {
+  if (count === 0) {
+    const text = await bodyText(page);
+    if (EMPTY_STATE_PATTERNS.checkpoints.test(text)) {
       return {
-        ok: false,
-        detail: `checkpoint links with an unlabelled wait state: ${JSON.stringify(dishonest.slice(0, 2))}`,
+        ok: true,
+        skipped: true,
+        detail: "airport has no checkpoints; the honest empty state rendered",
       };
     }
+    return {
+      ok: false,
+      detail: "airport rendered no checkpoint links and no honest empty state",
+    };
+  }
+  const labels = await links.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("aria-label") || ""),
+  );
+  const dishonest = labels.filter(
+    (label) => !/latest wait|no reports yet/i.test(label),
+  );
+  if (dishonest.length > 0) {
+    return {
+      ok: false,
+      detail: `checkpoint links with an unlabelled wait state: ${JSON.stringify(dishonest.slice(0, 2))}`,
+    };
   }
   await links.first().click();
   await page.waitForURL(/\/checkpoint\//, { timeout: config.timeoutMs });
@@ -796,8 +857,27 @@ async function checkCheckpointDrill(page, config) {
     state: "visible",
     timeout: config.timeoutMs,
   });
-  if ((await page.locator('[data-testid="checkpoint-wait"]').count()) === 0) {
+  const waitElement = page.locator('[data-testid="checkpoint-wait"]');
+  if ((await waitElement.count()) === 0) {
     return { ok: false, detail: "checkpoint view rendered without a wait reading" };
+  }
+  const waitText = ((await waitElement.innerText()) || "").trim();
+  if (/no reports yet/i.test(labels[0])) {
+    const text = await bodyText(page);
+    const liveBadges = await page
+      .locator('[data-testid="checkpoint-freshness-badge"]')
+      .filter({ hasText: /Live now/i })
+      .count();
+    if (waitText !== "—" || !/No reports yet/i.test(text) || liveBadges > 0) {
+      return {
+        ok: false,
+        detail: `checkpoint without reports was not honest: wait="${waitText}", liveBadges=${liveBadges}`,
+      };
+    }
+    return { ok: true, detail: "checkpoint without reports mounted with an honest no-data state" };
+  }
+  if (!/\d+\s*min/i.test(waitText)) {
+    return { ok: false, detail: `checkpoint wait reading was "${waitText}"` };
   }
   return { ok: true, detail: "checkpoint drill mounted with an honest wait reading" };
 }
@@ -875,14 +955,16 @@ async function checkOffline(page, config) {
     await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
     await page.waitForSelector("#dashboard-filter", { state: "visible", timeout: config.timeoutMs });
     await page.waitForFunction(
-      () => {
+      ({ rowSelector, emptyPattern }) => {
         const text = document.body.innerText || "";
         if (/Could not load the dashboard/.test(text)) return true;
-        if (/No airports match/.test(text)) return true;
-        const list = document.querySelector('ul[data-testid="dashboard-list"]');
-        return Boolean(list && list.querySelector("li button"));
+        if (new RegExp(emptyPattern, "i").test(text)) return true;
+        return document.querySelectorAll(rowSelector).length > 0;
       },
-      undefined,
+      {
+        rowSelector: DASHBOARD_ROW_SELECTOR,
+        emptyPattern: EMPTY_STATE_PATTERNS.airports.source,
+      },
       { timeout: config.timeoutMs },
     );
     const text = await bodyText(page);
@@ -892,11 +974,14 @@ async function checkOffline(page, config) {
     if (/Waking up the service/i.test(text)) {
       return { ok: false, detail: "offline state was represented as a cold start" };
     }
-    const liveBadges = await page.getByText("Live", { exact: true }).count();
+    const liveBadges = await page
+      .locator('[data-testid="dashboard-freshness-badge"]')
+      .filter({ hasText: /^Live now$/i })
+      .count();
     if (liveBadges > 0) {
       return { ok: false, detail: "offline data was represented as live" };
     }
-    const rows = await page.locator('ul[data-testid="dashboard-list"] li button').count();
+    const rows = await page.locator(DASHBOARD_ROW_SELECTOR).count();
     if (rows > 0) {
       return {
         ok: false,
@@ -1007,7 +1092,7 @@ export async function runChecks(config, deps = {}) {
     record("install prompt behaves", install.ok, install.detail);
 
     const checkpoint = await checkCheckpointDrill(page, config);
-    record("checkpoint drill", checkpoint.ok, checkpoint.detail);
+    record("checkpoint drill", checkpoint.ok, checkpoint.detail, checkpoint.skipped);
 
     const pwa = await checkPwaAssets(page, config);
     record("pwa assets resolve", pwa.ok, pwa.detail);

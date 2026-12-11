@@ -11,7 +11,10 @@ import {
   classifyDeployedBuild,
   classifyTouchTargets,
   classifyCheckpointSurface,
+  DASHBOARD_ROW_SELECTOR,
   DEFAULT_URL,
+  EMPTY_STATE_PATTERNS,
+  isDeadLinkProbeRequest,
   isIgnorableConsoleError,
   parseArgs,
   REQUIRED_MANIFEST_ICONS,
@@ -58,6 +61,17 @@ describe("live-web-smoke surface classifier (PR #119 rule)", () => {
 
   it("defaults to the failing state when called with no arguments", () => {
     expect(classifyCheckpointSurface().resolved).toBe(false);
+  });
+});
+
+describe("live-web-smoke dashboard contract", () => {
+  it("uses the grouped dashboard's current list contract", () => {
+    expect(DASHBOARD_ROW_SELECTOR).toBe('[data-testid="dashboard-list"] li button');
+  });
+
+  it("recognizes both filtered and no-live-report dashboard states", () => {
+    expect(EMPTY_STATE_PATTERNS.airports.test("No airports match “ZZZ”.")).toBe(true);
+    expect(EMPTY_STATE_PATTERNS.airports.test("No live wait reports right now")).toBe(true);
   });
 });
 
@@ -163,6 +177,30 @@ describe("live-web-smoke console-error filter", () => {
         }),
       ).toBe(true);
     }
+  });
+
+  it("ignores a designed 400 from an exact dead-link probe", () => {
+    expect(
+      isDeadLinkProbeRequest(
+        "https://api.test/api/checkpoints/not-a-checkpoint-id",
+        400,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not ignore a server failure from a dead-link probe path", () => {
+    expect(
+      isDeadLinkProbeRequest(
+        "https://api.test/api/airports/ZZZ/wait-stats",
+        500,
+      ),
+    ).toBe(false);
+  });
+
+  it("does not ignore the retired bare unknown-airport path", () => {
+    expect(
+      isDeadLinkProbeRequest("https://api.test/api/airports/ZZZ", 404),
+    ).toBe(false);
   });
 
   it("does not ignore a 404 from an endpoint the smoke did not probe", () => {
