@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   waitTimeCount: vi.fn().mockResolvedValue(0),
   checkpointFindMany: vi.fn().mockResolvedValue([]),
   airportFindMany: vi.fn().mockResolvedValue([]),
+  airportUpsert: vi.fn().mockResolvedValue({ id: 'air-1' }),
+  checkpointUpsert: vi.fn().mockResolvedValue({ id: 'cp-1' }),
 }))
 
 // Mock PrismaClient before seed.ts imports it.
@@ -26,13 +28,13 @@ vi.mock('@prisma/client', () => {
       }
       airport = {
         deleteMany: mocks.airportDeleteMany,
-        upsert: vi.fn().mockResolvedValue({ id: 'air-1' }),
+        upsert: mocks.airportUpsert,
         findMany: mocks.airportFindMany,
         findUnique: vi.fn(),
         count: vi.fn().mockResolvedValue(0),
       }
       checkpoint = {
-        upsert: vi.fn().mockResolvedValue({ id: 'cp-1' }),
+        upsert: mocks.checkpointUpsert,
         deleteMany: mocks.checkpointDeleteMany,
         findMany: mocks.checkpointFindMany,
         findUnique: vi.fn(),
@@ -121,5 +123,27 @@ describe('Seed logic', () => {
     await seedMain({ syntheticReports: true })
 
     expect(mocks.waitTimeCreate).toHaveBeenCalledTimes(2)
+  })
+
+  // TIR-339 S2 target preparation: the runbook's command is
+  // `prisma/seed.ts --reset --catalog-only` - it must wipe the staging
+  // database's synthetic rows, re-create the catalog and write no synthetic
+  // wait times, otherwise the per-airport count parity gate against prod can
+  // never pass.
+  it('reset + catalog-only wipes the data and re-seeds only the catalog', async () => {
+    mocks.airportFindMany.mockResolvedValue(
+      data.airports.map((a) => ({ id: `air-${a.code}`, code: a.code })),
+    )
+    mocks.checkpointFindMany.mockResolvedValue([{ id: 'cp-1' }])
+
+    await seedMain({ reset: true, catalogOnly: true })
+
+    expect(mocks.waitTimeDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.checkpointDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.airportDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.userDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.airportUpsert).toHaveBeenCalledTimes(data.airports.length)
+    expect(mocks.checkpointUpsert).toHaveBeenCalledTimes(208)
+    expect(mocks.waitTimeCreate).not.toHaveBeenCalled()
   })
 })
