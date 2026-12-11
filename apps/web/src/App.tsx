@@ -1,4 +1,4 @@
-import { Routes, Route, Link, useParams, useNavigate, Navigate, useSearchParams } from 'react-router-dom'
+import { Routes, Route, Link, useParams, useNavigate, Navigate, useSearchParams, useLocation } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { useAuth } from './contexts/AuthContext'
 import { PublicDashboard } from './components/PublicDashboard'
@@ -91,6 +91,96 @@ function AirportRedirectRoute() {
   return <Navigate to={`/airports/${code}`} replace />
 }
 
+function Header({ user, logout }: { user: unknown; logout: () => void }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const location = useLocation()
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [menuOpen])
+
+  const focusRing =
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
+  const desktopLink = `hover:underline min-h-11 inline-flex items-center px-2 sm:px-0 ${focusRing}`
+  const mobileLink = `hover:underline min-h-11 w-full inline-flex items-center px-2 text-left ${focusRing}`
+
+  const navItems = [
+    { to: '/', label: 'Home' },
+    { to: '/search', label: 'Search' },
+    { to: '/join', label: 'Become a reporter' },
+    ...(user
+      ? [
+          { to: '/dashboard', label: 'Dashboard' },
+          { to: '/profile', label: 'Profile' },
+        ]
+      : [
+          { to: '/login', label: 'Log in' },
+          { to: '/signup', label: 'Sign up' },
+        ]),
+  ]
+
+  return (
+    <header className="bg-brand text-white p-4 shadow-md">
+      <div className="max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-6 lg:px-8">
+        <Link to="/" className={`text-xl font-bold tracking-tight min-h-11 inline-flex items-center px-2 ${focusRing}`}>
+          Flyby
+        </Link>
+        <button
+          type="button"
+          className={`sm:hidden min-h-11 min-w-11 inline-flex items-center justify-center rounded ${focusRing}`}
+          aria-expanded={menuOpen}
+          aria-controls="mobile-nav"
+          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true" focusable="false">
+            {menuOpen ? (
+              <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+            ) : (
+              <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
+            )}
+          </svg>
+        </button>
+        <nav aria-label="Primary" className="hidden sm:flex space-x-4 text-sm flex-wrap items-center gap-y-1 sm:space-x-6">
+          {navItems.map((item) => (
+            <Link key={item.to} to={item.to} className={desktopLink}>
+              {item.label}
+            </Link>
+          ))}
+          {user ? (
+            <button type="button" onClick={logout} className={desktopLink}>
+              Log out
+            </button>
+          ) : null}
+        </nav>
+      </div>
+      {menuOpen && (
+        <nav id="mobile-nav" aria-label="Mobile" className="sm:hidden max-w-7xl mx-auto mt-3 px-4 flex flex-col border-t border-white/20 pt-2">
+          {navItems.map((item) => (
+            <Link key={item.to} to={item.to} className={mobileLink}>
+              {item.label}
+            </Link>
+          ))}
+          {user ? (
+            <button type="button" onClick={logout} className={mobileLink}>
+              Log out
+            </button>
+          ) : null}
+        </nav>
+      )}
+    </header>
+  )
+}
+
 function App() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -115,30 +205,7 @@ function App() {
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
       <ReportSheetProvider>
-        <header className="bg-brand text-white p-4 shadow-md">
-        <div className="max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link to="/" className="text-xl font-bold tracking-tight min-h-11 inline-flex items-center px-2">
-            Flyby
-          </Link>
-          <nav className="space-x-4 text-sm flex flex-wrap items-center gap-y-1 sm:space-x-6">
-            <Link to="/" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Home</Link>
-            <Link to="/search" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Search</Link>
-            <Link to="/join" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Become a reporter</Link>
-            {user ? (
-              <>
-                <Link to="/dashboard" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Dashboard</Link>
-                <Link to="/profile" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Profile</Link>
-                <button onClick={logout} className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Log out</button>
-              </>
-            ) : (
-              <>
-                <Link to="/login" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Log in</Link>
-                <Link to="/signup" className="hover:underline min-h-11 inline-flex items-center px-2 sm:px-0">Sign up</Link>
-              </>
-            )}
-          </nav>
-        </div>
-      </header>
+        <Header user={user} logout={logout} />
       <InstallPrompt />
       <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
         <ErrorBoundary>
@@ -173,11 +240,11 @@ function App() {
         className="mt-10 pb-6 text-center text-xs text-slate-500"
       >
         Flyby — crowdsourced airport security wait times
-        <nav className="mt-2 flex flex-wrap justify-center gap-4 text-xs">
-          <Link to="/privacy" className="hover:underline">Privacy</Link>
-          <Link to="/terms" className="hover:underline">Terms</Link>
-          <Link to="/contact" className="hover:underline">Contact</Link>
-          <Link to="/about" className="hover:underline">About</Link>
+        <nav className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
+          <Link to="/privacy" className="hover:underline min-h-11 inline-flex items-center justify-center px-2">Privacy</Link>
+          <Link to="/terms" className="hover:underline min-h-11 inline-flex items-center justify-center px-2">Terms</Link>
+          <Link to="/contact" className="hover:underline min-h-11 inline-flex items-center justify-center px-2">Contact</Link>
+          <Link to="/about" className="hover:underline min-h-11 inline-flex items-center justify-center px-2">About</Link>
         </nav>
       </footer>
       </ReportSheetProvider>

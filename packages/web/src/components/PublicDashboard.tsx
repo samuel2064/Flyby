@@ -205,7 +205,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
       </div>
 
       {state === 'loading' && (
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list">
+        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="dashboard-list">
           {[...Array(3)].map((_, i) => (
             <li key={i}>
               <SkeletonCard />
@@ -240,7 +240,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
               >
                 <span>Live now ({filteredGroups['live'].length})</span>
               </h2>
-              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list-live">
+              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="dashboard-list-live">
                 {filteredGroups['live'].map((a) => renderAirportCard(a, 'live'))}
               </ul>
             </section>
@@ -254,7 +254,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
               >
                 <span>Historical reports ({filteredGroups['historical'].length})</span>
               </h2>
-              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list-historical">
+              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="dashboard-list-historical">
                 {filteredGroups['historical'].map((a) => renderAirportCard(a, 'historical'))}
               </ul>
             </section>
@@ -276,7 +276,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                 </span>
               </button>
               {!collapsedSections.has('awaiting-first-report') && (
-                <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="dashboard-list-awaiting">
+                <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="dashboard-list-awaiting">
                   {filteredGroups['awaiting-first-report'].map((a) => renderAirportCard(a, 'awaiting-first-report'))}
                 </ul>
               )}

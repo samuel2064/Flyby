@@ -193,22 +193,26 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                         <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
                       </dl>
 
-                      <BarChart
-                        title="Busiest hours"
-                        buckets={stats.byHourOfDay.map((h) => ({
-                          key: String(h.hour),
-                          label: `${h.hour}`,
-                          bucket: h,
-                        }))}
-                      />
-                      <BarChart
-                        title="By day of week"
-                        buckets={stats.byDayOfWeek.map((d) => ({
-                          key: String(d.day),
-                          label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
-                          bucket: d,
-                        }))}
-                      />
+                      {/* P2 Finding 13 (desktop layout): the two charts sit
+                          side by side on desktop instead of stacking full-width */}
+                      <div className="mt-6 space-y-6 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                        <BarChart
+                          title="Busiest hours"
+                          buckets={stats.byHourOfDay.map((h) => ({
+                            key: String(h.hour),
+                            label: `${h.hour}`,
+                            bucket: h,
+                          }))}
+                        />
+                        <BarChart
+                          title="By day of week"
+                          buckets={stats.byDayOfWeek.map((d) => ({
+                            key: String(d.day),
+                            label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
+                            bucket: d,
+                          }))}
+                        />
+                      </div>
                     </>
                   ) : (
                     <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
@@ -229,7 +233,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
           <h2 id="checkpoints-heading" className="text-lg font-semibold text-slate-900">
             Checkpoints
           </h2>
-          <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="checkpoint-links">
+          <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="checkpoint-links">
             {checkpoints.map((cp) => {
               // TIR-465 display conventions (mirrors the PublicDashboard cards):
               // latest waits are crowd REPORTS, so they render as whole minutes
@@ -324,7 +328,7 @@ function BarChart({ title, buckets }: { title: string; buckets: BarDatum[] }) {
     .map((b) => `${b.label}: ${formatAverage(b.bucket.averageMinutes)}`)
     .join(', ')
   return (
-    <figure className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <figure className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <figcaption className="text-base font-semibold text-slate-900">{title}</figcaption>
       <p className="sr-only">
         {title}. {summaryText === '' ? 'No data yet.' : summaryText}

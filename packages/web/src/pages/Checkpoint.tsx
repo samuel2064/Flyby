@@ -293,9 +293,11 @@ export default function Checkpoint() {
     ) : null;
 
   return (
-    <div data-testid="checkpoint-view" className="space-y-6">
+    <div data-testid="checkpoint-view" className="space-y-6 lg:grid lg:grid-cols-3 lg:gap-6 lg:space-y-0">
       {/* Header: back, notify, report - every control min-h-11 + focus ring */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* P2 Finding 13 (desktop layout): header and title span all columns;
+          hero + history take 2 columns, forecast + reports form a sidebar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-3">
         <Link
           to={`/airports/${data.airportCode.toLowerCase()}`}
           aria-label={`Back to ${data.airportName}`}
@@ -325,7 +327,7 @@ export default function Checkpoint() {
         </div>
       </div>
 
-      <div>
+      <div className="lg:col-span-3">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">{data.name}</h1>
         <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <span>
@@ -344,7 +346,7 @@ export default function Checkpoint() {
 
       {/* Traveler info hero: current wait as a crowd report (whole minutes,
           severity chip + text label, stale de-emphasis). */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
         <div className="text-center">
           <p
             data-testid="checkpoint-wait"
@@ -399,7 +401,7 @@ onClick={() => openReportSheet(data.airportCode)}
       </div>
 
       {/* History chart */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-semibold text-slate-900">Wait Time History</h3>
           <div className="flex gap-2">
@@ -488,6 +490,8 @@ onClick={() => openReportSheet(data.airportCode)}
         )}
       </div>
 
+      {/* Sidebar on desktop (lg): forecast + recent reports */}
+      <div className="space-y-6 lg:col-span-1">
       {/* Forecast */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -591,6 +595,7 @@ onClick={() => openReportSheet(data.airportCode)}
             })}
           </ul>
         )}
+      </div>
       </div>
     </div>
   );
