@@ -39,6 +39,15 @@ test.describe("Airport detail stats page", () => {
     await expect(page.locator("figure figcaption").filter({ hasText: "By day of week" })).toBeVisible();
   });
 
+  test("does not show the empty-state badge when the airport has reports", async ({ page }) => {
+    await page.goto("/airports/JFK");
+
+    const freshnessBadge = page.getByTestId("airport-stats-freshness-badge");
+    await expect(freshnessBadge).toBeVisible({ timeout: 30_000 });
+    await expect(freshnessBadge).toHaveText(/Live now|Historical/);
+    await expect(freshnessBadge).not.toHaveText(/Waiting for first report/);
+  });
+
   test("returns to the dashboard via the back control", async ({ page }) => {
     await page.goto("/airport/JFK");
     await expect(page.getByRole("heading", { name: /JFK · / })).toBeVisible({ timeout: 30_000 });

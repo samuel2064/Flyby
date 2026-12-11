@@ -145,6 +145,25 @@ export function freshnessState(
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
+// Newest usable timestamp in a set of readings. The airport-level badge needs
+// one timestamp for the whole airport, and the per-checkpoint readings are the
+// timestamps the drill view actually loads on a direct visit. Unparseable or
+// missing values are skipped, never guessed.
+export function latestTimestamp(values: Array<string | null | undefined>): string | null {
+  let latest: string | null = null
+  let latestMs = Number.NEGATIVE_INFINITY
+  for (const value of values) {
+    if (!value) continue
+    const ms = Date.parse(value)
+    if (!Number.isFinite(ms)) continue
+    if (ms > latestMs) {
+      latestMs = ms
+      latest = value
+    }
+  }
+  return latest
+}
+
 export function formatAge(reportedAt: string | null, now: number = Date.now()): string {
   const age = ageMs(reportedAt, now)
   if (age === null) return 'no recent report'

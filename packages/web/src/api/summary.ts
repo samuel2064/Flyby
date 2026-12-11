@@ -45,6 +45,7 @@ export interface AirportStats {
   airportName: string
   timezone: string
   sampleSize: number
+  latestReportedAt: string | null
   overall: StatsBucket
   byHourOfDay: HourBucket[]
   byDayOfWeek: DayBucket[]

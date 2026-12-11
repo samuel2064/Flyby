@@ -9,6 +9,7 @@ import { dispatchWaitTimeAlerts } from "./notifications";
 import { resolveCompatCheckpointId } from "./deployCompat";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
 import { MIN_REPORTS_FOR_STATS } from "./waitStats";
+import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 import { validateUUID, validateReportedAt, validateMinutes, validateLineType, validateReportType, validateSource } from "./validation";
 
 // Rate limiting for reports
@@ -1047,6 +1048,8 @@ export const reportWaitTime = async (req: Request, res: Response) => {
       });
       return created;
     });
+
+    invalidateWaitStatsCaches();
 
     // Update session report count
     const session = getOrCreateSession(req);

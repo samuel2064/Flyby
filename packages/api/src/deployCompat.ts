@@ -186,6 +186,8 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       return created;
     });
 
+    invalidateWaitStatsCaches();
+
     // TIR-378: broadcast only after the insert committed; a failed write never reaches here.
     await publishWaitTime({
       checkpointId: waitTime.checkpointId,
@@ -1060,6 +1062,7 @@ export const compatModerationAction = async (req: Request, res: Response, newSta
         prisma.reportFlag.deleteMany({ where: { reportId: id } }),
         prisma.waitTime.update({ where: { id }, data: { flagCount: 0 } }),
       ]);
+      invalidateWaitStatsCaches();
     }
     const refreshed = await prisma.waitTime.findUnique({ where: { id }, include: { checkpoint: { select: { name: true, airport: { select: { code: true } } } }, flags: true } });
     res.json({
