@@ -186,6 +186,109 @@ async function verifyReportSheetLifecycle(page) {
   console.log('  report sheet: range clamp, focus trap, install isolation, form reset verified')
 }
 
+// --- TIR-2035: the polling contract -------------------------------------------
+// "Each polling cycle sends only necessary requests to /api/wait-times/summary
+// and /api/health." Two rules, measured on the deployed app:
+//  1. no duplicate concurrent fetches (the app shell and the dashboard ask for
+//     the same summary at mount - they must share one in-flight request);
+//  2. exactly one request per endpoint per 60s cycle, and never /api/health.
+const DUPLICATE_WINDOW_MS = 2_000
+const CYCLE_WINDOW_START_MS = 30_000
+const CYCLE_WINDOW_END_MS = 80_000
+const SUMMARY_PATH = '/api/wait-times/summary'
+const WAIT_STATS_PATH = '/wait-stats'
+const WAIT_TIMES_PATH = '/api/wait-times?airport='
+
+function firstSuccessAt(responses, path) {
+  const hit = responses.find((r) => r.status === 200 && r.url.includes(path))
+  return hit ? hit.at : null
+}
+
+// Requests issued after the endpoint first answered: the steady-state polling
+// traffic. Everything up to that first success is the initial load, where a
+// cold-start retry is legitimate and must not be counted as a poll.
+function steadyRequests(requests, responses, path) {
+  const settled = firstSuccessAt(responses, path)
+  if (settled === null) return null
+  return requests.filter((r) => r.url.includes(path) && r.at > settled)
+}
+
+// Two summary requests inside the same 2s window are the concurrent-duplicate
+// signature (both consumers asking at the same time instead of sharing).
+function assertNoDuplicateSummary(requests, where) {
+  const summaries = requests.filter((r) => r.url.includes(SUMMARY_PATH))
+  for (let i = 1; i < summaries.length; i += 1) {
+    const gap = summaries[i].at - summaries[i - 1].at
+    if (gap < DUPLICATE_WINDOW_MS) {
+      fail(`${where}: two ${SUMMARY_PATH} requests ${gap}ms apart - duplicate polling`)
+    }
+  }
+}
+
+function assertNoHealthPolling(requests, where) {
+  const health = requests.filter((r) => r.url.includes('/api/health'))
+  if (health.length > 0) {
+    fail(`${where}: ${health.length} /api/health request(s) - the web app must not poll health`)
+  }
+}
+
+// One polling cycle of an endpoint: exactly one request. Returns false when
+// the cycle cannot be measured (the endpoint never answered, or the initial
+// load only settled after the window opened - a cold start), so a slow API
+// never fails the check for the wrong reason.
+function assertOneRequestPerCycle(requests, responses, path, label, mountedAt) {
+  const settled = firstSuccessAt(responses, path)
+  if (settled === null) {
+    console.log(`  ${label}: never answered - polling cycle not measurable`)
+    return false
+  }
+  if (settled - mountedAt > CYCLE_WINDOW_START_MS) {
+    console.log(`  ${label}: initial load settled late (cold start) - polling cycle not measurable`)
+    return false
+  }
+  const steady = steadyRequests(requests, responses, path) ?? []
+  const inCycle = steady.filter(
+    (r) => r.at > mountedAt + CYCLE_WINDOW_START_MS && r.at <= mountedAt + CYCLE_WINDOW_END_MS,
+  )
+  if (inCycle.length !== 1) {
+    fail(`${label}: polling cycle sent ${inCycle.length} requests (expected exactly 1)`)
+  }
+  return true
+}
+
+// One dashboard polling cycle: exactly one summary request.
+async function assertSummaryPollingCycle(page, requests, responses, mountedAt) {
+  await page.waitForTimeout(Math.max(0, mountedAt + CYCLE_WINDOW_END_MS - Date.now()))
+  const measured = assertOneRequestPerCycle(requests, responses, SUMMARY_PATH, 'dashboard summary', mountedAt)
+  assertNoDuplicateSummary(requests, 'dashboard polling cycle')
+  assertNoHealthPolling(requests, 'dashboard polling cycle')
+  if (measured) {
+    console.log('  dashboard summary: exactly 1 request per 60s cycle, no /api/health')
+  }
+}
+
+// One airport drill polling cycle: exactly one wait-stats request and one
+// wait-times request, and no re-poll of the airport summary (the drill view
+// refreshes the airport it is showing, not the whole overview).
+async function assertDrillPollingCycle(page, requests, responses, mountedAt) {
+  await page.waitForTimeout(Math.max(0, mountedAt + CYCLE_WINDOW_END_MS - Date.now()))
+  const statsMeasured = assertOneRequestPerCycle(requests, responses, WAIT_STATS_PATH, 'drill wait-stats', mountedAt)
+  const waitsMeasured = assertOneRequestPerCycle(requests, responses, WAIT_TIMES_PATH, 'drill wait-times', mountedAt)
+  const summaries = requests.filter(
+    (r) =>
+      r.url.includes(SUMMARY_PATH) &&
+      r.at > mountedAt + CYCLE_WINDOW_START_MS &&
+      r.at <= mountedAt + CYCLE_WINDOW_END_MS,
+  )
+  if (summaries.length > 0) {
+    fail(`drill polling cycle re-polled the airport summary ${summaries.length} time(s)`)
+  }
+  assertNoHealthPolling(requests, 'drill polling cycle')
+  if (statsMeasured && waitsMeasured) {
+    console.log('  drill cycle: exactly 1 wait-stats + 1 wait-times request, no summary, no /api/health')
+  }
+}
+
 async function attempt(n) {
   const browser = await chromium.launch()
   const errors = []
@@ -201,6 +304,15 @@ async function attempt(n) {
   })
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+  // TIR-2035: request accounting for the polling contract.
+  const apiRequests = []
+  const apiResponses = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/')) apiRequests.push({ url: r.url(), at: Date.now() })
+  })
+  page.on('response', (r) => {
+    if (r.url().includes('/api/')) apiResponses.push({ url: r.url(), status: r.status(), at: Date.now() })
+  })
 
   try {
         console.log(`[attempt ${n}] loading ${BASE} ...`)
@@ -212,6 +324,18 @@ async function attempt(n) {
     // TIR-379 acceptance: prove the Dashboard actually mounted (not just that
     // the nav button exists) before navigating away from it.
     await page.waitForSelector('#dashboard-filter', { state: 'visible', timeout: 60_000 })
+    const dashboardMountedAt = Date.now()
+
+    // TIR-2035: the dashboard mounts the route resolver and the dashboard
+    // itself at the same time - one shared summary request, and no health
+    // polling anywhere.
+    await page.waitForTimeout(3_000)
+    assertNoDuplicateSummary(apiRequests, 'dashboard mount')
+    assertNoHealthPolling(apiRequests, 'dashboard mount')
+    if (REQUIRE_DEPLOYED_CONTRACT) {
+      await assertSummaryPollingCycle(page, apiRequests, apiResponses, dashboardMountedAt)
+    }
+
     if (REQUIRE_DEPLOYED_CONTRACT) await verifyPwaAssets(page)
     await openSearchTab(page)
     await page.waitForSelector('#airport-search', { state: 'visible', timeout: 60_000 })
@@ -222,11 +346,19 @@ async function attempt(n) {
     await page.click('#airport-option-0', { timeout: 30_000 })
     await page.waitForURL(/\/airports?\/SEA$/, { timeout: 45_000 })
     await page.waitForSelector('#detail-heading', { state: 'visible', timeout: 60_000 })
+    const drillMountedAt = Date.now()
     const seaHeading = (await page.locator('#detail-heading').textContent()) ?? ''
     if (!seaHeading.includes('SEA')) {
       fail(`SEA drill view rendered "${seaHeading}" instead of the SEA heading`)
     }
     console.log('  SEA: search result -> /airport/SEA, detail view mounted')
+
+    // TIR-2035: the drill view polls exactly the two endpoints it renders -
+    // one wait-stats request and one wait-times request per 60s cycle - and
+    // never the airport summary it is not showing.
+    if (REQUIRE_DEPLOYED_CONTRACT) {
+      await assertDrillPollingCycle(page, apiRequests, apiResponses, drillMountedAt)
+    }
 
     // TIR-2041: the per-checkpoint cards - and the 4-hour history behind them
     // - must be reachable from the canonical drill view. They used to be
@@ -268,6 +400,35 @@ async function attempt(n) {
           },
           { timeout: 30_000 },
         )
+        // TIR-2040: the panel must settle on a terminal state (chart, empty,
+        // offline or error) - never linger on the loading skeleton.
+        const terminalStates = await page
+          .locator(
+            '[data-testid="wait-history-chart"], [data-testid="wait-history-empty"], [data-testid="wait-history-error"], [data-testid="wait-history-offline"]',
+          )
+          .count()
+        if (terminalStates < 1) {
+          fail('4-hour history never reached a terminal state (chart, empty, offline or error)')
+        }
+        // TIR-2040: a failing history API must surface the error state instead
+        // of an endless loading skeleton. Force the request to fail, reopen the
+        // panel and require the error state.
+        await page.route('**/api/checkpoints/*/history*', (route) => route.abort('failed'))
+        try {
+          const hideHistory = page.getByRole('button', { name: 'Hide history' })
+          if (await hideHistory.count()) await hideHistory.first().click()
+          await page.getByRole('button', { name: '4-hour history' }).first().click()
+          await page.waitForSelector('[data-testid="wait-history-error"]', {
+            state: 'visible',
+            timeout: 30_000,
+          })
+          if (await page.locator('[data-testid="wait-history-loading"]').count()) {
+            fail('4-hour history stayed in the loading state after the API failed')
+          }
+        } finally {
+          await page.unroute('**/api/checkpoints/*/history*')
+        }
+        console.log('  4-hour history: terminal state reached, API failure shows the error state')
       }
       console.log(
         `  SEA checkpoints: ${checkpointCards} card(s), ${historyButtons} history button(s)`,
@@ -348,6 +509,24 @@ async function attempt(n) {
         fail(`plural airport deep link rendered "${detailHeading}" instead of JFK`)
       }
       console.log('  deep link /airports/JFK renders the JFK detail view')
+
+      // TIR-2040: an unknown airport code must render the airport not-found
+      // page - not the dashboard shell - and must offer a way back to search.
+      await page.goto(`${BASE}/airports/ZZZ`, { waitUntil: 'networkidle', timeout: 120_000 })
+      await page.waitForSelector('[data-testid="airport-not-found"]', {
+        state: 'visible',
+        timeout: 60_000,
+      })
+      const notFoundHeading =
+        (await page.locator('[data-testid="airport-not-found"] h1').textContent()) ?? ''
+      if (!notFoundHeading.includes('ZZZ')) {
+        fail(`unknown airport rendered "${notFoundHeading}" instead of a ZZZ not-found heading`)
+      }
+      await page.getByRole('button', { name: 'Search airports' }).click()
+      await page.waitForURL(/\/search$/, { timeout: 15_000 })
+      await page.waitForSelector('#airport-search', { state: 'visible', timeout: 30_000 })
+      console.log('  unknown airport /airports/ZZZ: not-found page with a return to search')
+
       await page.goto(BASE, { waitUntil: 'networkidle', timeout: 120_000 })
       await page.waitForSelector('#dashboard-filter', { state: 'visible', timeout: 60_000 })
     }

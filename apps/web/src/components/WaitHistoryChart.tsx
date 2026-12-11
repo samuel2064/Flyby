@@ -21,7 +21,7 @@ export function WaitHistoryChart({ history, title = 'Wait time history' }: WaitH
   if (!history || history.length === 0) {
     return (
       <p className="text-xs text-slate-500" data-testid="wait-history-empty">
-        No reports in this window yet. History builds as travelers report.
+        No observations in the last 4 hours yet. History builds as travelers report.
       </p>
     )
   }

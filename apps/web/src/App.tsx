@@ -5,7 +5,8 @@ import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { useForecasts } from './hooks/useForecasts'
 import { buildBestByCheckpoint } from './lib/forecastChip'
 import { buildConsensusByCheckpoint } from './lib/crowdConsensus'
-import { parseRoute } from './lib/routes'
+import { parseRoute, resolveAirportSummary } from './lib/routes'
+import { applyPageMeta, pageMetaForView } from './lib/pageMeta'
 import { AirportSearch } from './components/AirportSearch'
 import { CheckpointCard } from './components/CheckpointCard'
 import { ReportSheet } from './components/ReportSheet'
@@ -15,6 +16,7 @@ import { Dashboard } from './components/Dashboard'
 import { AirportDetail } from './components/AirportDetail'
 import { ReporterRecruit } from './components/ReporterRecruit'
 import { NotFound } from './components/NotFound'
+import { AboutPage, PrivacyPage, TermsPage, ContactPage, INFO_VIEWS, type InfoView } from './components/InfoPages'
 import { getWaitTimesSummary } from './api/summary'
 import type { AirportSummary } from './api/summary'
 
@@ -26,14 +28,16 @@ type Tab = 'dashboard' | 'search' | 'reporter'
 // URL-based views (TIR-405 Task 7): / → dashboard, /search → search,
 // /airport/:code → per-airport drill, /join → reporter recruitment
 // (TIR-1779). TIR-1804 adds a not-found view for unknown deep links.
+// TIR-2004 adds the static info pages (about / privacy / terms / contact).
 // Shareable + back/forward via history API.
-type View = 'dashboard' | 'search' | 'airport' | 'reporter' | 'notFound'
+type View = 'dashboard' | 'search' | 'airport' | 'reporter' | InfoView | 'notFound'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard')
   const [view, setView] = useState<View>('dashboard')
   // TIR-1804: the attempted path on a not-found match, for the copy.
   const [notFoundPath, setNotFoundPath] = useState<string | null>(null)
+  const [notFoundAirportCode, setNotFoundAirportCode] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<AirportSummary[]>([])
   // Summary row once a dashboard card is drilled into; null = overview.
   const [detailAirport, setDetailAirport] = useState<AirportSummary | null>(null)
@@ -67,29 +71,50 @@ export default function App() {
         setView('search')
         setTab('search')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       } else if (route.view === 'airport' && route.airportCode) {
-        const code = route.airportCode
-        const summary = summaries.find((s) => s.airport === code)
+        const summary = resolveAirportSummary(route.airportCode, summaries)
         if (summary) {
           setView('airport')
           setDetailAirport(summary)
           setTab('dashboard')
+          setNotFoundAirportCode(null)
+        } else {
+          setView('notFound')
+          setTab('dashboard')
+          setDetailAirport(null)
+          setNotFoundAirportCode(route.airportCode)
+          setNotFoundPath(route.pathname ?? window.location.pathname)
         }
       } else if (route.view === 'reporter') {
         setView('reporter')
         setTab('reporter')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
+      } else if (
+        route.view === 'about' ||
+        route.view === 'privacy' ||
+        route.view === 'terms' ||
+        route.view === 'contact'
+      ) {
+        // TIR-2004: static info pages render with no API access.
+        setView(route.view)
+        setTab('dashboard')
+        setDetailAirport(null)
+        setNotFoundAirportCode(null)
       } else if (route.view === 'notFound') {
         // TIR-1804: unknown/stale deep link - show the not-found view with
         // the attempted path instead of silently falling to the dashboard.
         setView('notFound')
         setTab('dashboard')
         setDetailAirport(null)
+        setNotFoundAirportCode(route.airportCode ?? null)
         setNotFoundPath(route.pathname ?? window.location.pathname)
       } else {
         setView('dashboard')
         setTab('dashboard')
         setDetailAirport(null)
+        setNotFoundAirportCode(null)
       }
     }
 
@@ -100,14 +125,29 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [summaries])
 
+  // TIR-2004: per-view page metadata (browser title + meta description) so
+  // browser tabs, history and shared links describe what the traveler
+  // actually opened.
+  useEffect(() => {
+    applyPageMeta(pageMetaForView(view, detailAirport?.airport), document)
+  }, [view, detailAirport])
+
   const navigateToAirport = useCallback((code: string) => {
-    const url = `/airport/${code.toUpperCase()}`
+    const airportCode = code.toUpperCase()
+    const url = `/airport/${airportCode}`
     window.history.pushState({}, '', url)
-    const summary = summaries.find((s) => s.airport === code.toUpperCase())
+    const summary = resolveAirportSummary(airportCode, summaries)
     if (summary) {
       setView('airport')
       setDetailAirport(summary)
       setTab('dashboard')
+      setNotFoundAirportCode(null)
+    } else {
+      setView('notFound')
+      setTab('dashboard')
+      setDetailAirport(null)
+      setNotFoundAirportCode(airportCode)
+      setNotFoundPath(url)
     }
   }, [summaries])
 
@@ -116,6 +156,7 @@ export default function App() {
     setView('dashboard')
     setTab('dashboard')
     setDetailAirport(null)
+    setNotFoundAirportCode(null)
   }, [])
 
   const navigateToSearch = useCallback(() => {
@@ -123,6 +164,7 @@ export default function App() {
     setView('search')
     setTab('search')
     setDetailAirport(null)
+    setNotFoundAirportCode(null)
   }, [])
 
   // TIR-1779: reporter recruitment landing (/join).
@@ -130,6 +172,15 @@ export default function App() {
     window.history.pushState({}, '', '/join')
     setView('reporter')
     setTab('reporter')
+    setDetailAirport(null)
+    setNotFoundAirportCode(null)
+  }, [])
+
+  // TIR-2004: static info pages (about / privacy / terms / contact).
+  const navigateToInfo = useCallback((info: InfoView) => {
+    window.history.pushState({}, '', `/${info}`)
+    setView(info)
+    setTab('dashboard')
     setDetailAirport(null)
   }, [])
 
@@ -222,8 +273,18 @@ export default function App() {
         {view === 'notFound' ? (
           <NotFound
             onViewDashboard={navigateToDashboard}
+            onViewSearch={navigateToSearch}
             pathname={notFoundPath ?? undefined}
+            airportCode={notFoundAirportCode ?? undefined}
           />
+        ) : view === 'about' ? (
+          <AboutPage onViewDashboard={navigateToDashboard} onNavigateInfo={navigateToInfo} />
+        ) : view === 'privacy' ? (
+          <PrivacyPage onViewDashboard={navigateToDashboard} onNavigateInfo={navigateToInfo} />
+        ) : view === 'terms' ? (
+          <TermsPage onViewDashboard={navigateToDashboard} onNavigateInfo={navigateToInfo} />
+        ) : view === 'contact' ? (
+          <ContactPage onViewDashboard={navigateToDashboard} onNavigateInfo={navigateToInfo} />
         ) : view === 'reporter' ? (
           <ReporterRecruit onPickAirport={pickAirportAndReport} onViewDashboard={navigateToDashboard} />
         ) : view === 'airport' && detailAirport ? (
@@ -244,9 +305,30 @@ export default function App() {
           />
         )}
 
-        <p className="mt-10 text-center text-xs text-slate-500">
-          Flyby — crowdsourced airport security wait times
-        </p>
+        <footer data-testid="app-footer" className="mt-10 border-t border-slate-200 pt-4 pb-2">
+          <p className="text-center text-xs text-slate-500">
+            Flyby — crowdsourced airport security wait times. Not affiliated with
+            the TSA or any airport.
+          </p>
+          <nav
+            aria-label="Site information"
+            className="mt-1 flex flex-wrap items-center justify-center gap-x-1"
+          >
+            {INFO_VIEWS.map(([infoView, label]) => (
+              <button
+                key={infoView}
+                type="button"
+                onClick={() => navigateToInfo(infoView)}
+                aria-current={view === infoView ? 'page' : undefined}
+                className={`inline-flex min-h-11 items-center px-2 text-xs font-semibold underline decoration-slate-300 underline-offset-2 transition hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 ${
+                  view === infoView ? 'text-slate-900' : 'text-slate-600'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </footer>
       </main>
 
       <ReportSheet
