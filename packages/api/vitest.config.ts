@@ -12,7 +12,9 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30000,
     env: {
-      DATABASE_URL: `file:${resolve(__dirname, "prisma/prisma/dev.db")}?connection_limit=1&pool_timeout=60`,
+      // An externally provided DATABASE_URL (e.g. the Postgres contract job,
+      // TIR-2135) wins; otherwise pin the absolute SQLite file as before.
+      DATABASE_URL: process.env.DATABASE_URL ?? `file:${resolve(__dirname, "prisma/prisma/dev.db")}?connection_limit=1&pool_timeout=60`,
       MOCK_REDIS: "1",
       // Dev-only admin key so the moderation compat suites run without a local
       // packages/api/.env (CI checkouts have none). Not a secret: the same

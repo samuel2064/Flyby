@@ -178,6 +178,75 @@ jobs:
           path: packages/api/test-output/coverage/
           if-no-files-found: warn
 
+  # ── Backend contract tests on Postgres (TIR-2135) ──────────────────
+  # The API suite runs on SQLite only, where Prisma `contains` is
+  # case-insensitive — so a case-sensitive-on-Postgres filter shipped green
+  # in CI and broken in staging/prod. This job runs the airport-search
+  # contract against a real Postgres 16 (schema.postgres.prisma): a
+  # case-sensitive SQL filter fails the build here instead of shipping.
+  test-api-postgres:
+    runs-on: ubuntu-latest
+    name: Backend Contract Tests (Postgres 16)
+    timeout-minutes: 15
+    needs: typecheck
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flyby
+          POSTGRES_PASSWORD: flyby
+          POSTGRES_DB: flyby_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flyby -d flyby_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # packages/api/vitest.config.ts lets an external DATABASE_URL win over
+      # the pinned SQLite file, so this URL selects the Postgres provider.
+      DATABASE_URL: postgresql://flyby:flyby@localhost:5432/flyby_test
+      MOCK_REDIS: "1"
+      ADMIN_API_KEY: dev-admin-key-local-only
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client (Postgres schema)
+        run: npm run db:generate:pg
+
+      - name: Push Postgres schema
+        run: npx prisma db push --schema=packages/api/prisma/schema.postgres.prisma --skip-generate --accept-data-loss
+
+      - name: Run airport search contract against Postgres
+        shell: bash
+        run: npm run test --workspace=packages/api -- tests/airports.search.contract.test.ts 2>&1 | tee /tmp/pgcontract.log; exit ${PIPESTATUS[0]}
+
+      - name: Postgres contract failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "Postgres contract tests failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            tail -n 80 /tmp/pgcontract.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} postgres contract" --body-file "${SUMMARY_FILE}" || true
+
   # ── Frontend unit tests ───────────────────────────────────────────
   test-web:
     runs-on: ubuntu-latest
@@ -329,7 +398,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     name: Build Artifacts
-    needs: [test-api, test-web, lint]
+    needs: [test-api, test-api-postgres, test-web, lint]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

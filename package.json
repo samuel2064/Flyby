@@ -17,6 +17,7 @@
     "smoke:live:web": "node packages/web/scripts/live-web-smoke.mjs",
     "lint": "npm run lint --workspace=packages/api --if-present && npm run lint --workspace=packages/web --if-present",
     "db:generate": "cd packages/api && npx prisma generate",
+    "db:generate:pg": "cd packages/api && npx prisma generate --schema=prisma/schema.postgres.prisma",
     "db:migrate": "cd packages/api && npx prisma migrate dev",
     "db:seed": "cd packages/api && npx tsx prisma/seed.ts"
   },
