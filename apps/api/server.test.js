@@ -450,7 +450,7 @@ test('computeForecast suppresses predictions and best hours below the 5-report m
   const core = computeForecast('UTC', waitTimes, 24);
 
   assert.equal(core.sampleCount, 4);
-  assert.equal(core.overallAverageMinutes, 25);
+  assert.equal(core.overallAverageMinutes, null, 'historical average suppressed below 5 reports (TIR-2147)');
   assert.deepEqual(core.predictions, []);
   assert.deepEqual(core.bestHours, []);
 });
@@ -1405,8 +1405,11 @@ test('wait-stats for an airport with no reports returns sane empty buckets, not 
   assert.ok(body.byHourOfDay.every((b, i) => b.hour === i && b.sampleSize === 0 && b.averageMinutes === null));
   assert.ok(body.byDayOfWeek.every((b, i) => b.day === i && b.sampleSize === 0 && b.averageMinutes === null));
   assert.equal(typeof body.timezone, 'string');
+  assert.equal(body.latestWaitMinutes, null);
+  assert.equal(body.latestReportedAt, null);
+  assert.equal(body.reportAgeMinutes, null);
   assert.deepEqual(Object.keys(body).sort(),
-    ['airport', 'airportName', 'byDayOfWeek', 'byHourOfDay', 'cacheTtlSeconds', 'generatedAt', 'overall', 'sampleSize', 'timezone'].sort(),
+    ['airport', 'airportName', 'byDayOfWeek', 'byHourOfDay', 'cacheTtlSeconds', 'generatedAt', 'latestReportedAt', 'latestWaitMinutes', 'overall', 'reportAgeMinutes', 'sampleSize', 'timezone'].sort(),
     'aggregate-only response: no report records, userIds, or endpoints');
 });
 
@@ -1443,15 +1446,19 @@ test('computeWaitStats buckets by airport-local hour and day-of-week', () => {
   }
 });
 
-test('computeWaitStats suppresses percentiles below the 5-report minimum (P0 Finding 3)', () => {
+test('computeWaitStats suppresses ALL statistics below the 5-report minimum (TIR-2147 P0 Finding 4)', () => {
+  const now = Date.UTC(2026, 0, 5, 12, 0, 0);
   const reports = [7].map((minutes, i) => ({
     minutes,
-    reportedAt: new Date(Date.UTC(2026, 0, 5 + i, 12, 0, 0)),
+    reportedAt: new Date(now - 30 * 60 * 1000 + i),
   }));
-  const stats = computeWaitStats('UTC', reports);
+  const stats = computeWaitStats('UTC', reports, now);
   assert.equal(stats.sampleSize, 1);
-  assert.equal(stats.overall.averageMinutes, 7, 'observed average is still reported');
-  assert.equal(stats.overall.p50Minutes, null, 'no percentile aggregates below the minimum');
+  assert.equal(stats.latestWaitMinutes, 7, 'raw latest observation stays visible');
+  assert.equal(stats.latestReportedAt, new Date(now - 30 * 60 * 1000).toISOString());
+  assert.equal(stats.reportAgeMinutes, 30, 'observation age is exposed (Finding 3)');
+  assert.equal(stats.overall.averageMinutes, null, 'no average aggregate below the minimum');
+  assert.equal(stats.overall.p50Minutes, null);
   assert.equal(stats.overall.p90Minutes, null);
   assert.ok(stats.byHourOfDay.every((b) => b.averageMinutes === null && b.p50Minutes === null && b.p90Minutes === null));
   assert.ok(stats.byDayOfWeek.every((b) => b.averageMinutes === null && b.p50Minutes === null && b.p90Minutes === null));
@@ -1487,9 +1494,10 @@ test('wait-times summary lists every supported airport, even with no data', asyn
   assert.equal(jfk.latestReportedAt, null);
   assert.equal(jfk.sampleSize, 0);
   assert.equal(jfk.trend.direction, null, 'no trend for a report-less airport, never fabricated');
+  assert.equal(jfk.reportAgeMinutes, null);
   assert.deepEqual(
     Object.keys(jfk).sort(),
-    ['airport', 'airportName', 'timezone', 'latestWaitMinutes', 'latestReportedAt', 'sampleSize', 'trend'].sort(),
+    ['airport', 'airportName', 'timezone', 'latestWaitMinutes', 'latestReportedAt', 'reportAgeMinutes', 'sampleSize', 'trend'].sort(),
     'aggregate-only per-airport entry: no report records or userIds'
   );
 });
@@ -1507,16 +1515,22 @@ test('computeWaitTimesSummary picks the latest report per airport', () => {
   const jfk = summary.airports.find((a) => a.airport === 'JFK');
   assert.equal(jfk.latestWaitMinutes, 30);
   assert.equal(jfk.latestReportedAt, new Date(now - 30 * 60 * 1000).toISOString());
+  assert.equal(jfk.reportAgeMinutes, 30);
   assert.equal(jfk.sampleSize, 3);
+  assert.equal(jfk.trend.direction, null, 'trend suppressed below the 5-report minimum (TIR-2147)');
   assert.equal(summary.airportsWithData, 1);
 });
 
-test('computeWaitTimesSummary classifies trend direction from 3h windows', () => {
+test('computeWaitTimesSummary classifies trend direction from 3h windows at the 5-report minimum', () => {
   const hour = 60 * 60 * 1000;
   const now = Date.UTC(2026, 0, 10, 12, 0, 0);
+  // 5 reports total (3 current, 2 previous) so the trend threshold applies.
   const mk = (cur, prev) => new Map([['JFK', [
+    { minutes: cur, reportedAt: new Date(now - 0.5 * hour) },
     { minutes: cur, reportedAt: new Date(now - hour) },
+    { minutes: cur, reportedAt: new Date(now - 2 * hour) },
     { minutes: prev, reportedAt: new Date(now - 4 * hour) },
+    { minutes: prev, reportedAt: new Date(now - 5 * hour) },
   ]]]);
   const trendOf = (diff) => computeWaitTimesSummary(now, diff).airports.find((a) => a.airport === 'JFK').trend;
   assert.equal(trendOf(mk(25, 10)).direction, 'up', '>= 5 min rise');
@@ -1525,20 +1539,28 @@ test('computeWaitTimesSummary classifies trend direction from 3h windows', () =>
   const shape = trendOf(mk(25, 10));
   assert.equal(shape.currentAverageMinutes, 25);
   assert.equal(shape.previousAverageMinutes, 10);
-  assert.equal(shape.currentSampleSize, 1);
-  assert.equal(shape.previousSampleSize, 1);
+  assert.equal(shape.currentSampleSize, 3);
+  assert.equal(shape.previousSampleSize, 2);
   assert.equal(shape.windowHours, 3);
 });
 
-test('computeWaitTimesSummary returns null trend when either window is empty', () => {
+test('computeWaitTimesSummary suppresses trend below 5 reports and when a window is empty', () => {
   const now = Date.UTC(2026, 0, 10, 12, 0, 0);
   const hour = 60 * 60 * 1000;
+  const twoReports = new Map([['JFK', [
+    { minutes: 25, reportedAt: new Date(now - hour) },
+    { minutes: 10, reportedAt: new Date(now - 4 * hour) },
+  ]]]);
+  const below = computeWaitTimesSummary(now, twoReports).airports.find((a) => a.airport === 'JFK');
+  assert.equal(below.trend.direction, null, '2 reports < 5: trend suppressed (TIR-2147)');
+  assert.equal(below.trend.currentAverageMinutes, null);
+  assert.equal(below.trend.previousAverageMinutes, null);
+  assert.equal(below.trend.currentSampleSize, 1, 'window counts are not statistics');
   const currentOnly = new Map([['JFK', [{ minutes: 20, reportedAt: new Date(now - hour) }]]]);
   const staleOnly = new Map([['JFK', [{ minutes: 20, reportedAt: new Date(now - 5 * hour) }]]]);
   const trendOf = (r) => computeWaitTimesSummary(now, r).airports.find((a) => a.airport === 'JFK').trend;
   assert.equal(trendOf(currentOnly).direction, null, 'no baseline to compare against');
   assert.equal(trendOf(staleOnly).direction, null, 'nothing current to compare');
-  assert.equal(trendOf(staleOnly).previousAverageMinutes, 20);
 });
 
 // --- TIR-325: moderation (flag endpoint + review queue) ---------------------

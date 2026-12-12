@@ -91,6 +91,7 @@ export function resolveAirportSummary(
     timezone: airport.timezone,
     latestWaitMinutes: null,
     latestReportedAt: null,
+    reportAgeMinutes: null,
     sampleSize: 0,
     trend: null,
   }

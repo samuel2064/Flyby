@@ -295,7 +295,7 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
               </p>
               <p className="mt-2 text-xs text-slate-500">
                 Latest observed wait:{' '}
-                {stats.overall.averageMinutes !== null ? formatMinutes(stats.overall.averageMinutes) : '—'}
+                {stats.latestWaitMinutes !== null ? formatMinutes(stats.latestWaitMinutes) : '—'}
               </p>
             </div>
           )}

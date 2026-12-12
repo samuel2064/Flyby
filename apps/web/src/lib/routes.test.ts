@@ -147,6 +147,7 @@ describe('resolveAirportSummary', () => {
     timezone: 'America/Los_Angeles',
     latestWaitMinutes: 12,
     latestReportedAt: '2026-01-01T00:00:00.000Z',
+    reportAgeMinutes: 30,
     sampleSize: 4,
     trend: {
       direction: 'up',
@@ -169,6 +170,7 @@ describe('resolveAirportSummary', () => {
       timezone: 'America/Los_Angeles',
       latestWaitMinutes: null,
       latestReportedAt: null,
+      reportAgeMinutes: null,
       sampleSize: 0,
       trend: null,
     })

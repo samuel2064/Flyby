@@ -25,6 +25,7 @@ function summary(partial: Partial<AirportSummary>): AirportSummary {
     timezone: 'America/New_York',
     latestWaitMinutes: null,
     latestReportedAt: null,
+    reportAgeMinutes: null,
     sampleSize: 0,
     trend: null,
     ...partial,

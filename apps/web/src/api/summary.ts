@@ -9,6 +9,7 @@ export interface AirportSummary {
   timezone: string
   latestWaitMinutes: number | null
   latestReportedAt: string | null
+  reportAgeMinutes: number | null
   sampleSize: number
   trend: {
     direction: 'up' | 'down' | 'flat' | null
@@ -45,6 +46,9 @@ export interface AirportStats {
   airportName: string
   timezone: string
   sampleSize: number
+  latestWaitMinutes: number | null
+  latestReportedAt: string | null
+  reportAgeMinutes: number | null
   overall: StatsBucket
   byHourOfDay: HourBucket[]
   byDayOfWeek: DayBucket[]
