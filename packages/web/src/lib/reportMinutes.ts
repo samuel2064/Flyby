@@ -29,8 +29,9 @@ export function parseCustomMinutes(value: string): number | null {
  *
  * With the custom radio selected this is the parsed field value - null when
  * the field is invalid, which blocks the submit. With a preset selected it is
- * the preset. There is no path that reports a number the traveler did not
- * choose.
+ * the preset. A null preset means the traveler has not picked one yet, so
+ * nothing is reported until they do. There is no path that reports a number
+ * the traveler did not choose.
  */
 export function resolveReportedMinutes({
   isCustom,
@@ -39,7 +40,7 @@ export function resolveReportedMinutes({
 }: {
   isCustom: boolean;
   customMinutes: string;
-  presetMinutes: number;
+  presetMinutes: number | null;
 }): number | null {
   if (!isCustom) return presetMinutes;
   return parseCustomMinutes(customMinutes);

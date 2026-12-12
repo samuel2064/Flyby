@@ -202,7 +202,7 @@ describe("TIR-1946: disabled CTAs paint an explicit label colour", () => {
     );
     const submit = screen
       .getAllByRole("button")
-      .find((b) => /Submit report|Pick a checkpoint first/.test(b.textContent ?? ""));
+      .find((b) => /Submit report|Pick a checkpoint first|Pick a wait time/.test(b.textContent ?? ""));
     expect(submit).not.toBeUndefined();
 
     const cls = classOf(submit);

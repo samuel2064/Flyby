@@ -48,7 +48,10 @@ export function ReportSheet({
   const effectiveAirportCode = pickerMode ? pickedAirport : airportCode
   const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
-  const [minutes, setMinutes] = useState<number>(15)
+  // TIR-2019 / TIR-2017: no preselected wait value. The traveler must
+  // explicitly pick the wait they stood - a preselected default skews every
+  // report toward the default and misreports the queue.
+  const [minutes, setMinutes] = useState<number | null>(null)
   const [customMinutes, setCustomMinutes] = useState<string>('')
   const [customError, setCustomError] = useState<string | null>(null)
   const [isCustom, setIsCustom] = useState(false)
@@ -88,16 +91,20 @@ export function ReportSheet({
   const rateLimited = rateLimitUntil !== null && secondsLeft > 0
 
   // The disabled label must name the actual blocker: "Pick a checkpoint first"
-  // is wrong when the checkpoint is fine and the custom minutes are not.
+  // is wrong when the checkpoint is fine and the custom minutes are not, and
+  // "Enter a valid wait time" is wrong when the traveler simply has not
+  // picked a wait time yet.
   const submitLabel = submitting
     ? 'Submitting…'
     : rateLimited
       ? formatWaitMessage(secondsLeft)
       : !hasCheckpoint
         ? 'Pick a checkpoint first'
-        : reportedMinutes === null
+        : isCustom && reportedMinutes === null
           ? 'Enter a valid wait time'
-          : 'Submit report'
+          : !isCustom && minutes === null
+            ? 'Pick a wait time'
+            : 'Submit report'
 
   useEffect(() => {
     if (!open) return
@@ -150,7 +157,7 @@ export function ReportSheet({
     const wasOpen = prevOpen.current
     prevOpen.current = open
     if (!open || wasOpen) return
-    setMinutes(15)
+    setMinutes(null)
     setCustomMinutes('')
     setIsCustom(false)
     setLane('standard')
@@ -172,7 +179,6 @@ export function ReportSheet({
       return
     }
     setCustomError(null)
-    setMinutes(v)
   }, [])
 
   const handleSubmit = useCallback(async () => {
@@ -207,7 +213,7 @@ export function ReportSheet({
     }
   }, [canSubmit, effectiveAirportCode, activeCheckpoint, reportedMinutes, lane, onReported, onClose])
 
-  const level: WaitLevel = waitLevel(minutes)
+  const level: WaitLevel | null = reportedMinutes === null ? null : waitLevel(reportedMinutes)
 
   if (!open) return null
 
@@ -409,7 +415,15 @@ export function ReportSheet({
               </div>
             </fieldset>
             <p className="mt-3 text-xs text-slate-500">
-              Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+              {level === null ? (
+                isCustom
+                  ? 'Enter a valid wait time to see the estimated traffic level'
+                  : 'Pick a wait time to see the estimated traffic level'
+              ) : (
+                <>
+                  Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+                </>
+              )}
             </p>
             {error && (
               <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-900">

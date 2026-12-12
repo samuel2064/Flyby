@@ -57,8 +57,14 @@ test.describe("Report wait time", () => {
     await expect(sheet).toBeVisible();
     await expect(page.getByRole("heading", { name: "Report wait time" })).toBeVisible();
 
-    // Preset wait-time options with 15 selected by default.
+    // Preset wait-time options — none preselected per TIR-2019 (the reporter
+    // must choose the wait they actually stood in).
     await expect(page.getByRole("radio", { name: "15", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "15", exact: true })).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByRole("button", { name: "Pick a wait time", exact: true })).toBeDisabled();
+
+    // Select 15 minutes so the form can be submitted.
+    await page.getByRole("radio", { name: "15", exact: true }).click();
     await expect(page.getByRole("radio", { name: "15", exact: true })).toHaveAttribute("aria-checked", "true");
 
     // Lane picker (TIR-367): three choices, Standard preselected.

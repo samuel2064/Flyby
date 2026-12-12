@@ -171,11 +171,50 @@ describe('ReportSheet (checkpoint picker / first-report flow)', () => {
     // Select a non-default preset
     fireEvent.click(screen.getByRole('radio', { name: /^120$/ }))
 
-    // Toggle closed then open via prop; form should reset to default preset 15.
+    // Toggle closed then open via prop; form should reset - and TIR-2019 says
+    // the reset state is "nothing picked", not a default preset.
     rerender(<ReportSheet open={false} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
     rerender(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
 
+    expect(screen.getByRole('radio', { name: /^120$/ })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('radio', { name: /^15$/ })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('button', { name: /Pick a wait time/i })).toBeDisabled()
+  })
+
+  // TIR-2019 (P2 finding 20) / TIR-2017: the biased report dialog. A
+  // preselected wait value skews every report toward the default and
+  // misreports the queue the traveler actually stood in. The reporter must
+  // explicitly pick the wait time before the report can be submitted.
+  it('preselects no wait time and keeps submit disabled until one is picked', () => {
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+
+    // No preset is pre-checked.
+    for (const option of ['5', '10', '15', '20', '30', '45', '60', '90', '120']) {
+      expect(screen.getByRole('radio', { name: new RegExp(`^${option}$`) })).toHaveAttribute('aria-checked', 'false')
+    }
+    expect(screen.getByRole('radio', { name: /Custom/i })).toHaveAttribute('aria-checked', 'false')
+
+    // The submit button names the missing step and stays disabled.
+    expect(screen.getByRole('button', { name: /Pick a wait time/i })).toBeDisabled()
+    expect(screen.getByText(/Pick a wait time to see the estimated traffic level/i)).toBeInTheDocument()
+
+    // An explicit pick unlocks the submit.
+    fireEvent.click(screen.getByRole('radio', { name: /^15$/ }))
+    expect(screen.getByRole('button', { name: /Submit report/i })).toBeEnabled()
     expect(screen.getByRole('radio', { name: /^15$/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('never submits a report without an explicit wait-time selection', () => {
+    const fetchMock = vi.fn()
+    globalThis.fetch = fetchMock
+
+    render(<ReportSheet open={true} airportCode="JFK" onClose={() => {}} onReported={() => {}} />)
+
+    // Nothing picked: the submit is disabled and the API is never called.
+    const submit = screen.getByRole('button', { name: /Pick a wait time/i })
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

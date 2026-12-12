@@ -44,9 +44,23 @@ describe("resolveReportedMinutes", () => {
     ).toBe(15);
   });
 
+  it("reports nothing when no preset has been picked yet", () => {
+    // TIR-2019: the wait time is never preselected, so "no pick" is a real
+    // state that must block the submit rather than fall back to a default.
+    expect(
+      resolveReportedMinutes({ isCustom: false, customMinutes: "", presetMinutes: null }),
+    ).toBeNull();
+  });
+
   it("reports the typed custom value", () => {
     expect(
       resolveReportedMinutes({ isCustom: true, customMinutes: "45", presetMinutes: 15 }),
+    ).toBe(45);
+  });
+
+  it("reports the typed custom value even when no preset was picked", () => {
+    expect(
+      resolveReportedMinutes({ isCustom: true, customMinutes: "45", presetMinutes: null }),
     ).toBe(45);
   });
 

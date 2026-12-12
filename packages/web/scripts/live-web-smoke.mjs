@@ -913,17 +913,19 @@ async function checkReportSheet(page, config) {
     return { ok: false, detail: "focus did not return to the report trigger after Escape" };
   }
 
-  // Reopen resets the form.
+  // Reopen resets the form. TIR-2019: the reset state is "nothing picked" -
+  // no wait-time radio is pre-checked, so the reporter has to choose the wait
+  // they actually stood in.
   await trigger.click();
   await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
-  const defaultChecked = await waitForAttribute(
+  const presetChecked = await waitForAttribute(
     dialog.getByRole("radio", { name: "15", exact: true }),
     "aria-checked",
-    "true",
+    "false",
     config.timeoutMs,
   );
-  if (defaultChecked !== "true") {
-    return { ok: false, detail: "report sheet did not reset to the 15 minute preset on reopen" };
+  if (presetChecked !== "false") {
+    return { ok: false, detail: "report sheet preselected a wait time on reopen" };
   }
   const customFields = await waitForCount(
     dialog.locator("#custom-minutes"),
