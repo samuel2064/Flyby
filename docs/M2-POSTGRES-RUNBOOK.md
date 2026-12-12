@@ -224,6 +224,21 @@ already uses.
    per-airport `count(*)` on both databases. The HTTP parity check has no
    endpoint for notification preferences, so compare those rows directly on
    the staging database (the rehearsal's row digest is the reference).
+6. **Verify the rows themselves** (the gate that counts cannot replace):
+
+   ```bash
+   DEPLOY_DATABASE_URL="<deploy-prod-pg>" DATABASE_URL="<staging-pg>" \
+     node scripts/verify-deploy-parity.mjs --report <path>
+   ```
+
+   This command is read-only on both sides. It re-runs the real migration
+   logic against the real target catalog and compares every row the copy
+   would write with the row that is actually in staging: values, missing
+   rows, leftover rows, per-airport counts and per-table row digests. It
+   exits 0 on parity and 1 on any difference, and the report lists every
+   difference with the expected and the actual value. Run it after the copy,
+   again after the final delta replay, and keep the report as the M3 data
+   evidence.
 
 The copy never runs as part of a deploy: `render.yaml`'s `preDeployCommand`
 uses `--catalog-only` only, so a deploy can neither wipe the copied rows nor
@@ -294,6 +309,17 @@ never drift back to the fictional schema.
   <prod url> --candidate <staging url> --report <path>` compares airports,
   checkpoint names per airport, wait-time rows per airport and subscriptions
   between the two deployments.
+- **Row-level parity gate (read-only, database to database)**: `node
+  scripts/verify-deploy-parity.mjs --report <path>` compares prod and staging
+  row by row. It reuses the migration's own mapper, so the expected rows are
+  exactly the rows the copy produces, and it reports changed values, missing
+  prod rows, leftover rows, per-airport count drift and per-table row
+  digests. Counts are not a parity proof: a leftover row that swallows a prod
+  row (every write is `ON CONFLICT DO NOTHING`) keeps the counts identical
+  while the values are wrong. Tests: `tests/verifyDeployParity.test.ts` (9);
+  rehearsal against a real Postgres: `node scripts/rehearsal-s2-row-parity.mjs
+  --pg-url <postgres admin url>` (evidence:
+  `docs/evidence/tir-339/s2-row-parity-rehearsal.json`).
 - **Rehearsal (no credentials needed)**: `node
   scripts/rehearsal-s2-migration.mjs` starts two throwaway Postgres
   containers — one with the real deploy DDL and prod-shaped rows, one with the
