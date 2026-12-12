@@ -640,15 +640,19 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("shows 'No history data available' when history is empty", async () => {
+  it("shows an explained history empty state with a report CTA when history is empty", async () => {
     const emptyHistoryData = { data: [] };
     mockFetchSuccess(mockCheckpointData, emptyHistoryData);
 
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText("No history data available.")).toBeDefined();
+      expect(screen.getByText("No observations in the last 6 hours yet")).toBeDefined();
     });
+    expect(
+      screen.getByText("History builds as travelers report the wait they saw."),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Report a wait time" })).toBeDefined();
   });
 
   it("shows a fallback dash when source is null", async () => {

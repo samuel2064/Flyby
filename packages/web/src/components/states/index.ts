@@ -1,4 +1,5 @@
 export { default as EmptyState } from './EmptyState'
+export { default as ChartEmptyState } from './ChartEmptyState'
 export { default as NoReportsState } from './NoReportsState'
 export { default as NoCheckpointsState } from './NoCheckpointsState'
 export { default as OfflineState } from './OfflineState'

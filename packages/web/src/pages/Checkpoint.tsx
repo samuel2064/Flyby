@@ -30,6 +30,7 @@ import {
   SkeletonHeading,
 } from "../components/Skeleton";
 import NotFoundState from "../components/states/NotFoundState";
+import ChartEmptyState from "../components/states/ChartEmptyState";
 import { useReportSheet } from "../contexts/ReportSheetContext";
 
 interface WaitTimeEntry {
@@ -416,7 +417,15 @@ onClick={() => openReportSheet(data.airportCode)}
         ) : historyError ? (
           <p className="mt-4 text-sm text-red-600">Failed to load history.</p>
         ) : chartData.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-600">No history data available.</p>
+          /* TIR-2150: an empty chart says why it is empty, for how long it
+             stays empty, and what the traveler can do about it. */
+          <div className="mt-4">
+            <ChartEmptyState
+              headline={`No observations in the last ${historyHours} hours yet`}
+              description="History builds as travelers report the wait they saw."
+              action={{ label: "Report a wait time", onClick: () => openReportSheet(data.airportCode) }}
+            />
+          </div>
         ) : (
           <>
             <div className="mt-4">
@@ -470,9 +479,15 @@ onClick={() => openReportSheet(data.airportCode)}
         ) : !predictData ||
           !Array.isArray(predictData.predictions) ||
           predictData.predictions.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-600">
-            Not enough data to forecast yet. Reports from past weeks power predictions.
-          </p>
+          /* TIR-2150: the forecast is a chart too - it explains itself and
+             points at the action that fills it. */
+          <div className="mt-4">
+            <ChartEmptyState
+              headline="Not enough data to forecast yet"
+              description="Reports from past weeks power predictions."
+              action={{ label: "Report a wait time", onClick: () => openReportSheet(data.airportCode) }}
+            />
+          </div>
         ) : (
           <>
             {bestHour && (
