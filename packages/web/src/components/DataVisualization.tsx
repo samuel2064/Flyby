@@ -1,3 +1,5 @@
+import ChartEmptyState from './states/ChartEmptyState'
+
 type ChartType = 'line' | 'bar' | 'pie' | 'stat'
 
 interface DataVisualizationProps {
@@ -22,10 +24,13 @@ export function DataVisualization({
   void _options
   void _showLegend
   if (!data || data.length === 0) {
+    // TIR-2150: an empty chart used to be a skeleton that pulsed forever -
+    // a blank container that looks like a chart loading and never does.
+    // The empty state says what is missing and how it fills in.
     return (
-      <div
-        className={`w-full h-full animate-pulse bg-gray-200 dark:bg-slate-600 rounded`}
-        style={{ width: typeof width === 'number' ? `${width}px` : width, height: typeof height === 'number' ? `${height}px` : height }}
+      <ChartEmptyState
+        headline="No chart data yet"
+        description="This chart fills in once there are wait-time reports to plot."
       />
     )
   }

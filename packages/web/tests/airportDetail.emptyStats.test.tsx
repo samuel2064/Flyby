@@ -1,0 +1,129 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import "@testing-library/jest-dom";
+import { AirportDetail } from "../src/components/AirportDetail";
+import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+
+// TIR-2150: below the reporting threshold the airport drill rendered no
+// charts at all, so a traveler could not tell what the page would show. The
+// charts now always render - with an explanation of what they need and the
+// report action that fills them.
+
+const emptyStats = {
+  airport: "ZZZ",
+  airportName: "No Reports International",
+  timezone: "America/Denver",
+  sampleSize: 2,
+  overall: { averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 2 },
+  byHourOfDay: [
+    { hour: 9, averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 0 },
+  ],
+  byDayOfWeek: [
+    { day: 1, averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 0 },
+  ],
+  generatedAt: new Date().toISOString(),
+};
+
+const fullStats = {
+  airport: "JFK",
+  airportName: "John F. Kennedy International Airport",
+  timezone: "America/New_York",
+  sampleSize: 12,
+  overall: { averageMinutes: 20, p50Minutes: 18, p90Minutes: 35, sampleSize: 12 },
+  byHourOfDay: [
+    { hour: 9, averageMinutes: 15, p50Minutes: 14, p90Minutes: 22, sampleSize: 4 },
+    { hour: 14, averageMinutes: 25, p50Minutes: 24, p90Minutes: 30, sampleSize: 8 },
+  ],
+  byDayOfWeek: [
+    { day: 1, averageMinutes: 22, p50Minutes: 20, p90Minutes: 28, sampleSize: 12 },
+  ],
+  generatedAt: new Date().toISOString(),
+};
+
+function mockFetches(payload: unknown) {
+  return vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: () => Promise.resolve(payload),
+    } as Response)
+  );
+}
+
+function renderDetail(code: string, provider = false) {
+  const detail = (
+    <MemoryRouter>
+      <AirportDetail code={code} onBack={() => {}} />
+    </MemoryRouter>
+  );
+  return render(provider ? <ReportSheetProvider>{detail}</ReportSheetProvider> : detail);
+}
+
+describe("AirportDetail chart empty states (TIR-2150)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps both chart titles visible and explains what each chart needs", async () => {
+    mockFetches(emptyStats);
+    renderDetail("ZZZ");
+
+    await waitFor(() => {
+      expect(screen.getByText("Busiest hours")).toBeDefined();
+    });
+
+    expect(screen.getByText("By day of week")).toBeDefined();
+    expect(
+      screen.getByText("Need 5+ reports to show busiest hour pattern"),
+    ).toBeDefined();
+    expect(
+      screen.getByText("Need 5+ reports to show day-of-week trends"),
+    ).toBeDefined();
+    // No chart is left as a blank container: each one explains itself.
+    expect(screen.getAllByRole("button", { name: "Report a wait time" }).length).toBe(2);
+  });
+
+  it("still refuses percentile statistics below the reporting threshold", async () => {
+    mockFetches(emptyStats);
+    renderDetail("ZZZ");
+
+    await waitFor(() => {
+      expect(screen.getByText("Insufficient data for statistics")).toBeDefined();
+    });
+    expect(screen.queryByText("Average")).toBeNull();
+    expect(screen.queryByText("Median (P50)")).toBeNull();
+    expect(screen.queryByText("Worst case (P90)")).toBeNull();
+  });
+
+  it("opens the report sheet from an empty chart", async () => {
+    mockFetches(emptyStats);
+    renderDetail("ZZZ", true);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Need 5+ reports to show busiest hour pattern"),
+      ).toBeDefined();
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Report a wait time" })[0]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeDefined();
+    });
+  });
+
+  it("plots the charts when there are enough reports", async () => {
+    mockFetches(fullStats);
+    renderDetail("JFK");
+
+    await waitFor(() => {
+      expect(screen.getByText("Busiest hours")).toBeDefined();
+    });
+
+    expect(screen.getByText("Average")).toBeDefined();
+    expect(screen.queryByText("Need 5+ reports to show busiest hour pattern")).toBeNull();
+    expect(screen.queryByText("Need 5+ reports to show day-of-week trends")).toBeNull();
+  });
+});

@@ -285,7 +285,7 @@ describe("Dashboard page", () => {
     });
   });
 
-  it("handles empty accuracyHistory with fallback data", async () => {
+  it("explains the accuracy chart instead of plotting a fabricated zero point", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -305,9 +305,15 @@ describe("Dashboard page", () => {
       expect(screen.getByText("Wait times")).toBeDefined();
       expect(screen.getByText("Accuracy Score Over Time")).toBeDefined();
     });
+    expect(screen.getByText("No accuracy history yet")).toBeDefined();
+    expect(
+      screen.getByText("Accuracy scores appear here once the model has processed reports."),
+    ).toBeDefined();
+    // No fabricated point on the chart.
+    expect(document.querySelector(".recharts-wrapper")).toBeNull();
   });
 
-  it("handles empty checkpoints with fallback data", async () => {
+  it("explains the processing chart instead of plotting a fabricated N/A bar", async () => {
     vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
       Promise.resolve({
         ok: true,
@@ -327,6 +333,10 @@ describe("Dashboard page", () => {
       expect(screen.getByText("Processing Time per Checkpoint")).toBeDefined();
       expect(screen.getByText("Checkpoint wait times")).toBeDefined();
     });
+    expect(screen.getByText("No checkpoint processing data yet")).toBeDefined();
+    expect(
+      screen.getByText("Processing times appear here once checkpoints have reports to process."),
+    ).toBeDefined();
   });
 
   it("renders red-800 accuracy color for low accuracy (< 40) in summary card (>= 4.5:1)", async () => {

@@ -3,10 +3,14 @@ import { render, screen } from "@testing-library/react";
 import { DataVisualization } from "../src/components/DataVisualization";
 
 describe("DataVisualization", () => {
-  it("renders skeleton when data is empty", () => {
+  it("renders an explanatory empty state instead of a permanent skeleton", () => {
     render(<DataVisualization type="bar" data={[]} />);
-    const el = document.querySelector("div.animate-pulse");
-    expect(el).toBeTruthy();
+    expect(screen.getByText("No chart data yet")).toBeTruthy();
+    expect(
+      screen.getByText("This chart fills in once there are wait-time reports to plot."),
+    ).toBeTruthy();
+    // TIR-2150: an empty chart is not a loading skeleton that never resolves.
+    expect(document.querySelector("div.animate-pulse")).toBeNull();
   });
 
   it("renders stat type with latest value", () => {

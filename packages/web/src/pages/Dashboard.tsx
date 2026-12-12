@@ -14,6 +14,7 @@ import { useApi } from "../hooks/useApi";
 import { useOfflineQueue } from '../hooks/useOfflineQueue'
 import { SkeletonCard, SkeletonHeading } from "../components/Skeleton";
 import EmptyState from '../components/states/EmptyState'
+import ChartEmptyState from '../components/states/ChartEmptyState'
 import OfflineState from '../components/states/OfflineState'
 import NetworkErrorState from '../components/states/NetworkErrorState'
 import { useReportSheet } from '../contexts/ReportSheetContext'
@@ -294,35 +295,53 @@ export default function Dashboard() {
       {/* Accuracy over time — internal metrics chart */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Accuracy Score Over Time</h3>
-        <ResponsiveContainer width="100%" height={250}>
-          <LineChart data={accuracyHistory.length > 0 ? accuracyHistory : [{ hour: "0:00", accuracy: 0 }]}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="hour" tick={{ fontSize: 12 }} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Line
-              type="monotone"
-              dataKey="accuracy"
-              stroke="#0b72d9"
-              strokeWidth={2}
-              dot={{ fill: "#0b72d9" }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+        {/* TIR-2150: the chart used to be fed a fabricated zero point when
+            there was no history, which read as a real (bad) score. */}
+        {accuracyHistory.length > 0 ? (
+          <ResponsiveContainer width="100%" height={250}>
+            <LineChart data={accuracyHistory}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="hour" tick={{ fontSize: 12 }} />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
+              <Tooltip />
+              <Line
+                type="monotone"
+                dataKey="accuracy"
+                stroke="#0b72d9"
+                strokeWidth={2}
+                dot={{ fill: "#0b72d9" }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        ) : (
+          <ChartEmptyState
+            headline="No accuracy history yet"
+            description="Accuracy scores appear here once the model has processed reports."
+            action={{ label: "Report a wait time", onClick: handleReport }}
+          />
+        )}
       </div>
 
       {/* Processing time per checkpoint — internal metrics chart */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Processing Time per Checkpoint</h3>
-        <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={checkpointBars.length > 0 ? checkpointBars : [{ name: "N/A", accuracy: 0, waitTime: 0 }]}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
-            <YAxis tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        {checkpointBars.length > 0 ? (
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={checkpointBars}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
+              <YAxis tick={{ fontSize: 12 }} />
+              <Tooltip />
+              <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <ChartEmptyState
+            headline="No checkpoint processing data yet"
+            description="Processing times appear here once checkpoints have reports to process."
+            action={{ label: "Report a wait time", onClick: handleReport }}
+          />
+        )}
       </div>
 
     </div>
