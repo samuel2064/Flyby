@@ -11,6 +11,7 @@ import {
   classifyDeployedBuild,
   classifyTouchTargets,
   classifyCheckpointSurface,
+  classifyHistoryAvailability,
   classifyHistorySurface,
   DASHBOARD_ROW_SELECTOR,
   DEFAULT_URL,
@@ -68,6 +69,17 @@ describe("live-web-smoke surface classifier (PR #119 rule)", () => {
 });
 
 describe("live-web-smoke history contract", () => {
+  it("fails when checkpoints render without a history expander", () => {
+    const result = classifyHistoryAvailability({ checkpointCount: 5, expanderCount: 0 });
+    expect(result.state).toBe("missing");
+    expect(result.resolved).toBe(false);
+  });
+
+  it("accepts the expander and the no-checkpoint case", () => {
+    expect(classifyHistoryAvailability({ checkpointCount: 5, expanderCount: 5 }).resolved).toBe(true);
+    expect(classifyHistoryAvailability({ checkpointCount: 0, expanderCount: 0 }).state).toBe("not-applicable");
+  });
+
   it("accepts the chart and explained empty states", () => {
     expect(classifyHistorySurface({ chart: true }).resolved).toBe(true);
     expect(classifyHistorySurface({ empty: true }).resolved).toBe(true);

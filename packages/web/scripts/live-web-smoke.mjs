@@ -127,6 +127,31 @@ export function classifyCheckpointSurface({
   };
 }
 
+export function classifyHistoryAvailability({
+  checkpointCount = 0,
+  expanderCount = 0,
+} = {}) {
+  if (checkpointCount === 0) {
+    return {
+      state: "not-applicable",
+      resolved: true,
+      detail: "airport has no checkpoints",
+    };
+  }
+  if (expanderCount > 0) {
+    return {
+      state: "available",
+      resolved: true,
+      detail: `${expanderCount} history expander(s) available`,
+    };
+  }
+  return {
+    state: "missing",
+    resolved: false,
+    detail: `${checkpointCount} checkpoint(s) rendered without a history expander`,
+  };
+}
+
 export function classifyHistorySurface({
   chart = false,
   empty = false,
@@ -530,8 +555,27 @@ async function checkCheckpointHistory(page, config) {
     timeout: config.timeoutMs,
   });
   await page.waitForSelector("#detail-heading", { state: "visible", timeout: config.timeoutMs });
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('ul[data-testid="checkpoint-links"]');
+      if (list && list.querySelector("li a")) return true;
+      return /No checkpoints found/i.test(document.body.innerText || "");
+    },
+    undefined,
+    { timeout: config.timeoutMs },
+  );
   const expander = page.getByRole("button", { name: "4-hour history", exact: true }).first();
-  if ((await expander.count()) === 0) {
+  const checkpointCount = await page
+    .locator('ul[data-testid="checkpoint-links"] > li > a')
+    .count();
+  const availability = classifyHistoryAvailability({
+    checkpointCount,
+    expanderCount: await expander.count(),
+  });
+  if (!availability.resolved) {
+    return { ok: false, detail: availability.detail };
+  }
+  if (availability.state === "not-applicable") {
     return {
       ok: true,
       skipped: true,
