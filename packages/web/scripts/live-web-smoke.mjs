@@ -51,6 +51,7 @@ export const ONBOARDING_STORAGE_KEY = "flyby.onboarding.complete";
 export const REPORT_ROUTE = "**/api/wait-times/report";
 export const HISTORY_ROUTE = "**/api/checkpoints/*/history*";
 export const DASHBOARD_ROW_SELECTOR = '[data-testid="dashboard-list"] li button';
+export const DASHBOARD_AIRPORT_CARD_SELECTOR = '[data-testid="dashboard-airport-card"]';
 export const EMPTY_STATE_PATTERNS = {
   airports: /No airports match|No live wait reports/i,
   checkpoints: /No checkpoints found/i,
@@ -124,6 +125,65 @@ export function classifyCheckpointSurface({
     state: "blank",
     resolved: false,
     detail: "no rows and no honest empty/error state",
+  };
+}
+
+/**
+ * The grouped dashboard renders one airport card per airport plus a per-airport
+ * report CTA, so counting every button inside the dashboard list double counts
+ * the airports and can pass even if the airport cards themselves are gone. The
+ * airport card is the row; the CTA is a control inside it. An airport that
+ * shows up twice means the dashboard shows two states for the same airport,
+ * which is the contradiction TIR-2146 removed.
+ */
+export function classifyDashboardAirportRows({
+  airportCardCount = 0,
+  buttonCount = 0,
+  airportCodes = [],
+} = {}) {
+  if (airportCardCount > 0) {
+    const seen = new Set();
+    const duplicates = [];
+    for (const code of airportCodes) {
+      if (!code) continue;
+      if (seen.has(code)) {
+        if (!duplicates.includes(code)) duplicates.push(code);
+        continue;
+      }
+      seen.add(code);
+    }
+    if (duplicates.length > 0) {
+      return {
+        state: "duplicate",
+        resolved: false,
+        rowCount: airportCardCount,
+        duplicates,
+        detail: `airport ${duplicates.join(", ")} appears in more than one dashboard section`,
+      };
+    }
+    return {
+      state: "data",
+      resolved: true,
+      rowCount: airportCardCount,
+      duplicates: [],
+      detail: `${airportCardCount} airport card(s) rendered`,
+    };
+  }
+  if (buttonCount > 0) {
+    return {
+      state: "data",
+      resolved: true,
+      rowCount: buttonCount,
+      duplicates: [],
+      detail: `${buttonCount} row(s) rendered`,
+    };
+  }
+  return {
+    state: "blank",
+    resolved: false,
+    rowCount: 0,
+    duplicates: [],
+    detail: "no airport rows rendered",
   };
 }
 
@@ -508,14 +568,28 @@ async function checkDashboard(page, config) {
     },
     { timeout: config.timeoutMs },
   );
-  const rowCount = await page.locator(DASHBOARD_ROW_SELECTOR).count();
+  const airportCardCount = await page.locator(DASHBOARD_AIRPORT_CARD_SELECTOR).count();
+  const buttonCount = await page.locator(DASHBOARD_ROW_SELECTOR).count();
+  const airportCodes = await page
+    .locator(DASHBOARD_AIRPORT_CARD_SELECTOR)
+    .evaluateAll((cards) =>
+      cards.map((card) => ((card.getAttribute("aria-label") || "").trim().split(/\s+/)[0] || "")),
+    );
+  const rows = classifyDashboardAirportRows({ airportCardCount, buttonCount, airportCodes });
   const text = await bodyText(page);
   const hasErrorState = (await page.locator('[role="alert"]').count()) > 0;
   const classification = classifyCheckpointSurface({
-    rowCount,
+    rowCount: rows.rowCount,
     hasEmptyState: EMPTY_STATE_PATTERNS.airports.test(text),
     hasErrorState,
   });
+  if (!rows.resolved && rows.state === "duplicate") {
+    return {
+      ok: false,
+      detail: `dashboard ${rows.state}: ${rows.detail}`,
+      classification,
+    };
+  }
   return {
     ok: classification.resolved,
     detail: `dashboard ${classification.state}: ${classification.detail}`,
