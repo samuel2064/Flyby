@@ -30,7 +30,7 @@ describe("states.PermissionDeniedState", () => {
       />,
     );
     expect(screen.getByText("Notifications disabled.")).toBeTruthy();
-    expect(screen.getByText("Open Settings")).toBeTruthy();
+    expect(screen.getByText("Open browser settings")).toBeTruthy();
     expect(screen.getByText("Continue without alerts")).toBeTruthy();
   });
 
@@ -48,7 +48,7 @@ describe("states.PermissionDeniedState", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("calls onOpenSettings when Open Settings clicked for notification", () => {
+  it("calls onOpenSettings when Open browser settings clicked for notification", () => {
     const onOpenSettings = vi.fn();
     render(
       <states.PermissionDeniedState
@@ -58,7 +58,7 @@ describe("states.PermissionDeniedState", () => {
         onDismiss={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByText("Open Settings"));
+    fireEvent.click(screen.getByText("Open browser settings"));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 });

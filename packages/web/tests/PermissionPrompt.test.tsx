@@ -29,7 +29,7 @@ describe("PermissionPrompt", () => {
         onDeny={vi.fn()}
       />,
     );
-    expect(screen.getByText("Get alerted when waits spike.")).toBeTruthy();
+    expect(screen.getByText("Get wait-time alerts.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /allow push notifications for wait-time alerts/i })).toBeTruthy();
   });
 

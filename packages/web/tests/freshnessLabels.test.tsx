@@ -116,16 +116,22 @@ describe("dashboard freshness labels (TIR-1962)", () => {
     render(<PublicDashboard onSelectAirport={() => {}} />);
 
     const live = (await screen.findByText("Live now (2)")).closest("details")!;
-    expect(within(live).getAllByRole("button")).toEqual([cardFor("DEN"), cardFor("ATL")]);
+    expect(within(live).getAllByTestId("dashboard-airport-card")).toEqual([
+      cardFor("DEN"),
+      cardFor("ATL"),
+    ]);
     fireEvent.change(screen.getByRole("combobox", { name: /sort airports/i }), { target: { value: "code" } });
-    expect(within(live).getAllByRole("button")).toEqual([cardFor("ATL"), cardFor("DEN")]);
-    expect(screen.getByText("Historical (1)").closest("details")).toContainElement(cardFor("SEA"));
+    expect(within(live).getAllByTestId("dashboard-airport-card")).toEqual([
+      cardFor("ATL"),
+      cardFor("DEN"),
+    ]);
+    expect(screen.getByText("Historical reports (1)").closest("details")).toContainElement(cardFor("SEA"));
 
     const filter = screen.getByRole("searchbox", { name: /filter airports/i });
     fireEvent.change(filter, { target: { value: "Boston" } });
     expect(screen.getByText("Waiting for first report (1)").closest("details")).toHaveAttribute("open");
     expect(cardFor("BOS")).toBeVisible();
-    expect(screen.queryByText("Historical (1)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Historical reports (1)")).not.toBeInTheDocument();
     fireEvent.change(filter, { target: { value: "ZZZ" } });
     expect(screen.getByText(/No airports match/)).toBeVisible();
   });
@@ -162,13 +168,50 @@ describe("dashboard freshness labels (TIR-1962)", () => {
     render(<PublicDashboard onSelectAirport={() => {}} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("status").textContent).toContain("Checked");
+      expect(screen.getByRole("status").textContent).toContain("Newest report");
     });
     const status = screen.getByRole("status").textContent ?? "";
     // "Updated" would imply the data behind it was fresh.
     expect(status).not.toContain("Updated");
+    // The data age, not the page fetch time.
+    expect(status).toContain("Newest report 3d ago");
+    expect(status).toContain("page checked at");
     expect(status).toContain("checks for new reports every 60s");
-    expect(status).toContain("when its report was observed");
+  });
+
+  it("never shows a waiting-for-first-report badge next to real reports", async () => {
+    mockFetchJson({
+      airports: [
+        summaryRow({ airport: "MIA", airportName: "Miami", latestWaitMinutes: null, sampleSize: 4 }),
+      ],
+      airportCount: 1,
+    });
+    render(<PublicDashboard onSelectAirport={() => {}} />);
+
+    const historical = (await screen.findByText("Historical reports (1)")).closest("details")!;
+    expect(historical).toContainElement(cardFor("MIA"));
+    expect(screen.queryByText(/Waiting for first report/)).not.toBeInTheDocument();
+    expect(
+      within(cardFor("MIA")).getByTestId("dashboard-freshness-badge"),
+    ).toHaveTextContent("Historical");
+    expect(cardFor("MIA").textContent).toContain("4 reports");
+  });
+
+  it("offers a report CTA for every airport in the section", async () => {
+    mockFetchJson({ airports: [summaryRow()], airportCount: 1 });
+    render(
+      <ReportSheetProvider>
+        <PublicDashboard onSelectAirport={vi.fn()} />
+      </ReportSheetProvider>,
+    );
+
+    const cta = await screen.findByTestId("dashboard-report-cta-DEN");
+    expect(cta).toHaveTextContent("Report a wait time");
+    fireEvent.click(cta);
+    const sheet = screen.getByRole("dialog", { name: "Report wait time" });
+    // The sheet opens on the airport the CTA belongs to.
+    expect(sheet.textContent).toContain("DEN");
+    expect(within(sheet).queryByTestId("airport-picker")).not.toBeInTheDocument();
   });
 
   it("names the airport in the accessible name, code first", async () => {

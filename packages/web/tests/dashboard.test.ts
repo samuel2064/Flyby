@@ -6,6 +6,7 @@ import {
   formatMinutes,
   formatObservationTime,
   freshnessState,
+  freshnessStateFor,
   isHistorical,
   severityFor,
   sortBySeverity,
@@ -176,6 +177,44 @@ describe('freshness (TIR-1962)', () => {
     expect(older).toMatch(/^observed .+,/)
     expect(formatObservationTime(null, now)).toBe('no observation')
     expect(formatObservationTime('not-a-date', now)).toBe('no observation')
+  })
+
+  it('freshnessStateFor keeps the three dashboard states mutually exclusive', () => {
+    // No reports at all: waiting for the first report.
+    expect(
+      freshnessStateFor({ reportedAt: null, reportCount: 0, hasReading: false, now }),
+    ).toBe('awaiting-first-report')
+    // Reports exist but the newest reading carries no usable wait value:
+    // historical, never "waiting for first report" next to a report count.
+    expect(
+      freshnessStateFor({ reportedAt: null, reportCount: 4, hasReading: false, now }),
+    ).toBe('historical')
+    expect(
+      freshnessStateFor({
+        reportedAt: '2026-09-26T11:45:00Z',
+        reportCount: 2,
+        hasReading: false,
+        now,
+      }),
+    ).toBe('historical')
+    // A fresh reading with reports is live.
+    expect(
+      freshnessStateFor({
+        reportedAt: '2026-09-26T11:45:00Z',
+        reportCount: 2,
+        hasReading: true,
+        now,
+      }),
+    ).toBe('live')
+    // A stale reading is historical even when it is the newest one.
+    expect(
+      freshnessStateFor({
+        reportedAt: '2026-09-25T10:00:00Z',
+        reportCount: 9,
+        hasReading: true,
+        now,
+      }),
+    ).toBe('historical')
   })
 
   it('formatAge renders minutes, hours, and days', () => {

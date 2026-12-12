@@ -123,7 +123,7 @@ export function InstallPrompt() {
           Install Flyby
         </p>
         <p className="mt-0.5 text-xs text-slate-500">
-          Home-screen app angle: open instantly, works through flaky airport WiFi.
+          Add Flyby to your home screen for one-tap access to checkpoint wait times.
         </p>
         <div className="mt-2.5 flex gap-2">
           <button
