@@ -1,0 +1,412 @@
+{
+  "generatedAt": "2026-12-12T08:50:53.816Z",
+  "passed": true,
+  "scenario": "row-level parity gate against a real Postgres (prod-shaped source -> migrated target)",
+  "checks": [
+    {
+      "name": "the real migration exits 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the gate exits 0 after the copy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the gate reports parity after the copy",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "the gate compared the migrated rows",
+      "ok": true,
+      "detail": "expected={\"wait_times\":5,\"report_flags\":3,\"notification_subscriptions\":2,\"notification_preferences\":1,\"users\":4} target={\"wait_times\":5,\"report_flags\":3,\"notification_subscriptions\":2,\"notification_preferences\":1,\"users\":4,\"airports\":51,\"checkpoints\":208}"
+    },
+    {
+      "name": "the row digests match on both sides",
+      "ok": true
+    },
+    {
+      "name": "the gate detects a changed wait-time value",
+      "ok": true,
+      "detail": "[{\"table\":\"wait_times\",\"id\":\"rpt_1796479471142_c10ddc3e\",\"kind\":\"mismatch\",\"field\":\"minutes\",\"expected\":\"7\",\"actual\":\"999\"}]"
+    },
+    {
+      "name": "the gate detects a missing prod row",
+      "ok": true,
+      "detail": "[{\"table\":\"notification_preferences\",\"id\":\"9c545937-ab72-558b-af5b-8d7f91911687\",\"kind\":\"missing\",\"expected\":\"user-owner-001\",\"actual\":null}]"
+    },
+    {
+      "name": "the gate detects a leftover row",
+      "ok": true,
+      "detail": "[{\"table\":\"wait_times\",\"id\":\"synthetic-leftover\",\"kind\":\"unexpected\"},{\"table\":\"wait_times\",\"id\":\"SEA\",\"kind\":\"mismatch\",\"field\":\"perAirportCount\",\"expected\":\"1\",\"actual\":\"2\"}]"
+    },
+    {
+      "name": "the gate detects changed push keys",
+      "ok": true,
+      "detail": "[{\"table\":\"notification_subscriptions\",\"id\":\"sub-001\",\"kind\":\"mismatch\",\"field\":\"keys\",\"expected\":\"{\\\"auth\\\":\\\"auth_seed\\\",\\\"p256dh\\\":\\\"BK_seed\\\"}\",\"actual\":\"{\\\"auth\\\":\\\"auth_other\\\",\\\"p256dh\\\":\\\"BK_other\\\"}\"}]"
+    },
+    {
+      "name": "the gate reports parity again after every row is restored",
+      "ok": true,
+      "detail": "[]"
+    }
+  ],
+  "parityAfterCopy": {
+    "parity": true,
+    "differences": 0,
+    "expected": {
+      "wait_times": 5,
+      "report_flags": 3,
+      "notification_subscriptions": 2,
+      "notification_preferences": 1,
+      "users": 4
+    },
+    "target": {
+      "wait_times": 5,
+      "report_flags": 3,
+      "notification_subscriptions": 2,
+      "notification_preferences": 1,
+      "users": 4,
+      "airports": 51,
+      "checkpoints": 208
+    },
+    "perAirport": [
+      {
+        "airportCode": "CVG",
+        "prod": 1,
+        "staging": 1
+      },
+      {
+        "airportCode": "JFK",
+        "prod": 2,
+        "staging": 2
+      },
+      {
+        "airportCode": "LAX",
+        "prod": 1,
+        "staging": 1
+      },
+      {
+        "airportCode": "SEA",
+        "prod": 1,
+        "staging": 1
+      }
+    ],
+    "digest": {
+      "expected": {
+        "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+        "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+        "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+        "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+        "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+      },
+      "actual": {
+        "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+        "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+        "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+        "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+        "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+      }
+    },
+    "notes": []
+  },
+  "detected": {
+    "changedValue": {
+      "parity": false,
+      "differences": 1,
+      "expected": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4
+      },
+      "target": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4,
+        "airports": 51,
+        "checkpoints": 208
+      },
+      "perAirport": [
+        {
+          "airportCode": "CVG",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "JFK",
+          "prod": 2,
+          "staging": 2
+        },
+        {
+          "airportCode": "LAX",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "SEA",
+          "prod": 1,
+          "staging": 1
+        }
+      ],
+      "digest": {
+        "expected": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        },
+        "actual": {
+          "wait_times": "fe34904dad1155bbf8674210dc6a2d1495cd285c4b18f5a38a5c035850336b4d",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        }
+      },
+      "notes": []
+    },
+    "missingRow": {
+      "parity": false,
+      "differences": 1,
+      "expected": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4
+      },
+      "target": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 0,
+        "users": 4,
+        "airports": 51,
+        "checkpoints": 208
+      },
+      "perAirport": [
+        {
+          "airportCode": "CVG",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "JFK",
+          "prod": 2,
+          "staging": 2
+        },
+        {
+          "airportCode": "LAX",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "SEA",
+          "prod": 1,
+          "staging": 1
+        }
+      ],
+      "digest": {
+        "expected": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        },
+        "actual": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        }
+      },
+      "notes": []
+    },
+    "leftoverRow": {
+      "parity": false,
+      "differences": 2,
+      "expected": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4
+      },
+      "target": {
+        "wait_times": 6,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4,
+        "airports": 51,
+        "checkpoints": 208
+      },
+      "perAirport": [
+        {
+          "airportCode": "CVG",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "JFK",
+          "prod": 2,
+          "staging": 2
+        },
+        {
+          "airportCode": "LAX",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "SEA",
+          "prod": 1,
+          "staging": 2
+        }
+      ],
+      "digest": {
+        "expected": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        },
+        "actual": {
+          "wait_times": "bc38df3383a7ae24450630a4a6c7d28471a3025b1e16f643fb07b55b647e84d0",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        }
+      },
+      "notes": []
+    },
+    "changedKeys": {
+      "parity": false,
+      "differences": 1,
+      "expected": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4
+      },
+      "target": {
+        "wait_times": 5,
+        "report_flags": 3,
+        "notification_subscriptions": 2,
+        "notification_preferences": 1,
+        "users": 4,
+        "airports": 51,
+        "checkpoints": 208
+      },
+      "perAirport": [
+        {
+          "airportCode": "CVG",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "JFK",
+          "prod": 2,
+          "staging": 2
+        },
+        {
+          "airportCode": "LAX",
+          "prod": 1,
+          "staging": 1
+        },
+        {
+          "airportCode": "SEA",
+          "prod": 1,
+          "staging": 1
+        }
+      ],
+      "digest": {
+        "expected": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        },
+        "actual": {
+          "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+          "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+          "notification_subscriptions": "7af374a60c5ed2e37f30cb15ab4380ba6a0653533bee95d81388bd3d2182582f",
+          "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+          "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+        }
+      },
+      "notes": []
+    }
+  },
+  "parityAfterRestore": {
+    "parity": true,
+    "differences": 0,
+    "expected": {
+      "wait_times": 5,
+      "report_flags": 3,
+      "notification_subscriptions": 2,
+      "notification_preferences": 1,
+      "users": 4
+    },
+    "target": {
+      "wait_times": 5,
+      "report_flags": 3,
+      "notification_subscriptions": 2,
+      "notification_preferences": 1,
+      "users": 4,
+      "airports": 51,
+      "checkpoints": 208
+    },
+    "perAirport": [
+      {
+        "airportCode": "CVG",
+        "prod": 1,
+        "staging": 1
+      },
+      {
+        "airportCode": "JFK",
+        "prod": 2,
+        "staging": 2
+      },
+      {
+        "airportCode": "LAX",
+        "prod": 1,
+        "staging": 1
+      },
+      {
+        "airportCode": "SEA",
+        "prod": 1,
+        "staging": 1
+      }
+    ],
+    "digest": {
+      "expected": {
+        "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+        "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+        "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+        "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+        "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+      },
+      "actual": {
+        "wait_times": "f38f2f19c034c11b04cdddc6d8b187c1d9dc9875e23c0f44e141e9787c3a4cd9",
+        "report_flags": "ea94a641d42b51e87afe358602811d4674f40f7b42e0d200af41882062656a9d",
+        "notification_subscriptions": "8325d4b09298b5e16e0c6907c5f6ea30affc957daad9a3ed36efd79116dae3a0",
+        "notification_preferences": "003ae9057c653115fce8414cf31b49115e1ed8b5741721f6800c5fae807474e2",
+        "users": "1d57c89e7bd534ec478e6a16759eb2ee9e7892a73fcafca73130f91dad7fa1b6"
+      }
+    },
+    "notes": []
+  }
+}
