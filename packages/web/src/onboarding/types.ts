@@ -53,7 +53,7 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
   },
   {
     key: 'notification-permission',
-    title: 'Get alerted when waits spike.',
+    title: 'Get wait-time alerts.',
     subhead: "We'll notify you when a saved checkpoint's wait time jumps above your threshold.",
     primaryCta: 'Allow Alerts',
     secondaryCta: 'Not Now',

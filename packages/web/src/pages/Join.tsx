@@ -30,27 +30,29 @@ export function launchAirports(): LaunchAirport[] {
   })
 }
 
-// The 10-second promise (TIR-1779): one report = pick a checkpoint, tap the
+// The report promise (TIR-1779): one report = pick a checkpoint, tap the
 // wait you just stood, submit. The same steps the report sheet already ships.
+// TIR-2145: the page no longer promises a clock time, an accurate number or
+// an offline queue - the product does not deliver those.
 const STEPS = [
   {
     title: 'Pick your airport',
-    body: 'Choose from the launch airports below. The checkpoint list for your terminal is already loaded — no sign-up, no setup.',
+    body: 'Choose from the launch airports below. The checkpoint list for your terminal is already loaded.',
   },
   {
-    title: 'Report in 10 seconds',
-    body: 'Open the report sheet, tap the wait you just stood, submit. It takes about 10 seconds.',
+    title: 'Report in a few taps',
+    body: 'Open the report sheet, tap the wait you just stood, submit.',
   },
   {
-    title: 'Keep it honest',
-    body: 'Every report you file makes the wait-time number right for the next traveler in line. That is the whole deal.',
+    title: 'Keep it useful',
+    body: 'Every report you file adds to the wait-time picture the next traveler in line sees. That is the whole deal.',
   },
 ]
 
 const FAQ = [
   {
     q: 'How long does a report take?',
-    a: 'About 10 seconds: pick your checkpoint, tap the wait you just stood, submit. That is the whole flow.',
+    a: 'Pick your checkpoint, tap the wait you just stood, submit. That is the whole flow.',
   },
   {
     q: 'Do I need an account to report?',
@@ -58,7 +60,7 @@ const FAQ = [
   },
   {
     q: 'How often should I report?',
-    a: 'Whenever you are at a checkpoint — even a few reports a month keep the wait-time number honest. The app throttles rapid re-submits and tells you when to wait.',
+    a: 'Whenever you are at a checkpoint — even a few reports a month add to what the app can show for that checkpoint. The app throttles rapid re-submits and tells you when to wait.',
   },
   {
     q: 'Where does my report go?',
@@ -68,16 +70,17 @@ const FAQ = [
 
 // Reporter recruitment landing page (TIR-1779): the public surface the
 // Reddit/Instagram funnel points at. Every claim here is tied to shipped
-// product behaviour (10-second report sheet, anonymous reporting, airport
+// product behaviour (short report sheet, anonymous reporting, airport
 // search) — no invented reporter counts or coverage stats.
 //
 // TIR-1975: the page promised things that do not exist — a Premium tier with
-// a price and a trial, spike alerts, an ad-free map, journey planning, lane
-// picking and an offline report queue. Premium is post-launch (TIR-1760),
-// push/alerts are not live (TIR-1758), the report sheet has no lane picker
-// and nothing queues offline. The wording below is the copy approved on
-// TIR-1921 (CEO) and co-signed on TIR-1922 (QA): report what actually ships,
-// drop everything else.
+// a price and a trial, an ad-free map and journey planning. Premium is
+// post-launch (TIR-1760) and the billing surface was removed in TIR-2145, so
+// nothing here can advertise a plan that does not exist. The wording below is
+// the copy approved on TIR-1921 (CEO) and co-signed on TIR-1922 (QA): report
+// what actually ships, drop everything else. Lane choice ships today, so it
+// is not listed as missing either; nothing queues offline, so the page makes
+// no offline promise.
 export default function Join() {
   const airports = launchAirports()
 
@@ -95,11 +98,11 @@ export default function Join() {
           id="join-heading"
           className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl"
         >
-          Ten seconds at the checkpoint keeps every traveler moving.
+          One report at the checkpoint helps the traveler behind you.
         </h1>
         <p className="mt-4 max-w-2xl text-base text-brand-100 sm:text-lg">
-          Report the wait while you walk through it - and keep the wait times
-          accurate for everyone behind you.
+          Report the wait while you walk through it - and give the wait times
+          behind you something closer to what the line felt like.
         </p>
         <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
           <a
@@ -128,8 +131,8 @@ export default function Join() {
               What you do
             </h3>
             <p className="mt-2 text-sm text-slate-700">
-              Open your checkpoint, tap the wait you just stood, submit. About
-              10 seconds.
+              Open your checkpoint, tap the wait you just stood, submit. No
+              typing, no account.
             </p>
           </article>
           <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -137,8 +140,8 @@ export default function Join() {
               What you get
             </h3>
             <p className="mt-2 text-sm text-slate-700">
-              Reporting is free, forever. You help every traveler behind you get
-              an honest number - that is the whole deal.
+              Reporting is free. You help every traveler behind you get a clearer
+              number - that is the whole deal.
             </p>
           </article>
         </div>

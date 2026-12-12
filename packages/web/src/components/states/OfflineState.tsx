@@ -1,9 +1,8 @@
 interface OfflineStateProps {
   onRetry: () => void
-  queuedCount: number
 }
 
-export default function OfflineState({ onRetry, queuedCount }: OfflineStateProps) {
+export default function OfflineState({ onRetry }: OfflineStateProps) {
   return (
     <section className="flex flex-col items-center justify-center text-center py-12 px-4 max-w-xl mx-auto" role="alert" aria-live="polite">
       <div className="mb-8" aria-hidden="true">
@@ -15,13 +14,8 @@ export default function OfflineState({ onRetry, queuedCount }: OfflineStateProps
         You're offline.
       </h2>
       <p className="text-slate-600 dark:text-slate-300 mb-8 max-w-lg mx-auto leading-relaxed">
-        Wait times and reports need a connection. Reports you submit will sync when you're back online.
+        Wait times and reports need a connection. Reconnect to load wait times and send a report.
       </p>
-      {queuedCount > 0 && (
-        <p className="text-sm text-amber-600 dark:text-amber-400 font-medium mb-6">
-          {queuedCount} report{queuedCount === 1 ? '' : 's'} queued for sync
-        </p>
-      )}
       <button
         type="button"
         onClick={onRetry}

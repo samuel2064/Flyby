@@ -7,7 +7,7 @@ import { AIRPORTS } from "../src/data/airports";
 
 // TIR-1779: reporter recruitment landing page. Locks the funnel copy, the
 // launch-airport set (resolved against the shared data so an untracked code
-// never renders a dead link), the 10-second report promise, and the touch
+// never renders a dead link), the report flow promise, and the touch
 // targets on every interactive element.
 
 function renderJoin() {
@@ -19,25 +19,27 @@ function renderJoin() {
 }
 
 describe("Join landing page (TIR-1779)", () => {
-  it("renders the hero and the 10-second report promise", () => {
+  it("renders the hero and the report flow promise", () => {
     renderJoin();
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: /Ten seconds at the checkpoint keeps every traveler moving/i,
+        name: /One report at the checkpoint helps the traveler behind you/i,
       })
     ).toBeDefined();
     expect(screen.getByText(/Report the wait while you walk through it/i)).toBeDefined();
     expect(screen.getByRole("heading", { name: "How it works" })).toBeDefined();
-    expect(screen.getByText(/About 10 seconds: pick your checkpoint/i)).toBeDefined();
+    expect(
+      screen.getByText(/Pick your checkpoint, tap the wait you just stood, submit/i)
+    ).toBeDefined();
   });
 
   it("states the reporter trade without inventing coverage stats", () => {
     renderJoin();
     expect(screen.getByRole("heading", { name: "The trade" })).toBeDefined();
-    expect(screen.getByText(/Reporting is free, forever/i)).toBeDefined();
+    expect(screen.getByText(/Reporting is free\./i)).toBeDefined();
     expect(
-      screen.getByText(/You help every traveler behind you get an honest number/i)
+      screen.getByText(/You help every traveler behind you get a clearer number/i)
     ).toBeDefined();
     // No fabricated reporter counts anywhere on the page.
     expect(screen.queryByText(/reporters already/i)).toBeNull();

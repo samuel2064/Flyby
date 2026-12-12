@@ -21,7 +21,7 @@ import {
   formatAge,
   formatMinutes,
   formatObservationTime,
-  freshnessState,
+  freshnessStateFor,
   isHistorical,
   severityFor,
   SEVERITY_SPECS,
@@ -67,7 +67,7 @@ function getAccuracyColor(accuracy: number) {
 }
 
 export default function Dashboard() {
-  const { isOnline, pendingCount } = useOfflineQueue()
+  const { isOnline } = useOfflineQueue()
   const { data, loading, error, refetch } = useApi<DashboardData>("/api/dashboard", []);
   const { openReportSheet, setReportedHandler } = useReportSheet()
   const [selectedAirport] = useState<string | null>(
@@ -98,10 +98,7 @@ export default function Dashboard() {
 
   if (!isOnline) {
     return (
-      <OfflineState
-        onRetry={refetch}
-        queuedCount={pendingCount}
-      />
+      <OfflineState onRetry={refetch} />
     )
   }
 
@@ -209,8 +206,13 @@ export default function Dashboard() {
                 const cpSeverity = severityFor(cp.latestWaitTimeMinutes)
                 const cpSpec = SEVERITY_SPECS[cpSeverity]
                 const cpHasWait = cp.latestWaitTimeMinutes !== null
+                const cpHasReports = cp.totalReports > 0
                 const cpStale = cpHasWait && isHistorical(cp.latestReportedAt)
-                const cpFreshness = freshnessState(cp.latestReportedAt, cpHasWait)
+                const cpFreshness = freshnessStateFor({
+                  reportedAt: cp.latestReportedAt,
+                  reportCount: cp.totalReports,
+                  hasReading: cpHasWait,
+                })
                 return (
                   <tr
                     key={cp.id}
@@ -235,7 +237,9 @@ export default function Dashboard() {
                           </span>
                         </>
                       ) : (
-                        <span className="text-slate-600">No reports yet</span>
+                        <span className="text-slate-600">
+                          {cpHasReports ? 'Wait value unavailable' : 'No reports yet'}
+                        </span>
                       )}
                     </td>
                     <td className="p-3 text-right text-xs text-slate-600">

@@ -1,5 +1,6 @@
 // Offline status indicator bar
-// Shows when the app is offline and how many reports are pending sync
+// Shows when the app is offline. Reports are not queued while offline: the
+// report sheet needs a connection, so the bar never promises a pending sync.
 
 import { useOfflineQueue } from '../hooks/useOfflineQueue'
 
@@ -13,7 +14,7 @@ export default function OfflineStatus() {
       <div className="flex items-center gap-2">
         {!isOnline && (
           <span className="font-medium text-yellow-800">
-            You are offline
+            You are offline - wait times and reports need a connection
           </span>
         )}
         {pendingCount > 0 && (

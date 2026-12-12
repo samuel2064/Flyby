@@ -15,8 +15,8 @@ export default function PermissionDeniedState({
   const headline = isLocation ? 'Location access denied.' : 'Notifications disabled.'
   const subhead = isLocation
     ? "We can't suggest your nearest airport without location. Search for an airport manually instead."
-    : "You won't get spike alerts. Enable notifications in Settings to get wait-time alerts."
-  const primaryLabel = isLocation ? 'Search airports' : 'Open Settings'
+    : "You won't get wait-time alerts. Allow notifications for this site in your browser's site settings."
+  const primaryLabel = isLocation ? 'Search airports' : 'Open browser settings'
   const secondaryLabel = isLocation ? 'Try again' : 'Continue without alerts'
 
   return (
@@ -43,7 +43,7 @@ export default function PermissionDeniedState({
         type="button"
         onClick={onOpenSettings}
         className="w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-3 rounded-xl font-semibold hover:from-brand-700 hover:to-brand-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px]"
-        aria-label={isLocation ? 'Search airports' : 'Open Settings'}
+        aria-label={isLocation ? 'Search airports' : 'Open browser settings'}
       >
         {primaryLabel}
       </button>

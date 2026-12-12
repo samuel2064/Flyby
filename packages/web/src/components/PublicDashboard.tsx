@@ -7,7 +7,9 @@ import {
   formatMinutes,
   formatObservationTime,
   FRESHNESS_LABELS,
-  freshnessState,
+  FRESHNESS_SECTION_TITLES,
+  freshnessStateFor,
+  latestTimestamp,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
@@ -70,8 +72,19 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   >
   const now = Date.now()
   for (const airport of visible) {
-    groups[freshnessState(airport.latestReportedAt, airport.latestWaitMinutes != null, now)].push(airport)
+    groups[
+      freshnessStateFor({
+        reportedAt: airport.latestReportedAt,
+        reportCount: airport.sampleSize,
+        hasReading: airport.latestWaitMinutes != null,
+        now,
+      })
+    ].push(airport)
   }
+  const newestReportedAt = useMemo(
+    () => latestTimestamp(visible.map((a) => a.latestReportedAt)),
+    [visible],
+  )
 
   return (
     <section className="pt-8" aria-labelledby="dashboard-heading">
@@ -98,7 +111,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
       </div>
         <p aria-live="polite" role="status" className="text-xs text-slate-500">
           {state === 'ready' && lastUpdated
-            ? `Checked ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s · each card shows when its report was observed`
+            ? `${newestReportedAt ? `Newest report ${formatAge(newestReportedAt, now)}` : 'No reports yet'} · page checked at ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s`
             : state === 'loading'
               ? 'Waking up the service — this can take a few seconds on first load.'
               : ''}
@@ -171,7 +184,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           {REPORT_SECTIONS.map((freshness) => groups[freshness].length > 0 && (
             <details key={freshness} open={freshness !== 'awaiting-first-report' || Boolean(query.trim())}>
               <summary className="min-h-[44px] cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
-                {FRESHNESS_LABELS[freshness]} ({groups[freshness].length})
+                {FRESHNESS_SECTION_TITLES[freshness]} ({groups[freshness].length})
               </summary>
               <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           {groups[freshness].map((a) => {
@@ -182,22 +195,29 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
             const observed = formatObservationTime(a.latestReportedAt)
             const historical = freshness === 'historical'
             return (
-              <li key={a.airport}>
+              <li key={a.airport} className="flex flex-col gap-2">
                 <button
                   type="button"
+                  data-testid="dashboard-airport-card"
                   onClick={() => onSelectAirport(a)}
-                  aria-label={`${a.airport} ${a.airportName}: ${spec.label}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${FRESHNESS_LABELS[freshness].toLowerCase()}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
+                  aria-label={`${a.airport} ${a.airportName}: ${hasReading ? spec.label : a.sampleSize > 0 ? 'no wait reported' : 'no reports yet'}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${FRESHNESS_LABELS[freshness].toLowerCase()}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-900">{a.airport}</span>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
-                      >
-                        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
-                        {spec.label}
-                      </span>
+                      {hasReading ? (
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${spec.chipClass}`}
+                        >
+                          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${spec.badgeClass}`} />
+                          {spec.label}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                          {a.sampleSize > 0 ? 'No wait reported' : 'No reports yet'}
+                        </span>
+                      )}
                       <FreshnessBadge state={freshness} testId="dashboard-freshness-badge" />
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
@@ -213,6 +233,15 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                       {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}
                     </p>
                   </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid={`dashboard-report-cta-${a.airport}`}
+                  aria-label={`Report a wait time for ${a.airport}`}
+                  onClick={() => openReportSheet(a.airport)}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-brand-500 bg-white px-4 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  Report a wait time
                 </button>
               </li>
             )

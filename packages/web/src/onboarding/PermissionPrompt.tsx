@@ -41,7 +41,7 @@ export default function PermissionPrompt({
   }, [])
 
   const illustration = isLocation ? LOCATION_ILLUSTRATION : NOTIFICATION_ILLUSTRATION
-  const headline = isLocation ? 'Find your nearest airport.' : 'Get alerted when waits spike.'
+  const headline = isLocation ? 'Find your nearest airport.' : 'Get wait-time alerts.'
   // The location promise used to point at a Settings screen the app does not
   // have. The browser's site settings is where a traveler really can change
   // it, so that is where the copy points.

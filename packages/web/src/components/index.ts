@@ -12,11 +12,8 @@ export { FilterBar } from './FilterBar'
 export { LoadingState } from './LoadingState'
 export { ErrorState } from './ErrorState'
 
-// TIR-183 premium subscription components
-export { PremiumComparison } from './PremiumComparison'
-export { SubscriptionCheckout } from './SubscriptionCheckout'
+// TIR-183 onboarding components
 export { OnboardingStep } from './OnboardingStep'
-export { SettingsScreen } from './SettingsScreen'
 export { FeatureHighlight } from './FeatureHighlight'
 
 // TIR-440 empty & error states (namespaced to avoid clash with existing EmptyState/ErrorState)

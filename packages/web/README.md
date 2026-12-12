@@ -34,7 +34,7 @@ First-visit onboarding (`src/onboarding/`: tutorial carousel, notification permi
 - **Core surfaces**: `PublicDashboard` (home), `AirportDetail`, `AirportSearch`, `DataVisualization`, `WaitTimeCard`, `FilterBar`, `FeatureCard`/`FeatureHighlight`/`InfoSection`/`ActionButton` (marketing/landing atoms)
 - **Reporting flow**: `ReportSheet` (+ `contexts/ReportSheetContext.tsx`) and `ReportModal` — Standard / TSA PreCheck / CLEAR lane choice (`lib/lane.ts`), minute chips + custom input, offline-safe submission via `lib/reportCheckpoint.ts`
 - **States**: `LoadingState`, `ErrorState`, `EmptyState`, `OfflineStatus`, `Skeleton` (cold-start skeletons), and `components/states/` (offline, network error, API unavailable, rate limited with countdown, malformed response, no checkpoints, no reports, permission denied) — every screen fails honestly, no fabricated data
-- **Notifications**: `NotifyToggle`, `NotificationPreferences`, `PremiumComparison`, `SubscriptionCheckout`
+- **Notifications**: `NotifyToggle`, `NotificationPreferences` (threshold, DND hours, spike sensitivity, cooldown)
 - **Settings**: `SettingsScreen`, `ErrorBoundary` (catch-all crash protection)
 
 ## Data layer (src/api/, src/hooks/, src/lib/)

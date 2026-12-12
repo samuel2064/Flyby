@@ -122,6 +122,12 @@ export const FRESHNESS_LABELS: Record<FreshnessState, string> = {
   'awaiting-first-report': 'Waiting for first report',
 }
 
+export const FRESHNESS_SECTION_TITLES: Record<FreshnessState, string> = {
+  live: 'Live now',
+  historical: 'Historical reports',
+  'awaiting-first-report': 'Waiting for first report',
+}
+
 export function ageMs(reportedAt: string | null, now: number = Date.now()): number | null {
   if (!reportedAt) return null
   const t = Date.parse(reportedAt)
@@ -142,6 +148,23 @@ export function freshnessState(
   now: number = Date.now(),
 ): FreshnessState {
   if (!hasReading) return 'awaiting-first-report'
+  return isHistorical(reportedAt, now) ? 'historical' : 'live'
+}
+
+export function freshnessStateFor({
+  reportedAt,
+  reportCount = 0,
+  hasReading,
+  now = Date.now(),
+}: {
+  reportedAt: string | null
+  reportCount?: number
+  hasReading: boolean
+  now?: number
+}): FreshnessState {
+  const hasReports = reportCount > 0 || reportedAt !== null
+  if (!hasReports) return 'awaiting-first-report'
+  if (!hasReading) return 'historical'
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
