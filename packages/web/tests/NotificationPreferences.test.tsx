@@ -37,7 +37,7 @@ describe("NotificationPreferences", () => {
     useApiMutation.mockReturnValue({ mutate: vi.fn(), loading: false, error: null });
 
     renderPrefs();
-    expect(screen.getByText("Notification Preferences")).toBeTruthy();
+    expect(screen.getByText("Alert settings")).toBeTruthy();
     expect(screen.queryByLabelText(/Alert threshold in minutes/)).toBeNull();
     expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });

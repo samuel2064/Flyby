@@ -7,10 +7,15 @@ export { ProgressIndicator } from './ProgressIndicator'
 
 // TIR-189 wait-time view components
 export { AirportSelector } from './AirportSelector'
-export { WaitTimeCard } from './WaitTimeCard'
 export { FilterBar } from './FilterBar'
 export { LoadingState } from './LoadingState'
 export { ErrorState } from './ErrorState'
+
+// TIR-2145: the premium subscription surfaces (PremiumComparison,
+// SubscriptionCheckout, SettingsScreen) were removed in #195 and the
+// unrouted WaitTimeCard here - the board directive forbids advertising or
+// collecting payment for a product that does not exist yet (TIR-1960
+// Finding 5).
 
 // TIR-183 onboarding components
 export { OnboardingStep } from './OnboardingStep'

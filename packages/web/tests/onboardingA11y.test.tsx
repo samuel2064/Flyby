@@ -197,18 +197,21 @@ describe("TIR-1937: onboarding label in name", () => {
 
   // Defect 8: the notification CTA said "Allow push notifications for
   // wait-time alerts" while the screen said "Allow Alerts" - saying what is
-  // on screen did not activate the button.
+  // on screen did not activate the button. TIR-2145 removed that CTA
+  // entirely (push alerts are not deliverable); the location CTA keeps the
+  // same label-in-name rule.
   it("keeps the visible CTA text inside the accessible name", () => {
     render(
       <PermissionPrompt
-        type="notification"
+        type="location"
         onAllow={vi.fn()}
         onDeny={vi.fn()}
       />,
     );
-    const allow = screen.getByRole("button", { name: /Allow Alerts/ });
-    expect(allow.textContent).toBe("Allow Alerts");
-    expect(allow.getAttribute("aria-label")).toContain("Allow Alerts");
+    const allow = screen.getByRole("button", { name: /Allow Location/i });
+    expect(allow.textContent).toBe("Allow Location");
+    // Label in name: the visible text must be inside the accessible name.
+    expect(allow.getAttribute("aria-label")).toMatch(/Allow Location/i);
   });
 
   it("keeps the visible CTA text inside the accessible name while the request is pending", () => {
@@ -216,13 +219,13 @@ describe("TIR-1937: onboarding label in name", () => {
     try {
       render(
         <PermissionPrompt
-          type="notification"
+          type="location"
           onAllow={vi.fn()}
           onDeny={vi.fn()}
         />,
       );
       fireEvent.click(
-        screen.getByRole("button", { name: /Allow Alerts/ }),
+        screen.getByRole("button", { name: /Allow Location/i }),
       );
       const pending = screen.getByRole("button", { name: /Requesting…/ });
       expect(pending.textContent).toBe("Requesting…");

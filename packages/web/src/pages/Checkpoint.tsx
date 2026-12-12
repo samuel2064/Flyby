@@ -29,7 +29,6 @@ import {
   SkeletonText,
   SkeletonHeading,
 } from "../components/Skeleton";
-import NotifyToggle from "../components/NotifyToggle";
 import NotFoundState from "../components/states/NotFoundState";
 import { useReportSheet } from "../contexts/ReportSheetContext";
 
@@ -101,15 +100,6 @@ interface SseUpdate {
   reportedAt: string;
 }
 
-interface NotificationPrefs {
-  thresholdMinutes: number;
-}
-
-// Matches ALERT_THRESHOLD_MINUTES on packages/api/src/notifications.ts; used
-// only as the copy fallback while the live preference loads or when the
-// traveler is anonymous (GET /api/notifications/preferences answers 401).
-const DEFAULT_NOTIFY_THRESHOLD_MINUTES = 30;
-
 function formatTime(iso: string) {
   const d = new Date(iso);
   return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -157,15 +147,9 @@ export default function Checkpoint() {
     refetch: predictRefetch,
   } = useApi<PredictData>(id ? `/api/checkpoints/${id}/predict` : null, [id]);
 
-  // Live global alert threshold for the hero CTA copy (TIR-1485 §3e: the
-  // value in copy is the live preference value, default 30, direction
-  // "above" only). Anonymous travelers get the default.
-  const { data: notifyPrefs } = useApi<NotificationPrefs>(
-    "/api/notifications/preferences",
-    []
-  );
-  const notifyThreshold =
-    notifyPrefs?.thresholdMinutes ?? DEFAULT_NOTIFY_THRESHOLD_MINUTES;
+  // TIR-2145 (P0 Finding 5): the alert CTA and its threshold lookup are
+  // gone - push alerts are not deliverable in this release, so the page must
+  // not promise one.
 
   // SSE for real-time updates on this specific checkpoint
   const { data: sseData, status: sseStatus, isPolling } = useSse<SseUpdate>(
@@ -314,7 +298,6 @@ export default function Checkpoint() {
           ← {data.airportCode}
         </Link>
         <div className="flex items-center gap-2">
-          <NotifyToggle airportId={data.airportId} airportCode={data.airportCode} />
           {isOnline ? null : (
             <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
               Offline
@@ -377,17 +360,15 @@ export default function Checkpoint() {
           </p>
         </div>
 
-        {/* Alert CTA: copy states the live threshold and the "above" direction
-            the shipped evaluator actually supports (TIR-1485 §3e). No-data
-            variant flips to a first-report CTA. */}
+        {/* TIR-2145 (P0 Finding 5): push alerts are not deliverable in this
+            release, so the alert CTA is gone - a promise the app cannot keep
+            is worse than no CTA. The no-data variant still offers the real
+            action: report the first wait time. */}
         <div className="mt-5 flex justify-center">
           {hasWait ? (
-            <Link
-              to="/profile"
-              className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
-            >
-              Notify me when the wait exceeds {notifyThreshold} min
-            </Link>
+            <p className="text-sm text-slate-600 text-center" data-testid="alerts-unavailable-note">
+              Push alerts are not available in this release.
+            </p>
           ) : (
             <button
               type="button"

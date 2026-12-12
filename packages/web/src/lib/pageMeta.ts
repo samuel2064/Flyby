@@ -18,7 +18,7 @@ export const PAGE_META: Record<MetaView, PageMeta> = {
   privacy: {
     title: 'Privacy — Flyby',
     description:
-      'What Flyby collects: wait time reports, optional account details, a location you choose to share, and notification subscriptions.',
+      'What Flyby collects: wait time reports, optional account details, a location you choose to share, and - if your browser grants notification permission - a notification subscription.',
   },
   terms: {
     title: 'Terms of use — Flyby',
