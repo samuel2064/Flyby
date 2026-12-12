@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkConvergedMarkers,
   checkManifestIcons,
+  classifyAirportFreshnessBadge,
   classifyDeployedBuild,
   classifyTouchTargets,
   classifyCheckpointSurface,
@@ -65,6 +66,38 @@ describe("live-web-smoke surface classifier (PR #119 rule)", () => {
 
   it("defaults to the failing state when called with no arguments", () => {
     expect(classifyCheckpointSurface().resolved).toBe(false);
+  });
+});
+
+describe("live-web-smoke airport freshness badge contract (TIR-2123)", () => {
+  it("fails when the badge denies reports the page prints", () => {
+    const result = classifyAirportFreshnessBadge({
+      badgeText: "Waiting for first report",
+      reportCount: 10,
+    });
+    expect(result.state).toBe("contradiction");
+    expect(result.resolved).toBe(false);
+    expect(result.detail).toContain("Waiting for first report");
+  });
+
+  it("accepts a badge that agrees with the reports on the page", () => {
+    const result = classifyAirportFreshnessBadge({ badgeText: "Historical", reportCount: 10 });
+    expect(result.state).toBe("data");
+    expect(result.resolved).toBe(true);
+  });
+
+  it("accepts the waiting badge when the page has no reports", () => {
+    const result = classifyAirportFreshnessBadge({
+      badgeText: "Waiting for first report",
+      reportCount: 0,
+    });
+    expect(result.state).toBe("no-reports");
+    expect(result.resolved).toBe(true);
+  });
+
+  it("stays quiet when the page renders no badge or no report count", () => {
+    expect(classifyAirportFreshnessBadge({ reportCount: 0 }).resolved).toBe(true);
+    expect(classifyAirportFreshnessBadge({ badgeText: "Historical" }).resolved).toBe(true);
   });
 });
 
