@@ -21,6 +21,7 @@ import waitBadgeSource from '../components/WaitBadge.tsx?raw'
 import bestTimeChipSource from '../components/BestTimeChip.tsx?raw'
 import skeletonCardSource from '../components/SkeletonCard.tsx?raw'
 import waitHistoryChartSource from '../components/WaitHistoryChart.tsx?raw'
+import chartEmptyStateSource from '../components/ChartEmptyState.tsx?raw'
 
 const SOURCES: Array<[string, string]> = [
   ['App.tsx', appSource],
@@ -35,6 +36,7 @@ const SOURCES: Array<[string, string]> = [
   ['components/BestTimeChip.tsx', bestTimeChipSource],
   ['components/SkeletonCard.tsx', skeletonCardSource],
   ['components/WaitHistoryChart.tsx', waitHistoryChartSource],
+  ['components/ChartEmptyState.tsx', chartEmptyStateSource],
 ]
 
 // Ring colour == the control's own fill paints an invisible 1:1 indicator.

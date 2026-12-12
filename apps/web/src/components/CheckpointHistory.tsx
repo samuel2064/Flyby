@@ -117,16 +117,9 @@ export function CheckpointHistory({ airportCode, checkpointName, onReport }: Che
           )}
           {state.status === 'ready' && (
             <>
-              <WaitHistoryChart history={state.points} />
-              {state.points.length === 0 && (
-                <button
-                  type="button"
-                  onClick={onReport}
-                  className="min-h-11 text-sm font-semibold text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  Report a wait time
-                </button>
-              )}
+              {/* TIR-2150: the report CTA lives in the chart's empty state, so
+                  there is exactly one way to act on an empty history. */}
+              <WaitHistoryChart history={state.points} onReport={onReport} />
               <p className="mt-1 text-xs text-slate-500">
                 {state.reportCount === 0
                   ? 'Averages per 30-minute bucket, from crowdsourced reports'

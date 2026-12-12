@@ -18,6 +18,7 @@ import {
   MIN_REPORTS_FOR_STATS,
 } from '../lib/dashboard'
 import { AirportCheckpoints } from './AirportCheckpoints'
+import { ChartEmptyState } from './ChartEmptyState'
 import { FreshnessBadge } from './FreshnessBadge'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import { useForecasts } from '../hooks/useForecasts'
@@ -262,35 +263,16 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
           </p>
 
           {stats.sampleSize >= MIN_REPORTS_FOR_STATS ? (
-            <>
-          <dl className="mt-5 grid grid-cols-3 gap-3">
-            <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
-            <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
-            <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
-          </dl>
-
-          <BarChart
-            title="Busiest hours"
-            buckets={stats.byHourOfDay.map((h) => ({
-              key: String(h.hour),
-              label: `${h.hour}`,
-              bucket: h,
-            }))}
-          />
-          <BarChart
-            title="By day of week"
-            buckets={stats.byDayOfWeek.map((d) => ({
-              key: String(d.day),
-              label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
-              bucket: d,
-            }))}
-          />
-            </>
+            <dl className="mt-5 grid grid-cols-3 gap-3">
+              <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
+              <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
+              <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
+            </dl>
           ) : (
             <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
               <p className="text-sm font-semibold text-slate-900">Insufficient data for statistics</p>
               <p className="mt-1 text-xs text-slate-500">
-                Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has{' '}
+                Percentile statistics need at least {MIN_REPORTS_FOR_STATS} reports. This airport has{' '}
                 {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
               </p>
               <p className="mt-2 text-xs text-slate-500">
@@ -299,6 +281,32 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
               </p>
             </div>
           )}
+
+          {/* TIR-2150: the charts always render, so a traveler always sees what
+              the page would show. Below the reporting threshold each chart
+              explains what it needs instead of leaving an empty box. */}
+          <BarChart
+            title="Busiest hours"
+            buckets={stats.byHourOfDay.map((h) => ({
+              key: String(h.hour),
+              label: `${h.hour}`,
+              bucket: h,
+            }))}
+            emptyHeadline="Need 5+ reports to show busiest hour pattern"
+            emptyDescription="This chart compares average waits by hour of the day. It needs 5 reports for this airport before a pattern can appear."
+            onReport={() => onReportWaitTime()}
+          />
+          <BarChart
+            title="By day of week"
+            buckets={stats.byDayOfWeek.map((d) => ({
+              key: String(d.day),
+              label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
+              bucket: d,
+            }))}
+            emptyHeadline="Need 5+ reports to show day-of-week trends"
+            emptyDescription="This chart compares average waits by day of the week. It needs 5 reports for this airport before a pattern can appear."
+            onReport={() => onReportWaitTime()}
+          />
         </>
       )}
     </section>
@@ -320,48 +328,70 @@ interface BarDatum {
   bucket: StatsBucket
 }
 
-function BarChart({ title, buckets }: { title: string; buckets: BarDatum[] }) {
+interface BarChartProps {
+  title: string
+  buckets: BarDatum[]
+  emptyHeadline: string
+  emptyDescription: string
+  onReport?: () => void
+}
+
+function BarChart({ title, buckets, emptyHeadline, emptyDescription, onReport }: BarChartProps) {
   const max = Math.max(1, ...buckets.map((b) => b.bucket.averageMinutes ?? 0))
   const AREA_PX = 128 // matches h-32
   const summaryText = buckets
     .filter((b) => b.bucket.averageMinutes !== null)
     .map((b) => `${b.label}: ${formatAverage(b.bucket.averageMinutes)}`)
     .join(', ')
+  // TIR-2150: a chart with no plottable bucket is an empty state, not an
+  // empty box - the bars below the threshold would be flat stubs that read
+  // as "this is the pattern".
+  const hasData = buckets.some((b) => b.bucket.averageMinutes !== null)
   return (
     <figure className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <figcaption className="text-sm font-semibold text-slate-900">{title}</figcaption>
       <p className="sr-only">
         {title}. {summaryText === '' ? 'No data yet.' : summaryText}
       </p>
-      <div aria-hidden="true" className="mt-3">
-        <div className="flex items-end gap-1" style={{ height: `${AREA_PX}px` }}>
-          {buckets.map((b) => {
-            const v = b.bucket.averageMinutes
-            const heightPx = v === null ? 3 : Math.max(4, Math.round((v / max) * AREA_PX))
-            return (
-              <div
-                key={b.key}
-                title={`${b.label}: ${formatAverage(v)}`}
-                className={`min-w-0 flex-1 rounded-t ${v === null ? 'bg-slate-100' : 'bg-brand-500/80'}`}
-                style={{ height: `${heightPx}px` }}
-              />
-            )
-          })}
+      {hasData ? (
+        <div aria-hidden="true" className="mt-3">
+          <div className="flex items-end gap-1" style={{ height: `${AREA_PX}px` }}>
+            {buckets.map((b) => {
+              const v = b.bucket.averageMinutes
+              const heightPx = v === null ? 3 : Math.max(4, Math.round((v / max) * AREA_PX))
+              return (
+                <div
+                  key={b.key}
+                  title={`${b.label}: ${formatAverage(v)}`}
+                  className={`min-w-0 flex-1 rounded-t ${v === null ? 'bg-slate-100' : 'bg-brand-500/80'}`}
+                  style={{ height: `${heightPx}px` }}
+                />
+              )
+            })}
+          </div>
+          <div className="mt-1 flex gap-1">
+            {buckets.map((b) => {
+              const v = b.bucket.averageMinutes
+              return (
+                <div key={b.key} className="min-w-0 flex-1 text-center">
+                  <p className="truncate text-[10px] text-slate-500">
+                    {v === null ? '' : formatAverage(v).replace(' min', '')}
+                  </p>
+                  <p className="truncate text-[10px] text-slate-500">{b.label}</p>
+                </div>
+              )
+            })}
+          </div>
         </div>
-        <div className="mt-1 flex gap-1">
-          {buckets.map((b) => {
-            const v = b.bucket.averageMinutes
-            return (
-              <div key={b.key} className="min-w-0 flex-1 text-center">
-                <p className="truncate text-[10px] text-slate-500">
-                  {v === null ? '' : formatAverage(v).replace(' min', '')}
-                </p>
-                <p className="truncate text-[10px] text-slate-500">{b.label}</p>
-              </div>
-            )
-          })}
+      ) : (
+        <div className="mt-3">
+          <ChartEmptyState
+            headline={emptyHeadline}
+            description={emptyDescription}
+            action={onReport ? { label: 'Report a wait time', onClick: onReport } : undefined}
+          />
         </div>
-      </div>
+      )}
     </figure>
   )
 }
