@@ -52,9 +52,12 @@ describe("render.yaml staging blueprint (TIR-339 M2)", () => {
   it("secrets follow the dashboard pattern, never baked into git", () => {
     // Match with flexible whitespace (handles CRLF and varying indentation)
     expect(blueprint).toMatch(/-\s+key: ADMIN_API_KEY\s+generateValue: true/);
-    // DATABASE_URL is wired from the staging database's own connection string
-    // (fromDatabase), never from a literal secret in git.
-    expect(blueprint).toMatch(/-\s+key: DATABASE_URL\s+fromDatabase:/);
+    // DATABASE_URL is never a literal in git. TIR-803 replaced the by-name
+    // `fromDatabase:` reference with a board-pasted `sync: false` value: the
+    // Render workspace cannot host a second Postgres, so the live staging
+    // service keeps the connection string it already runs on.
+    expect(blueprint).toMatch(/-\s+key: DATABASE_URL\s+sync: false/);
+    expect(blueprint).not.toMatch(/-\s+key: DATABASE_URL\s+value:/);
     for (const key of ["REDIS_URL", "VITE_API_BASE_URL"]) {
       expect(blueprint).toMatch(new RegExp(`-\\s+key: ${key}\\s+sync: false`));
     }
