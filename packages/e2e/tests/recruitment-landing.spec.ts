@@ -4,8 +4,8 @@ import { test, expect } from "./fixtures";
  * Reporter recruitment landing E2E (TIR-1779).
  *
  * The /join page is the public surface the social funnel points at. Airport
- * cards deep-link to `/airports/:code?report=1`, which opens the 10-second
- * report sheet on arrival. The submit POST is intercepted so the run is
+ * cards deep-link to `/airports/:code?report=1`, which opens the report
+ * sheet on arrival. The submit POST is intercepted so the run is
  * deterministic and writes nothing.
  */
 
@@ -14,13 +14,13 @@ test.describe("Reporter recruitment landing", () => {
     await page.goto("/join");
 
     await expect(
-      page.getByRole("heading", { name: /Ten seconds at the checkpoint keeps every traveler moving/i })
+      page.getByRole("heading", { name: /One report at the checkpoint helps the traveler behind you/i })
     ).toBeVisible();
 
     // The trade + how-it-works sections the UX spec requires.
     await expect(page.getByRole("heading", { name: "The trade" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "How it works" })).toBeVisible();
-    await expect(page.getByText(/About 10 seconds: pick your checkpoint/i)).toBeVisible();
+    await expect(page.getByText(/Pick your checkpoint, tap the wait you just stood, submit/i)).toBeVisible();
 
     // Launch airports resolve against the shared data (this tree tracks 9 of
     // the 10 mission codes; an untracked code renders no card).
@@ -34,7 +34,7 @@ test.describe("Reporter recruitment landing", () => {
     for (const href of hrefs) {
       expect(href).toMatch(/^\/airports\/[A-Z]{3}\?report=1$/);
     }
-    // Every card carries the 10-second promise into the report sheet.
+    // Every card carries the report promise into the report sheet.
     await expect(cards.first()).toHaveAttribute("aria-label", /Open the report sheet/i);
   });
 
@@ -73,7 +73,7 @@ test.describe("Reporter recruitment landing", () => {
     // Sheet is scoped to the deep-linked airport (defaults to its first checkpoint).
     await expect(sheet.getByText("ATL · Domestic North Checkpoint A")).toBeVisible();
 
-    // The 10-second flow: wait preset -> lane -> submit.
+    // The report flow: wait preset -> lane -> submit.
     await sheet.getByRole("radio", { name: "15" }).click();
     await sheet.getByRole("button", { name: "Submit report" }).click();
     // The confirmation is a role="status" region; it carries text, not an
