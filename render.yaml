@@ -22,14 +22,9 @@ services:
   - type: web
     name: flyby-web
     runtime: static
-    branch: main
     rootDir: apps/web
-    # TIR-409: deploy on every push to this branch. Render's "Wait for CI"
-    # trigger (`checksPass`) never matched this repo's CI check names, so
-    # pushes were silently not deployed. CI still gates merges (checks run on
-    # pull requests), so the commit trigger does not weaken the release gate.
-    # `autoDeployTrigger` supersedes the deprecated `autoDeploy`.
-    autoDeployTrigger: commit
+    # Auto-deploy explicitly disabled per Board Directive.
+    autoDeployTrigger: off
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
     envVars:
@@ -45,10 +40,9 @@ services:
     runtime: node
     plan: free
     region: oregon
-    branch: main
     rootDir: apps/api
-    # TIR-409: see flyby-web above.
-    autoDeployTrigger: commit
+    # Auto-deploy explicitly disabled per Board Directive.
+    autoDeployTrigger: off
     buildCommand: npm ci --omit=dev && npx prisma generate
     startCommand: npx prisma migrate deploy && npm start
     healthCheckPath: /api/health
