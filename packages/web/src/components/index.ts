@@ -21,3 +21,7 @@ export { FeatureHighlight } from './FeatureHighlight'
 
 // TIR-440 empty & error states (namespaced to avoid clash with existing EmptyState/ErrorState)
 export * as states from './states'
+
+// TIR-2128 per-checkpoint 4-hour history expander (M4 parity with deploy tree)
+export { CheckpointHistory } from './CheckpointHistory'
+export { WaitHistoryChart } from './WaitHistoryChart'

@@ -11,6 +11,7 @@ import {
   classifyDeployedBuild,
   classifyTouchTargets,
   classifyCheckpointSurface,
+  classifyHistorySurface,
   DASHBOARD_ROW_SELECTOR,
   DEFAULT_URL,
   EMPTY_STATE_PATTERNS,
@@ -63,6 +64,30 @@ describe("live-web-smoke surface classifier (PR #119 rule)", () => {
 
   it("defaults to the failing state when called with no arguments", () => {
     expect(classifyCheckpointSurface().resolved).toBe(false);
+  });
+});
+
+describe("live-web-smoke history contract", () => {
+  it("accepts the chart and explained empty states", () => {
+    expect(classifyHistorySurface({ chart: true }).resolved).toBe(true);
+    expect(classifyHistorySurface({ empty: true }).resolved).toBe(true);
+  });
+
+  it("accepts the honest error and offline states", () => {
+    expect(classifyHistorySurface({ error: true }).resolved).toBe(true);
+    expect(classifyHistorySurface({ offline: true }).resolved).toBe(true);
+  });
+
+  it("fails while the loading skeleton is still visible", () => {
+    const result = classifyHistorySurface({ loading: true });
+    expect(result.state).toBe("loading");
+    expect(result.resolved).toBe(false);
+  });
+
+  it("fails a history panel with no terminal state", () => {
+    const result = classifyHistorySurface();
+    expect(result.state).toBe("blank");
+    expect(result.resolved).toBe(false);
   });
 });
 
