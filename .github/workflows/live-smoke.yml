@@ -69,7 +69,7 @@ jobs:
             local attempt=1 code=000
             while [ $attempt -le 3 ]; do
               code=$(curl -s -o /tmp/body.json -w '%{http_code}' --max-time 90 "$BASE_URL$path" || echo 000)
-              if [ "$code" = "200" ] && grep -q "$grep_pattern" /tmp/body.json; then
+              if [ "$code" = "200" ] && grep -Eq "$grep_pattern" /tmp/body.json; then
                 echo "OK    $path -> 200 (attempt $attempt)"
                 return 0
               fi
@@ -106,7 +106,16 @@ jobs:
           # TIR-300: forecast routes must exist in the deployed build. A live
           # catch-all 404 {"error":"not_found"} means the build is stale.
           probe "/api/airports/JFK/forecasts" '"airportCode":"JFK"'
-          probe "/api/checkpoints/ck-jfk-main/predict" '"checkpointId":"ck-jfk-main"'
+          # TIR-300 + TIR-339: the predict route must exist in the deployed
+          # build and must resolve a ck-slug id. The deploy tree echoes the
+          # requested slug ("ck-jfk-main"); the converged tree resolves it to
+          # the canonical checkpoint UUID, which is the documented ck-slug
+          # resolution contract. Both forms are valid, so the probe accepts
+          # either instead of pinning the deploy-tree literal - the old
+          # pattern made this required check red against every converged
+          # deployment (measured against staging, 2026-12-12).
+          probe "/api/checkpoints/ck-jfk-main/predict" '"checkpointId":"(ck-jfk-main|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"'
+          probe "/api/checkpoints/ck-jfk-main/predict" '"airportCode":"JFK"'
           # TIR-313: the 51-airport expansion must be live. A missing ATL in
           # the airport list (or a 404 on its wait-times) means the deployed
           # build still carries the old 5-airport data file.
