@@ -127,6 +127,36 @@ export function classifyCheckpointSurface({
   };
 }
 
+/**
+ * The airport freshness badge must agree with the page's own data. QA found
+ * the detail page claiming "Waiting for first report" next to live stats
+ * (TIR-2123): the badge must not deny reports while the page prints them.
+ */
+export function classifyAirportFreshnessBadge({
+  badgeText = "",
+  reportCount = null,
+} = {}) {
+  if (!badgeText) {
+    return { state: "unknown", resolved: true, detail: "no airport freshness badge rendered" };
+  }
+  if (reportCount === null) {
+    return { state: "unknown", resolved: true, detail: "no report count on the page" };
+  }
+  const waiting = /waiting for first report/i.test(badgeText);
+  if (waiting && reportCount > 0) {
+    return {
+      state: "contradiction",
+      resolved: false,
+      detail: `badge says "Waiting for first report" while the page shows ${reportCount} crowd report(s)`,
+    };
+  }
+  return {
+    state: waiting ? "no-reports" : "data",
+    resolved: true,
+    detail: `badge "${badgeText}" agrees with ${reportCount} crowd report(s)`,
+  };
+}
+
 export function classifyHistoryAvailability({
   checkpointCount = 0,
   expanderCount = 0,
@@ -531,6 +561,22 @@ async function checkAirportDetail(page, config, code = "ATL") {
       detail: `detail heading "${heading}" does not name ${code}`,
       classification,
     };
+  }
+  const badge = page.locator('[data-testid="airport-stats-freshness-badge"]');
+  if ((await badge.count()) > 0) {
+    const badgeText = ((await badge.first().innerText()) || "").trim();
+    const reportMatch = text.match(/Based on (\d+) crowd report/i);
+    const freshness = classifyAirportFreshnessBadge({
+      badgeText,
+      reportCount: reportMatch ? Number(reportMatch[1]) : null,
+    });
+    if (!freshness.resolved) {
+      return {
+        ok: false,
+        detail: freshness.detail,
+        classification,
+      };
+    }
   }
   return {
     ok: classification.resolved,
