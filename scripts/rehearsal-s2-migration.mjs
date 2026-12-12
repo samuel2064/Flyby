@@ -40,7 +40,7 @@ const PG_IMAGE = "postgres:16";
  * verbatim from the deploy migrations - this is the schema the migration has
  * to read.
  */
-const DEPLOY_DDL = `
+export const DEPLOY_DDL = `
 CREATE TABLE "User" (
     "id" SERIAL NOT NULL,
     "email" TEXT NOT NULL,
@@ -103,7 +103,7 @@ ALTER TABLE "ReportFlag" ADD CONSTRAINT "ReportFlag_reportId_fkey" FOREIGN KEY (
 `;
 
 /** Prod-shaped rows: the live prod report, flags, subscriptions, prefs, user. */
-const DEPLOY_SEED = `
+export const DEPLOY_SEED = `
 INSERT INTO "WaitTimeReport" (id, airport, checkpoint, "waitMinutes", reporter, "createdAt", "flaggedAt", "flagReason", "moderationStatus") VALUES
   ('rpt_1796479471142_c10ddc3e', 'SEA', 'Main', 7, 'traveler-1', '2026-12-02T00:31:11.142Z', NULL, NULL, 'none'),
   ('rpt_1800000000000_aaaaaaaa', 'JFK', 'Main', 12, 'traveler-2', '2026-12-02T01:00:00.000Z', NULL, NULL, 'none'),
@@ -174,7 +174,7 @@ async function waitForPostgres(container, attempts = 60) {
   return false;
 }
 
-function seedCatalogSql() {
+export function seedCatalogSql() {
   const airports = JSON.parse(
     readFileSync(join(ROOT, "packages", "api", "prisma", "seed", "airports.json"), "utf8"),
   );
@@ -199,7 +199,7 @@ function seedCatalogSql() {
   return statements.join("\n");
 }
 
-function targetDdl() {
+export function targetDdl() {
   const init = readFileSync(
     join(ROOT, "packages", "api", "prisma", "deploy", "migrations", "20261019000000_init", "migration.sql"),
     "utf8",

@@ -1,0 +1,302 @@
+{
+  "generatedAt": "2026-12-12T07:48:52.260Z",
+  "passed": true,
+  "scenario": "parity copy into the existing staging database (no new Render Postgres slot)",
+  "checks": [
+    {
+      "name": "the real seed writes the synthetic staging rows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the reused target starts out holding synthetic rows",
+      "ok": true,
+      "detail": "{\"airports\":51,\"checkpoints\":208,\"notification_logs\":0,\"notification_preferences\":0,\"notification_subscriptions\":0,\"report_flags\":0,\"users\":0,\"wait_times\":416}"
+    },
+    {
+      "name": "the reused target starts out with colliding leftovers",
+      "ok": true,
+      "detail": "{\"airports\":51,\"checkpoints\":208,\"notification_logs\":0,\"notification_preferences\":1,\"notification_subscriptions\":1,\"report_flags\":0,\"users\":1,\"wait_times\":416}"
+    },
+    {
+      "name": "the real seed reset exits 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "after the reset the target holds only the catalog",
+      "ok": true,
+      "detail": "{\"airports\":51,\"checkpoints\":208,\"notification_logs\":0,\"notification_preferences\":0,\"notification_subscriptions\":0,\"report_flags\":0,\"users\":0,\"wait_times\":0}"
+    },
+    {
+      "name": "the migration into the reused target exits 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the migration into the fresh target exits 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the reused target ends up exactly like the fresh target",
+      "ok": true,
+      "detail": "reused={\"airports\":51,\"checkpoints\":208,\"notification_logs\":0,\"notification_preferences\":1,\"notification_subscriptions\":2,\"report_flags\":3,\"users\":4,\"wait_times\":5} fresh={\"airports\":51,\"checkpoints\":208,\"notification_logs\":0,\"notification_preferences\":1,\"notification_subscriptions\":2,\"report_flags\":3,\"users\":4,\"wait_times\":5}"
+    },
+    {
+      "name": "the migration reports the same numbers in both targets",
+      "ok": true,
+      "detail": "reused={\"total\":6,\"migrated\":5,\"skipped\":1} fresh={\"total\":6,\"migrated\":5,\"skipped\":1}"
+    },
+    {
+      "name": "no prod row was swallowed by a leftover",
+      "ok": true,
+      "detail": "reused subs=2 prefs=1 reports=5"
+    },
+    {
+      "name": "the per-airport wait-time counts match",
+      "ok": true,
+      "detail": "reused=CVG=1,JFK=2,LAX=1,SEA=1 fresh=CVG=1,JFK=2,LAX=1,SEA=1"
+    },
+    {
+      "name": "the wait_times rows are identical to the fresh target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the report_flags rows are identical to the fresh target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the notification_subscriptions rows are identical to the fresh target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the notification_preferences rows are identical to the fresh target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the users rows are identical to the fresh target",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the per-airport counts match prod",
+      "ok": true,
+      "detail": "target=CVG=1,JFK=2,LAX=1,SEA=1 prod=CVG=1,JFK=2,LAX=1,SEA=1"
+    },
+    {
+      "name": "the users match prod plus the compat identities",
+      "ok": true,
+      "detail": "target=4 prod=1"
+    },
+    {
+      "name": "the second migration run exits 0",
+      "ok": true
+    },
+    {
+      "name": "the second run writes nothing",
+      "ok": true,
+      "detail": "{\"users\":0,\"waitTimes\":0,\"reportFlags\":0,\"subscriptions\":0,\"preferences\":0}"
+    },
+    {
+      "name": "the second run is an idempotent re-run",
+      "ok": true
+    }
+  ],
+  "seededCounts": {
+    "airports": 51,
+    "checkpoints": 208,
+    "notification_logs": 0,
+    "notification_preferences": 0,
+    "notification_subscriptions": 0,
+    "report_flags": 0,
+    "users": 0,
+    "wait_times": 416
+  },
+  "staleCounts": {
+    "airports": 51,
+    "checkpoints": 208,
+    "notification_logs": 0,
+    "notification_preferences": 1,
+    "notification_subscriptions": 1,
+    "report_flags": 0,
+    "users": 1,
+    "wait_times": 416
+  },
+  "resetCounts": {
+    "airports": 51,
+    "checkpoints": 208,
+    "notification_logs": 0,
+    "notification_preferences": 0,
+    "notification_subscriptions": 0,
+    "report_flags": 0,
+    "users": 0,
+    "wait_times": 0
+  },
+  "reusedCounts": {
+    "airports": 51,
+    "checkpoints": 208,
+    "notification_logs": 0,
+    "notification_preferences": 1,
+    "notification_subscriptions": 2,
+    "report_flags": 3,
+    "users": 4,
+    "wait_times": 5
+  },
+  "freshCounts": {
+    "airports": 51,
+    "checkpoints": 208,
+    "notification_logs": 0,
+    "notification_preferences": 1,
+    "notification_subscriptions": 2,
+    "report_flags": 3,
+    "users": 4,
+    "wait_times": 5
+  },
+  "reusedPerAirport": "CVG=1,JFK=2,LAX=1,SEA=1",
+  "freshPerAirport": "CVG=1,JFK=2,LAX=1,SEA=1",
+  "sourcePerAirport": "CVG=1,JFK=2,LAX=1,SEA=1",
+  "reusedDigest": {
+    "wait_times": "rpt_1796479471142_c10ddc3e:7:crowd:standard:0|rpt_1800000000000_aaaaaaaa:12:crowd:standard:0|rpt_1800000000001_bbbbbbbb:25:crowd:standard:1|rpt_1800000000002_cccccccc:33:crowd:standard:3|rpt_1800000000004_eeeeeeee:18:crowd:standard:1",
+    "report_flags": "2a69fc07-4696-56c2-a42e-a7e6b0643a55:rpt_1800000000001_bbbbbbbb:other:sess-a|92e99976-9c0d-519e-87a6-84f38d271f26:rpt_1800000000002_cccccccc:spam:sess-b|cd01ed0e-0f6a-5759-96c6-ade887187657:rpt_1800000000004_eeeeeeee:inaccurate:prod-noflag-rpt_1800000000004_eeeeeeee",
+    "notification_subscriptions": "sub-001:https://fcm.googleapis.com/fcm/send/seed-sub-001:{\"p256dh\":\"BK_seed\",\"auth\":\"auth_seed\"}:3114bf2a-8bc5-52a3-a381-e319e11e79bb|sub_1_1796620779601:https://fcm.googleapis.com/fcm/send/seed-sub-002:{\"p256dh\":\"BK_seed2\",\"auth\":\"auth_seed2\"}:3114bf2a-8bc5-52a3-a381-e319e11e79bb",
+    "notification_preferences": "user-owner-001:false:22:7:45",
+    "users": "147afa5e-998c-5e24-b805-bf944791e59b:traveler@example.com:Traveler:false|3114bf2a-8bc5-52a3-a381-e319e11e79bb:compat-user-owner-001@flyby.local::false|427ecdc3-34ee-571d-8fbb-96b4812f9dcd:compat-traveler-2@flyby.local::false|88f8cdec-5b8b-500d-a1a8-0a6de54b24a0:compat-traveler-1@flyby.local::false"
+  },
+  "freshDigest": {
+    "wait_times": "rpt_1796479471142_c10ddc3e:7:crowd:standard:0|rpt_1800000000000_aaaaaaaa:12:crowd:standard:0|rpt_1800000000001_bbbbbbbb:25:crowd:standard:1|rpt_1800000000002_cccccccc:33:crowd:standard:3|rpt_1800000000004_eeeeeeee:18:crowd:standard:1",
+    "report_flags": "2a69fc07-4696-56c2-a42e-a7e6b0643a55:rpt_1800000000001_bbbbbbbb:other:sess-a|92e99976-9c0d-519e-87a6-84f38d271f26:rpt_1800000000002_cccccccc:spam:sess-b|cd01ed0e-0f6a-5759-96c6-ade887187657:rpt_1800000000004_eeeeeeee:inaccurate:prod-noflag-rpt_1800000000004_eeeeeeee",
+    "notification_subscriptions": "sub-001:https://fcm.googleapis.com/fcm/send/seed-sub-001:{\"p256dh\":\"BK_seed\",\"auth\":\"auth_seed\"}:3114bf2a-8bc5-52a3-a381-e319e11e79bb|sub_1_1796620779601:https://fcm.googleapis.com/fcm/send/seed-sub-002:{\"p256dh\":\"BK_seed2\",\"auth\":\"auth_seed2\"}:3114bf2a-8bc5-52a3-a381-e319e11e79bb",
+    "notification_preferences": "user-owner-001:false:22:7:45",
+    "users": "147afa5e-998c-5e24-b805-bf944791e59b:traveler@example.com:Traveler:false|3114bf2a-8bc5-52a3-a381-e319e11e79bb:compat-user-owner-001@flyby.local::false|427ecdc3-34ee-571d-8fbb-96b4812f9dcd:compat-traveler-2@flyby.local::false|88f8cdec-5b8b-500d-a1a8-0a6de54b24a0:compat-traveler-1@flyby.local::false"
+  },
+  "reusedRun": {
+    "waitReports": {
+      "total": 6,
+      "migrated": 5,
+      "skipped": 1
+    },
+    "reportFlags": {
+      "total": 3,
+      "migrated": 3,
+      "skipped": 0
+    },
+    "subscriptions": {
+      "total": 2,
+      "migrated": 2,
+      "skipped": 0
+    },
+    "userPreferences": {
+      "total": 1,
+      "migrated": 1,
+      "skipped": 0
+    },
+    "users": {
+      "total": 1,
+      "migrated": 1,
+      "skipped": 0
+    },
+    "compatUsers": {
+      "labels": 3
+    },
+    "checkpointResolution": {
+      "exact": 4,
+      "normalized": 1,
+      "ambiguous": 0,
+      "unresolved": 1
+    },
+    "perAirport": [
+      {
+        "airportCode": "CVG",
+        "waitReports": 1,
+        "subscriptions": 0
+      },
+      {
+        "airportCode": "JFK",
+        "waitReports": 2,
+        "subscriptions": 2
+      },
+      {
+        "airportCode": "LAX",
+        "waitReports": 1,
+        "subscriptions": 0
+      },
+      {
+        "airportCode": "SEA",
+        "waitReports": 1,
+        "subscriptions": 0
+      }
+    ],
+    "warnings": [
+      {
+        "message": "moderationStatus \"hidden\" needs flagCount 3 but prod has 1 flag row(s); raised to preserve visibility semantics",
+        "count": 1
+      },
+      {
+        "message": "prod user traveler@example.com has no password in the deploy schema; imported as a non-loginable account",
+        "count": 1
+      },
+      {
+        "message": "report rpt_1800000000004_eeeeeeee was flagged without a session row; materialized one deterministic flag row",
+        "count": 1
+      },
+      {
+        "message": "unknown flag reason \"wrong queue\" -> other (raw reason kept in note)",
+        "count": 1
+      }
+    ],
+    "notMigrated": [
+      {
+        "table": "wait_times",
+        "id": "rpt_1800000000003_dddddddd",
+        "reason": "checkpoint \"Terminal 9 Security\" is unresolved in the target catalog"
+      }
+    ],
+    "writes": {
+      "users": 4,
+      "waitTimes": 5,
+      "reportFlags": 3,
+      "subscriptions": 2,
+      "preferences": 1
+    },
+    "idempotentReRun": false
+  },
+  "freshRun": {
+    "waitReports": {
+      "total": 6,
+      "migrated": 5,
+      "skipped": 1
+    },
+    "subscriptions": {
+      "total": 2,
+      "migrated": 2,
+      "skipped": 0
+    },
+    "userPreferences": {
+      "total": 1,
+      "migrated": 1,
+      "skipped": 0
+    },
+    "writes": {
+      "users": 4,
+      "waitTimes": 5,
+      "reportFlags": 3,
+      "subscriptions": 2,
+      "preferences": 1
+    }
+  },
+  "secondRun": {
+    "writes": {
+      "users": 0,
+      "waitTimes": 0,
+      "reportFlags": 0,
+      "subscriptions": 0,
+      "preferences": 0
+    },
+    "idempotentReRun": true
+  }
+}

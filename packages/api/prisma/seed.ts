@@ -31,12 +31,23 @@ export async function main(options: SeedOptions = {}) {
   const forceSynthetic = options.syntheticReports ?? hasFlag("--synthetic-reports");
 
   if (reset) {
-    await prisma.waitTime.deleteMany({});
-    await prisma.checkpoint.deleteMany({});
-    await prisma.airport.deleteMany({});
-    await prisma.user.deleteMany({});
+    // Every data table has to go, not only the wait times: the data-parity
+    // copy writes with INSERT ... ON CONFLICT DO NOTHING, so a leftover row
+    // silently swallows the prod row. Only the airport/checkpoint catalog is
+    // re-created below, so the target ends up holding the catalog and nothing
+    // else.
+    const cleared = {
+      notificationLogs: (await prisma.notificationLog.deleteMany({})).count,
+      reportFlags: (await prisma.reportFlag.deleteMany({})).count,
+      notificationSubscriptions: (await prisma.notificationSubscription.deleteMany({})).count,
+      notificationPreferences: (await prisma.notificationPreference.deleteMany({})).count,
+      waitTimes: (await prisma.waitTime.deleteMany({})).count,
+      checkpoints: (await prisma.checkpoint.deleteMany({})).count,
+      airports: (await prisma.airport.deleteMany({})).count,
+      users: (await prisma.user.deleteMany({})).count,
+    };
 
-    console.log("[seed] Cleared waitTimes, checkpoints, airports, users: 0");
+    console.log("[seed] Cleared data tables (catalog is re-seeded below):", cleared);
   } else {
     console.log("[seed] Non-destructive mode: existing rows preserved (use --reset to wipe)");
   }

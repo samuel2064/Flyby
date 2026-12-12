@@ -84,8 +84,8 @@ DevOps steps from here:
    `monorepo-candidate`. `render.yaml` at the repo root defines
    `flyby-api-staging` + `flyby-web-staging` (no per-service `branch:` pin -
    services follow the import branch).
-2. Fill the `sync: false` env vars from the table above (`DATABASE_URL` must
-   be a fresh staging database, never prod; `REDIS_URL` a real broker).
+2. Fill the `sync: false` env vars from the table above (`DATABASE_URL` must be
+   the staging database, never prod; `REDIS_URL` a real broker).
 3. First deploy runs preDeployCommand: `migrate deploy` + seed against the
    staging database, then boots `dist/server.js` with `/api/health` as the
    health check.
@@ -128,8 +128,106 @@ reuse it:
 `render.yaml` therefore takes `DATABASE_URL` as a `sync: false` value instead
 of `fromDatabase: flyby-db-staging`: a by-name reference would make the
 Blueprint fail while no database with that name exists. A fresh staging
-database is still required for the M2 parity copy below (prod-truth rows into
-an empty database) - that is the part the board has to decide on.
+database is **not** required for the M2 parity copy either - see the next
+section.
+
+## Parity copy into the existing staging database (no new Postgres slot)
+
+The board action tracked in TIR-803 (payment method for the paid
+`0.1c-256mb` plan, or a second Render workspace with a free slot) was needed
+only because the parity copy was assumed to need an *empty* database. It does
+not: the database the live staging service already uses can be emptied with
+`prisma/seed.ts --reset --catalog-only` and then receive the copy. No payment
+method, no second workspace, no new Render resource.
+
+### What the reset has to clear
+
+The migration writes every row with `INSERT ... ON CONFLICT DO NOTHING`
+(`packages/api/src/migration/pgTargetSink.ts`). A leftover row therefore does
+not raise an error - it silently swallows the prod row. The reset clears
+**every** data table, so the target holds nothing but the airport/checkpoint
+catalog:
+
+| Table | Why it has to go |
+|---|---|
+| `wait_times` | the synthetic staging rows would survive next to the migrated prod rows |
+| `report_flags` | FK to `wait_times`; the prod flags would be skipped |
+| `notification_subscriptions` | unique `(endpoint, airportId)` - a stale subscription swallows the prod one |
+| `notification_preferences` | unique `userId` - a stale preference swallows the prod one |
+| `notification_logs` | FK to the subscriptions |
+| `users` | the compat identities are created by the migration itself |
+
+> **Found by this rehearsal:** before the fix the reset cleared only wait
+> times, checkpoints, airports and users. A stale `notification_preferences`
+> row survived it, and because the prod preference has the same `userId` the
+> prod row was swallowed by `ON CONFLICT DO NOTHING` - the row *count* still
+> matched, so a count-only parity gate passed while the values were wrong
+> (`user-owner-001:true:22:6:30` instead of `user-owner-001:false:22:7:45`).
+> The reset now clears every data table, and the rehearsal compares the
+> rows, not only the counts.
+
+### Evidence
+
+`scripts/rehearsal-s2-existing-target.mjs` runs the real seed and the real
+migration against a real Postgres:
+
+```bash
+# any Postgres server the script may create databases on
+node scripts/rehearsal-s2-existing-target.mjs --pg-url postgresql://postgres:<pw>@127.0.0.1:5432/postgres
+```
+
+It builds three databases - the deploy schema with prod-shaped rows, a
+**reused** target that starts like the live staging database (416 synthetic
+wait rows, plus a stale subscription, preference and user that collide with
+the prod rows) and a **fresh** target - then runs
+`prisma/seed.ts --reset --catalog-only`, the migration into both targets and
+a second (idempotent) run. All 20 checks pass, including the row-level
+digests of `wait_times`, `report_flags`, `notification_subscriptions`,
+`notification_preferences` and `users`: the reused target ends up **exactly**
+like the fresh one, and the per-airport counts match prod.
+
+- `docs/evidence/tir-339/s2-existing-target-rehearsal.json` - the passing run.
+- `docs/evidence/tir-339/s2-existing-target-rehearsal-before-seed-fix.json` -
+  the same rehearsal against the pre-fix seed: the stale preference survives
+  the reset and the prod row is swallowed (counts still equal, values wrong).
+
+### Operator steps (DevOps / board lane)
+
+No Render resource is created; the staging database stays the one the service
+already uses.
+
+1. **Confirm the target is not prod.** `DATABASE_URL` must be the staging
+   database (staging `/api/airports` answers with uuid ids, prod with
+   `apt-<code>` ids). The copy writes to `DATABASE_URL` only; the prod
+   database is read-only (`DEPLOY_DATABASE_URL`).
+2. **Census first.** `SELECT count(*) FROM wait_times;` on the staging
+   database - the reset is destructive and wipes the synthetic rows.
+3. **Empty the target** (from `packages/api`, with `DATABASE_URL` set):
+
+   ```bash
+   npx tsx prisma/seed.ts --reset --catalog-only
+   ```
+
+   Result: 51 airports, 208 checkpoints, 0 rows in every other table.
+4. **Copy prod rows** (prod is read-only here; the candidate is the write
+   target):
+
+   ```bash
+   DEPLOY_DATABASE_URL="<deploy-prod-pg>" DATABASE_URL="<staging-pg>" node ../../scripts/migrate-deploy-data.mjs
+   ```
+
+   The JSON report shows the stage counts, the per-airport counts and the
+   skip list. A second run must report `idempotentReRun: true` and write
+   nothing.
+5. **Verify**: `node scripts/parity-check.mjs --prod <prod url> --candidate
+   <staging url> --report <path>` for the HTTP-visible parity, plus the
+   per-airport `count(*)` on both databases. The HTTP parity check has no
+   endpoint for notification preferences, so compare those rows directly on
+   the staging database (the rehearsal's row digest is the reference).
+
+The copy never runs as part of a deploy: `render.yaml`'s `preDeployCommand`
+uses `--catalog-only` only, so a deploy can neither wipe the copied rows nor
+inject synthetic reports.
 
 ## Data parity (CEO condition 5 — non-negotiable)
 
@@ -290,7 +388,9 @@ Read-only probes against the live environments before the data-parity run:
 
 The candidate database must hold **only** the airport/checkpoint catalog
 before the copy, otherwise the synthetic rows survive alongside the migrated
-prod rows and the per-airport count parity gate can never pass:
+prod rows and the per-airport count parity gate can never pass. The reset
+below achieves that on the database that already exists - see "Parity copy
+into the existing staging database" above:
 
 ```bash
 cd packages/api

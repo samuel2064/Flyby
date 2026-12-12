@@ -5,6 +5,10 @@ const mocks = vi.hoisted(() => ({
   checkpointDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
   airportDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
   userDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  notificationLogDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  reportFlagDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  notificationSubscriptionDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+  notificationPreferenceDeleteMany: vi.fn().mockResolvedValue({ count: 0 }),
   waitTimeCreate: vi.fn().mockResolvedValue({}),
   waitTimeCount: vi.fn().mockResolvedValue(0),
   checkpointFindMany: vi.fn().mockResolvedValue([]),
@@ -46,6 +50,18 @@ vi.mock('@prisma/client', () => {
         deleteMany: mocks.waitTimeDeleteMany,
         count: mocks.waitTimeCount,
       }
+      reportFlag = {
+        deleteMany: mocks.reportFlagDeleteMany,
+      }
+      notificationLog = {
+        deleteMany: mocks.notificationLogDeleteMany,
+      }
+      notificationSubscription = {
+        deleteMany: mocks.notificationSubscriptionDeleteMany,
+      }
+      notificationPreference = {
+        deleteMany: mocks.notificationPreferenceDeleteMany,
+      }
     },
   }
 })
@@ -84,6 +100,10 @@ describe('Seed logic', () => {
     expect(mocks.checkpointDeleteMany).not.toHaveBeenCalled()
     expect(mocks.airportDeleteMany).not.toHaveBeenCalled()
     expect(mocks.userDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.reportFlagDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.notificationSubscriptionDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.notificationPreferenceDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.notificationLogDeleteMany).not.toHaveBeenCalled()
   })
 
   it('wipes mutable tables only when reset is requested', async () => {
@@ -93,6 +113,18 @@ describe('Seed logic', () => {
     expect(mocks.checkpointDeleteMany).toHaveBeenCalledTimes(1)
     expect(mocks.airportDeleteMany).toHaveBeenCalledTimes(1)
     expect(mocks.userDeleteMany).toHaveBeenCalledTimes(1)
+  })
+
+  // TIR-803: the parity copy writes with INSERT ... ON CONFLICT DO NOTHING,
+  // so a leftover push subscription / notification preference / user would
+  // silently swallow the prod row and break the per-table parity gate.
+  it('reset clears every data table, not only the wait times', async () => {
+    await seedMain({ reset: true })
+
+    expect(mocks.notificationLogDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.reportFlagDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationSubscriptionDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationPreferenceDeleteMany).toHaveBeenCalledTimes(1)
   })
 
   it('writes synthetic wait times only into an empty database', async () => {
@@ -142,6 +174,10 @@ describe('Seed logic', () => {
     expect(mocks.checkpointDeleteMany).toHaveBeenCalledTimes(1)
     expect(mocks.airportDeleteMany).toHaveBeenCalledTimes(1)
     expect(mocks.userDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.reportFlagDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationSubscriptionDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationPreferenceDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.notificationLogDeleteMany).toHaveBeenCalledTimes(1)
     expect(mocks.airportUpsert).toHaveBeenCalledTimes(data.airports.length)
     expect(mocks.checkpointUpsert).toHaveBeenCalledTimes(208)
     expect(mocks.waitTimeCreate).not.toHaveBeenCalled()
