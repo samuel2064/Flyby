@@ -27,6 +27,7 @@ import {
   SEVERITY_SPECS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from '../components/FreshnessBadge'
+import { ChartEmptyState } from '../components/ChartEmptyState'
 
 const STORAGE_KEY = 'flyby.selected-airport'
 
@@ -291,11 +292,18 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Accuracy over time — internal metrics chart */}
+      {/* Accuracy over time — internal metrics chart. TIR-2150: an empty
+          chart used to be drawn with a fake zero point, which reads as
+          "the accuracy is 0" instead of "no history yet". */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Accuracy Score Over Time</h3>
+        {accuracyHistory.length === 0 ? (
+          <ChartEmptyState
+            reason="No accuracy history yet. This chart fills in as the model processes crowd reports."
+          />
+        ) : (
         <ResponsiveContainer width="100%" height={250}>
-          <LineChart data={accuracyHistory.length > 0 ? accuracyHistory : [{ hour: "0:00", accuracy: 0 }]}>
+          <LineChart data={accuracyHistory}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="hour" tick={{ fontSize: 12 }} />
             <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
@@ -309,13 +317,20 @@ export default function Dashboard() {
             />
           </LineChart>
         </ResponsiveContainer>
+        )}
       </div>
 
-      {/* Processing time per checkpoint — internal metrics chart */}
+      {/* Processing time per checkpoint — internal metrics chart (TIR-2150:
+          same empty-state rule as the accuracy chart above). */}
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Processing Time per Checkpoint</h3>
+        {checkpointBars.length === 0 ? (
+          <ChartEmptyState
+            reason="No checkpoint has been processed yet. This chart fills in as the model processes crowd reports."
+          />
+        ) : (
         <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={checkpointBars.length > 0 ? checkpointBars : [{ name: "N/A", accuracy: 0, waitTime: 0 }]}>
+          <BarChart data={checkpointBars}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
             <YAxis tick={{ fontSize: 12 }} />
@@ -323,6 +338,7 @@ export default function Dashboard() {
             <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
+        )}
       </div>
 
     </div>

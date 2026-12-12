@@ -18,11 +18,19 @@ function formatTime(iso: string): string {
 // No chart library on purpose: the MVP load-time target (< 2s on 4G) does not
 // have room for one. All geometry comes from lib/chartPoints (unit-tested).
 export function WaitHistoryChart({ history, title = 'Wait time history' }: WaitHistoryChartProps) {
+  // TIR-2150: the same empty-state treatment as every other chart - the
+  // explanation says why the chart is empty and that it fills in as
+  // travelers report.
   if (!history || history.length === 0) {
     return (
-      <p className="text-xs text-slate-500" data-testid="wait-history-empty">
-        No observations in the last 4 hours yet. History builds as travelers report.
-      </p>
+      <div
+        className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center"
+        data-testid="wait-history-empty"
+      >
+        <p className="text-xs text-slate-600">
+          No observations in the last 4 hours yet. History builds as travelers report.
+        </p>
+      </div>
     )
   }
 

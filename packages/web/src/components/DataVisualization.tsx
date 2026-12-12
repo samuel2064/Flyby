@@ -21,12 +21,22 @@ export function DataVisualization({
 }: DataVisualizationProps) {
   void _options
   void _showLegend
+  // TIR-2150: an empty chart used to be a skeleton that never resolved -
+  // it looked like a chart that was still loading and never explained
+  // itself. It now says what is missing.
   if (!data || data.length === 0) {
     return (
       <div
-        className={`w-full h-full animate-pulse bg-gray-200 dark:bg-slate-600 rounded`}
+        className="w-full h-full flex items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center"
         style={{ width: typeof width === 'number' ? `${width}px` : width, height: typeof height === 'number' ? `${height}px` : height }}
-      />
+        data-testid="chart-empty-state"
+      >
+        <p className="text-xs text-slate-600">
+          {type === 'stat'
+            ? 'No values yet - this fills in as reports arrive.'
+            : 'No data points yet - this chart fills in as reports arrive.'}
+        </p>
+      </div>
     )
   }
 

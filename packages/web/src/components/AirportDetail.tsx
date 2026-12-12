@@ -23,6 +23,7 @@ import {
   SEVERITY_SPECS,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
+import { ChartEmptyState } from './ChartEmptyState'
 import { CheckpointHistory } from './CheckpointHistory'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
 import { useReportSheet } from '../contexts/ReportSheetContext'
@@ -275,6 +276,8 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                           label: `${h.hour}`,
                           bucket: h,
                         }))}
+                        emptyReason={`Need ${MIN_REPORTS_FOR_STATS}+ reports in the same hour of the day to show the busiest hour pattern.`}
+                        onReport={() => openReportSheet(code)}
                       />
                       <BarChart
                         title="By day of week"
@@ -283,6 +286,8 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                           label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
                           bucket: d,
                         }))}
+                        emptyReason={`Need ${MIN_REPORTS_FOR_STATS}+ reports on the same weekday to show day-of-week trends.`}
+                        onReport={() => openReportSheet(code)}
                       />
                     </>
                   ) : (
@@ -294,6 +299,13 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                       <p className="mt-2 text-xs text-slate-500">
                         Latest observed wait: {stats.latestWaitMinutes !== null ? formatMinutes(stats.latestWaitMinutes) : '—'}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => openReportSheet(code)}
+                        className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
+                      >
+                        Report a wait time
+                      </button>
                     </div>
                   )}
         </>
@@ -457,13 +469,36 @@ interface BarDatum {
   bucket: StatsBucket
 }
 
-function BarChart({ title, buckets }: { title: string; buckets: BarDatum[] }) {
+function BarChart({
+  title,
+  buckets,
+  emptyReason,
+  onReport,
+}: {
+  title: string
+  buckets: BarDatum[]
+  // TIR-2150: why this chart is empty, in the traveler's terms.
+  emptyReason: string
+  onReport?: () => void
+}) {
   const max = Math.max(1, ...buckets.map((b) => b.bucket.averageMinutes ?? 0))
   const AREA_PX = 128 // matches h-32
   const summaryText = buckets
     .filter((b) => b.bucket.averageMinutes !== null)
     .map((b) => `${b.label}: ${formatAverage(b.bucket.averageMinutes)}`)
     .join(', ')
+  // No bucket has a value: drawing zero-height bars would read as "the wait
+  // is 0 minutes" instead of "we do not have enough reports yet".
+  if (summaryText === '') {
+    return (
+      <ChartEmptyState
+        title={title}
+        reason={emptyReason}
+        action={onReport ? 'Report a wait time' : undefined}
+        onAction={onReport}
+      />
+    )
+  }
   return (
     <figure className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <figcaption className="text-sm font-semibold text-slate-900">{title}</figcaption>
