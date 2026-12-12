@@ -448,6 +448,19 @@ jobs:
         env:
           DATABASE_URL: file:./packages/api/prisma/dev.db
           REDIS_URL: redis://localhost:6379
+          # The deployed static site talks to a remote API origin; without
+          # this the bundle keeps relative API paths and every API call 404s.
+          VITE_API_BASE_URL: https://flyby-api.onrender.com
+      - name: Verify the web bundle points at the configured API
+        # The deployed bundle must carry the API origin it was built with -
+        # otherwise every fetch/EventSource hits the static site's own origin.
+        run: |
+          if ! grep -rq "flyby-api.onrender.com" packages/web/dist/assets; then
+            echo "the built web bundle does not contain the configured API origin"
+            ls packages/web/dist/assets || true
+            exit 1
+          fi
+          echo "web bundle carries the configured API origin"
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
