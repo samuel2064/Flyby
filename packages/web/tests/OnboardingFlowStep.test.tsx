@@ -37,7 +37,9 @@ describe("OnboardingStep (onboarding)", () => {
   });
 
   it("does not render skip button when skipAllowed is false", () => {
-    const completeStep = ONBOARDING_STEPS[5];
+    // TIR-2145: the notification-permission step was removed, so the
+    // complete step is no longer at index 5.
+    const completeStep = ONBOARDING_STEPS.find((s) => s.key === "complete")!;
     render(
       <OnboardingStep step={completeStep} onNext={vi.fn()} onSkip={vi.fn()} />,
     );

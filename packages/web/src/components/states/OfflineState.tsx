@@ -15,7 +15,7 @@ export default function OfflineState({ onRetry, queuedCount }: OfflineStateProps
         You're offline.
       </h2>
       <p className="text-slate-600 dark:text-slate-300 mb-8 max-w-lg mx-auto leading-relaxed">
-        Wait times and reports need a connection. Reports you submit will sync when you're back online.
+        Wait times and reports need a connection. Try again once you are back online.
       </p>
       {queuedCount > 0 && (
         <p className="text-sm text-amber-600 dark:text-amber-400 font-medium mb-6">

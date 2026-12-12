@@ -17,9 +17,9 @@ import { AirportDetail } from "../src/components/AirportDetail";
 //    on screen did not match the control (WCAG 2.5.3).
 //
 // The third defect the sweep found - the notify toggle naming itself
-// "Toggle notifications for SEA" while showing "Notify me" - has its
-// regression test in NotifyToggle.test.tsx, which already drives the push
-// hook.
+// "Toggle notifications for SEA" while showing "Notify me" - is gone with
+// the notify toggle itself: TIR-2145 removed the toggle because push alerts
+// are not deliverable in this release.
 
 // WCAG relative luminance and contrast ratio.
 function contrastRatio(hexA: string, hexB: string): number {

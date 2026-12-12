@@ -34,6 +34,12 @@ function formatHour(h: number): string {
  * NotificationPreferences — authenticated user's alert preference editor.
  * Wired to GET /api/notifications/preferences + PATCH (partial update).
  * Renders nothing when the user is unauthenticated (handled by Profile).
+ *
+ * TIR-2145 (P0 Finding 5): push alerts are not deliverable in this release
+ * (the built service worker has no push handler, and the app's own report
+ * route does not dispatch notifications), so the copy must not promise an
+ * alert. The settings are stored and editable, and the panel says plainly
+ * that alerts are not available yet.
  */
 export default function NotificationPreferences() {
   const { data, loading, error, refetch } = useApi<NotificationPrefs>("/api/notifications/preferences", []);
@@ -49,7 +55,7 @@ export default function NotificationPreferences() {
   if (loading && !draft) {
     return (
       <div className="bg-white rounded-lg shadow-sm p-6" aria-busy="true">
-        <h3 className="text-xl font-semibold mb-4">Notification Preferences</h3>
+        <h3 className="text-xl font-semibold mb-4">Alert settings</h3>
         <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
       </div>
     );
@@ -58,7 +64,7 @@ export default function NotificationPreferences() {
   if (error && !draft) {
     return (
       <div className="bg-white rounded-lg shadow-sm p-6">
-        <h3 className="text-xl font-semibold mb-4">Notification Preferences</h3>
+        <h3 className="text-xl font-semibold mb-4">Alert settings</h3>
         <p className="text-red-600" role="alert">{error}</p>
       </div>
     );
@@ -91,7 +97,13 @@ export default function NotificationPreferences() {
 
   return (
     <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
-      <h3 className="text-xl font-semibold mb-4">Notification Preferences</h3>
+      <h3 className="text-xl font-semibold mb-2">Alert settings</h3>
+      <p
+        className="text-sm text-slate-600 mb-4"
+        data-testid="alerts-unavailable-notice"
+      >
+        Push alerts are not available in this release. Your settings below are saved, and they will be used when alerts launch.
+      </p>
 
       <div className="space-y-6">
         {/* Threshold */}
@@ -109,7 +121,7 @@ export default function NotificationPreferences() {
             className="w-full"
             aria-label="Alert threshold in minutes"
           />
-          <p className="text-xs text-gray-500 mt-1">Alert when wait time exceeds this many minutes.</p>
+          <p className="text-xs text-gray-500 mt-1">Saved threshold for wait-time alerts.</p>
         </div>
 
         {/* Spike sensitivity */}
@@ -128,7 +140,7 @@ export default function NotificationPreferences() {
             className="w-full"
             aria-label="Spike sensitivity percent"
           />
-          <p className="text-xs text-gray-500 mt-1">Alert when wait time jumps by at least this percent vs. the previous report.</p>
+          <p className="text-xs text-gray-500 mt-1">Saved spike sensitivity for wait-time alerts.</p>
         </div>
 
         {/* Leave-now sensitivity */}
@@ -148,7 +160,7 @@ export default function NotificationPreferences() {
             aria-label="Leave-now sensitivity multiplier over historical average"
           />
           <p className="text-xs text-gray-500 mt-1">
-            Recommend departure when the current wait exceeds the 24h historical average by this multiple. Lower is more sensitive (e.g. 1.0× fires as soon as the wait is above average); higher is calmer.
+            Saved multiplier for a future leave-now hint.
           </p>
         </div>
 
@@ -169,7 +181,7 @@ export default function NotificationPreferences() {
             aria-label="Minimum minutes between notifications per airport"
           />
           <p className="text-xs text-gray-500 mt-1">
-            Minimum gap between notifications for the same airport. Lower means more frequent alerts; higher means fewer (e.g. a one-off spike won't spam you all morning).
+            Saved minimum gap between notifications for the same airport.
           </p>
         </div>
 
@@ -185,7 +197,7 @@ export default function NotificationPreferences() {
           />
           <div>
             <label htmlFor="pref-dnd" className="block text-sm font-medium">Do Not Disturb</label>
-            <p className="text-xs text-gray-500">Pause notifications during a quiet-hours window.</p>
+            <p className="text-xs text-gray-500">Saved quiet-hours window for future notifications.</p>
           </div>
         </div>
 

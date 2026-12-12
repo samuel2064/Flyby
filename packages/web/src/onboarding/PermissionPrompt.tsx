@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react'
 import type { PermissionPromptProps } from './types'
 import {
   requestLocationPermission,
-  requestNotificationPermission,
   type PermissionOutcome,
 } from './permissions'
 
@@ -16,20 +15,11 @@ const LOCATION_ILLUSTRATION = (
 // How long the outcome stays on screen before the onboarding moves on.
 const OUTCOME_VISIBLE_MS = 1200
 
-const NOTIFICATION_ILLUSTRATION = (
-  <svg aria-hidden="true" className="h-16 w-16 mx-auto text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M13.73 21a2 2 0 01-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-)
-
 export default function PermissionPrompt({
-  type,
   onAllow,
   onDeny,
 }: PermissionPromptProps) {
   const [status, setStatus] = useState<'default' | 'requesting' | PermissionOutcome>('default')
-  const isLocation = type === 'location'
   // The outcome has to be on screen before the flow moves on, otherwise the
   // traveler never learns what the browser actually answered.
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -40,15 +30,14 @@ export default function PermissionPrompt({
     }
   }, [])
 
-  const illustration = isLocation ? LOCATION_ILLUSTRATION : NOTIFICATION_ILLUSTRATION
-  const headline = isLocation ? 'Find your nearest airport.' : 'Get alerted when waits spike.'
+  const illustration = LOCATION_ILLUSTRATION
+  const headline = 'Find your nearest airport.'
   // The location promise used to point at a Settings screen the app does not
   // have. The browser's site settings is where a traveler really can change
   // it, so that is where the copy points.
-  const subhead = isLocation
-    ? 'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.'
-    : "We'll notify you when a saved checkpoint's wait time jumps above your threshold. You can change this anytime in your browser’s site settings."
-  const primaryLabel = isLocation ? 'Allow Location' : 'Allow Alerts'
+  const subhead =
+    'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.'
+  const primaryLabel = 'Allow Location'
   const secondaryLabel = 'Not Now'
 
   // Ask the browser for the permission, then say what actually happened. A
@@ -56,9 +45,7 @@ export default function PermissionPrompt({
   const handleAllow = async () => {
     if (status === 'requesting') return
     setStatus('requesting')
-    const outcome = isLocation
-      ? await requestLocationPermission()
-      : await requestNotificationPermission()
+    const outcome = await requestLocationPermission()
     setStatus(outcome)
     advanceTimer.current = setTimeout(onAllow, OUTCOME_VISIBLE_MS)
   }
@@ -97,10 +84,8 @@ export default function PermissionPrompt({
           className={`w-full bg-gradient-to-r from-brand-600 to-brand-700 text-white px-8 py-4 rounded-xl font-semibold hover:from-brand-700 hover:to-brand-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 min-h-[48px] disabled:bg-none disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300 ${status === 'granted' ? 'ring-2 ring-green-500' : ''}`}
           aria-label={
             status === 'requesting'
-              ? `Requesting… ${isLocation ? 'allow location access' : 'allow push notifications for wait-time alerts'}`
-              : isLocation
-                ? 'Allow location access'
-                : 'Allow Alerts, allow push notifications for wait-time alerts'
+              ? 'Requesting… allow location access'
+              : 'Allow location access'
           }
         >
           {status === 'requesting' ? 'Requesting…' : primaryLabel}
@@ -109,7 +94,7 @@ export default function PermissionPrompt({
           type="button"
           onClick={handleDeny}
           className={`w-full text-sm text-slate-500 dark:text-slate-400 underline hover:no-underline px-8 py-3 rounded-xl min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 ${status === 'denied' ? 'opacity-100' : ''}`}
-          aria-label={isLocation ? 'Not now, continue without location' : 'Not now, continue without alerts'}
+          aria-label="Not now, continue without location"
         >
           {secondaryLabel}
         </button>
@@ -123,17 +108,11 @@ export default function PermissionPrompt({
         aria-live="polite"
       >
         {status === 'granted'
-          ? isLocation
-            ? 'Location access granted'
-            : 'Notifications enabled'
+          ? 'Location access granted'
           : status === 'denied'
-            ? isLocation
-              ? 'Location access denied'
-              : 'Notifications disabled'
+            ? 'Location access denied'
             : status === 'unavailable'
-              ? isLocation
-                ? 'This browser will not share your location - you can still search for airports by name.'
-                : 'This browser cannot show alerts - you can still see wait times while Flyby is open.'
+              ? 'This browser will not share your location - you can still search for airports by name.'
               : ''}
       </p>
     </section>

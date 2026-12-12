@@ -10,7 +10,6 @@ import Signup from "../src/pages/Signup";
 import Login from "../src/pages/Login";
 import Search from "../src/pages/Search";
 import { ReportSheet } from "../src/components/ReportSheet";
-import { SubscriptionCheckout } from "../src/components/SubscriptionCheckout";
 import ApiUnavailableState from "../src/components/states/ApiUnavailableState";
 import EmptyState from "../src/components/states/EmptyState";
 import MalformedResponseState from "../src/components/states/MalformedResponseState";
@@ -224,15 +223,6 @@ describe("TIR-1946: disabled CTAs paint an explicit label colour", () => {
     expect(cls).not.toMatch(/disabled:opacity-/);
     expect(cls).toContain("disabled:bg-slate-200");
     expect(cls).toContain("disabled:text-slate-700");
-  });
-
-  it("keeps the subscription pay button label readable while it is processing", () => {
-    render(<SubscriptionCheckout onSubmit={vi.fn()} isLoading />);
-    const cls = classOf(screen.getByRole("button", { name: /Processing/ }));
-
-    expect(cls).not.toMatch(/opacity-/);
-    expect(cls).toContain("bg-slate-300");
-    expect(cls).toContain("text-slate-700");
   });
 
   it("keeps the disabled label above 4.5:1 in light and dark mode", () => {

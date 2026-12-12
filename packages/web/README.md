@@ -18,24 +18,24 @@ The API base URL defaults to same-origin relative paths (Vite dev proxy → `loc
 
 | Route | Screen | Purpose |
 | --- | --- | --- |
-| `/` | `components/PublicDashboard.tsx` | Live wait-time dashboard across all airports (stats-first surface) |
+| `/` | `components/PublicDashboard.tsx` | Dashboard across all airports (stats-first surface, every reading shows its observation age) |
 | `/search` | `pages/Search.tsx` + `components/AirportSearch.tsx` | Airport search with text + geolocation ("near me"), debounced |
 | `/airports/:code` | `components/AirportDetail.tsx` | Airport overview: checkpoints cards with latest wait, stats drill page (`/airport/:code` aliases here) |
 | `/checkpoint/:id` | `pages/Checkpoint.tsx` | Checkpoint detail: current wait, history, hourly forecast with confidence + best-time chips |
-| `/dashboard` | `pages/Dashboard.tsx` (protected) | Signed-in alerts dashboard: live SSE updates, notify toggles, per-airport subscriptions |
+| `/dashboard` | `pages/Dashboard.tsx` (protected) | Signed-in dashboard: SSE updates and the signed-in checkpoint list |
 | `/profile` | `pages/Profile.tsx` (protected) | Notification preferences editor: DND hours, threshold, spike sensitivity, leave-now multiplier, cooldown |
 | `/login`, `/signup` | `pages/Login.tsx`, `pages/Signup.tsx` | JWT auth (`contexts/AuthContext.tsx`, guarded by `components/ProtectedRoute.tsx`) |
 | `*` | `pages/NotFound.tsx` | 404 with back-to-home |
 
-First-visit onboarding (`src/onboarding/`: tutorial carousel, notification permission prompt, airport selector) gates the app until completed or skipped (`flyby.onboarding.complete` in localStorage).
+First-visit onboarding (`src/onboarding/`: tutorial carousel, location permission prompt, airport selector) gates the app until completed or skipped (`flyby.onboarding.complete` in localStorage).
 
 ## Component map (src/components/)
 
-- **Core surfaces**: `PublicDashboard` (home), `AirportDetail`, `AirportSearch`, `DataVisualization`, `WaitTimeCard`, `FilterBar`, `FeatureCard`/`FeatureHighlight`/`InfoSection`/`ActionButton` (marketing/landing atoms)
+- **Core surfaces**: `PublicDashboard` (home), `AirportDetail`, `AirportSearch`, `DataVisualization`, `FilterBar`, `FeatureCard`/`FeatureHighlight`/`InfoSection`/`ActionButton` (marketing/landing atoms)
 - **Reporting flow**: `ReportSheet` (+ `contexts/ReportSheetContext.tsx`) and `ReportModal` — Standard / TSA PreCheck / CLEAR lane choice (`lib/lane.ts`), minute chips + custom input, offline-safe submission via `lib/reportCheckpoint.ts`
 - **States**: `LoadingState`, `ErrorState`, `EmptyState`, `OfflineStatus`, `Skeleton` (cold-start skeletons), and `components/states/` (offline, network error, API unavailable, rate limited with countdown, malformed response, no checkpoints, no reports, permission denied) — every screen fails honestly, no fabricated data
-- **Notifications**: `NotifyToggle`, `NotificationPreferences`, `PremiumComparison`, `SubscriptionCheckout`
-- **Settings**: `SettingsScreen`, `ErrorBoundary` (catch-all crash protection)
+- **Alert settings**: `NotificationPreferences` (the saved threshold/spike/cooldown sliders; push alerts are not deliverable in this release, so the UI says so)
+- **Crash protection**: `ErrorBoundary` (catch-all crash protection)
 
 ## Data layer (src/api/, src/hooks/, src/lib/)
 

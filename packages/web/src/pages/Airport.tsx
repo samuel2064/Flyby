@@ -15,7 +15,6 @@ import {
 } from "../lib/dashboard";
 import { FreshnessBadge } from "../components/FreshnessBadge";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
-import NotifyToggle from "../components/NotifyToggle";
 import { CheckpointHistory } from "../components/CheckpointHistory";
 import { useReportSheet } from "../contexts/ReportSheetContext";
 
@@ -253,7 +252,6 @@ export default function Airport() {
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold">{data.name}</h2>
           <div className="flex items-center gap-2">
-            <NotifyToggle airportId={data.id} airportCode={data.code} />
             {sseStatus === "open" && !isPolling && (
               <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse inline-block" /> Live

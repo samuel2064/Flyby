@@ -3,7 +3,6 @@ export type OnboardingStepKey =
   | 'airport-permission'
   | 'checkpoint-selection'
   | 'reporting-tutorial'
-  | 'notification-permission'
   | 'complete'
 
 export interface OnboardingStepConfig {
@@ -52,14 +51,6 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
     skipAllowed: true,
   },
   {
-    key: 'notification-permission',
-    title: 'Get alerted when waits spike.',
-    subhead: "We'll notify you when a saved checkpoint's wait time jumps above your threshold.",
-    primaryCta: 'Allow Alerts',
-    secondaryCta: 'Not Now',
-    skipAllowed: true,
-  },
-  {
     key: 'complete',
     title: "You're all set.",
     subhead: 'Your airport wait times are one tap away.',
@@ -89,7 +80,10 @@ export interface AirportSelectorProps {
 }
 
 export interface PermissionPromptProps {
-  type: 'location' | 'notification'
+  // TIR-2145 (P0 Finding 5): the notification-permission onboarding step is
+  // gone - push alerts are not deliverable in this release, so asking for
+  // the permission would only collect a subscription the app cannot use.
+  type: 'location'
   onAllow: () => void
   onDeny: () => void
 }

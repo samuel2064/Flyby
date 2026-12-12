@@ -21,16 +21,18 @@ describe("PermissionPrompt", () => {
     expect(screen.getByRole("button", { name: /Not now, continue without location/ })).toBeTruthy();
   });
 
-  it("renders notification permission prompt", () => {
+  // TIR-2145 (P0 Finding 5): there is no notification prompt left to ask
+  // for a permission the app cannot use - push alerts are not deliverable.
+  it("no longer asks for a notification permission", () => {
     render(
       <PermissionPrompt
-        type="notification"
+        type="location"
         onAllow={vi.fn()}
         onDeny={vi.fn()}
       />,
     );
-    expect(screen.getByText("Get alerted when waits spike.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /allow push notifications for wait-time alerts/i })).toBeTruthy();
+    expect(screen.queryByText("Get alerted when waits spike.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /allow push notifications/i })).toBeNull();
   });
 
   // The old copy pointed at a Settings screen the app does not have.
@@ -100,22 +102,6 @@ describe("PermissionPrompt", () => {
       ).toBeTruthy();
     });
     expect(screen.queryByText("Location access granted")).toBeNull();
-  });
-
-  it("never claims notifications are enabled when the browser cannot ask", async () => {
-    vi.stubGlobal("Notification", undefined);
-    render(
-      <PermissionPrompt type="notification" onAllow={vi.fn()} onDeny={vi.fn()} />,
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /allow push notifications/i }),
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText(/This browser cannot show alerts/)).toBeTruthy();
-    });
-    expect(screen.queryByText("Notifications enabled")).toBeNull();
   });
 
   it("calls onDeny when Not Now button clicked", () => {

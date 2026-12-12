@@ -207,7 +207,7 @@ export default function Home() {
     <div>
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-2xl font-bold">Live Wait Times</h2>
+          <h2 className="text-2xl font-bold">Current wait times</h2>
           <button
             onClick={() => {
               const code = filtered[0]?.code ?? ''
