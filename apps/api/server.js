@@ -1656,10 +1656,12 @@ function computeForecast(timezone, waitTimes, horizon) {
     sampleCount === 0 ? null : Math.round((totalSum / sampleCount) * 10) / 10;
 
   if (sampleCount < MIN_REPORTS_FOR_STATS) {
+    // TIR-2147: the historical average is a statistic - suppressed below the
+    // 5-report minimum. Live consensus readings stay (current observations).
     return {
       timezone: tz,
       sampleCount,
-      overallAverageMinutes,
+      overallAverageMinutes: null,
       currentConsensusMinutes,
       liveConsensusMinutes,
       predictions: [],
@@ -2020,11 +2022,10 @@ function bucketStats(minutes) {
 
 const DOW_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-function suppressPercentiles(stats) {
-  return { ...stats, p50Minutes: null, p90Minutes: null };
-}
-
-function suppressPatterns(stats) {
+// TIR-2147 P0 Finding 4: below MIN_REPORTS_FOR_STATS every aggregate
+// statistic (average, p50, p90, hour/day patterns) is suppressed - only the
+// raw latest observation plus its timestamp/age and the sample count remain.
+function suppressStats(stats) {
   return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
 }
 
@@ -2039,17 +2040,23 @@ function localWeekdayFormatter(timezone) {
 // Pure aggregation core (exported for unit tests): reports are
 // { minutes, reportedAt } and are bucketed by the airport's local wall clock.
 // Buckets with no reports return null stats and sampleSize 0 - never errors.
-function computeWaitStats(timezone, reports) {
+function computeWaitStats(timezone, reports, now = Date.now()) {
   const tz = timezone || 'UTC';
   const hourFmt = localHourFormatter(tz);
   const weekdayFmt = localWeekdayFormatter(tz);
   const byHour = Array.from({ length: 24 }, () => []);
   const byDay = Array.from({ length: 7 }, () => []);
   const all = [];
+  let latestReportedAtMs = null;
+  let latestWaitMinutes = null;
   for (const report of reports || []) {
     const at = report.reportedAt instanceof Date ? report.reportedAt : new Date(report.reportedAt);
     if (!Number.isFinite(at.getTime())) continue;
     all.push(report.minutes);
+    if (latestReportedAtMs === null || at.getTime() > latestReportedAtMs) {
+      latestReportedAtMs = at.getTime();
+      latestWaitMinutes = report.minutes;
+    }
     byHour[localHourOf(at, hourFmt)].push(report.minutes);
     const dayIndex = DOW_INDEX[weekdayFmt.format(at)];
     byDay[dayIndex === undefined ? at.getUTCDay() : dayIndex].push(report.minutes);
@@ -2058,14 +2065,18 @@ function computeWaitStats(timezone, reports) {
   return {
     timezone: tz,
     sampleSize: all.length,
-    overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
+    latestWaitMinutes,
+    latestReportedAt: latestReportedAtMs === null ? null : new Date(latestReportedAtMs).toISOString(),
+    reportAgeMinutes:
+      latestReportedAtMs === null ? null : Math.max(0, Math.round((now - latestReportedAtMs) / 60000)),
+    overall: enough ? bucketStats(all) : suppressStats(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
   };
 }
@@ -2101,7 +2112,7 @@ app.get('/api/airports/:code/wait-stats', async (req, res) => {
   const payload = {
     airport: airport.code,
     airportName: airport.name,
-    ...computeWaitStats(airport.timezone, reports),
+    ...computeWaitStats(airport.timezone, reports, now),
     generatedAt: new Date(now).toISOString(),
     cacheTtlSeconds: Math.round(WAIT_STATS_CACHE_TTL_MS / 1000),
   };
@@ -2155,17 +2166,21 @@ function computeWaitTimesSummary(now, reports) {
       direction =
         delta >= TREND_THRESHOLD_MINUTES ? 'up' : delta <= -TREND_THRESHOLD_MINUTES ? 'down' : 'flat';
     }
+    // TIR-2147 P0 Finding 4: trend statistics are suppressed below the
+    // 5-report minimum; the raw latest observation + timestamp/age/count stay.
+    const enough = rows.length >= MIN_REPORTS_FOR_STATS;
     return {
       airport: airport.code,
       airportName: airport.name,
       timezone: airport.timezone || 'UTC',
       latestWaitMinutes: latest ? latest.minutes : null,
       latestReportedAt: latest ? latest.at.toISOString() : null,
+      reportAgeMinutes: latest ? Math.max(0, Math.round((now - latest.at.getTime()) / 60000)) : null,
       sampleSize: rows.length,
       trend: {
-        direction,
-        currentAverageMinutes,
-        previousAverageMinutes,
+        direction: enough ? direction : null,
+        currentAverageMinutes: enough ? currentAverageMinutes : null,
+        previousAverageMinutes: enough ? previousAverageMinutes : null,
         currentSampleSize: current.length,
         previousSampleSize: previous.length,
         windowHours: TREND_WINDOW_MS / (60 * 60 * 1000),
