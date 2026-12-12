@@ -240,7 +240,10 @@ export class VerifyingSink implements MigrationSink {
           `user ${user.email} exists in the target with id ${existing.id}; the copy keeps the existing row`,
         );
       }
-      this.expectedUsers.set(user.email, user);
+      // The copy keeps the existing row, so the expected row carries the id
+      // the target really holds - otherwise the digest would differ from the
+      // target while the copy is in fact identical.
+      this.expectedUsers.set(user.email, { ...user, id: existing.id });
     }
     return { ids, inserted: 0 };
   }
@@ -547,7 +550,20 @@ export class PgParityTargetReader implements ParityTargetReader {
   }
 }
 
-function expectedDigest(rows: ReturnType<VerifyingSink["expectedRows"]>): Record<ParityTable, string> {
+/**
+ * Digest of the prod accounts, on both sides.
+ *
+ * Only the prod accounts take part: a compat identity is copied as a stub row
+ * whose display name the live compat layer owns, and an account that exists
+ * only in the target is reported in the notes instead of being compared. The
+ * ids are the ones the target really holds (see VerifyingSink.ensureUsers),
+ * so a prod account that lives under a different id in the target does not
+ * make the digests differ while the copy is in fact identical.
+ */
+function expectedDigest(
+  rows: ReturnType<VerifyingSink["expectedRows"]>,
+  prodEmails: Set<string>,
+): Record<ParityTable, string> {
   return {
     wait_times: digestOf(
       rows.waitTimes.map((row) =>
@@ -591,12 +607,14 @@ function expectedDigest(rows: ReturnType<VerifyingSink["expectedRows"]>): Record
     ),
     // The copy imports every user as a non-premium account.
     users: digestOf(
-      rows.users.map((row) => [row.id, row.email, row.displayName ?? "", "false"].join("|")),
+      rows.users
+        .filter((row) => prodEmails.has(row.email))
+        .map((row) => [row.id, row.email, row.displayName ?? "", "false"].join("|")),
     ),
   };
 }
 
-function actualDigest(state: ParityTargetState): Record<ParityTable, string> {
+function actualDigest(state: ParityTargetState, prodEmails: Set<string>): Record<ParityTable, string> {
   return {
     wait_times: digestOf(
       state.waitTimes.map((row) =>
@@ -639,7 +657,9 @@ function actualDigest(state: ParityTargetState): Record<ParityTable, string> {
       ),
     ),
     users: digestOf(
-      state.users.map((row) => [row.id, row.email, row.displayName ?? "", String(row.isPremium)].join("|")),
+      state.users
+        .filter((row) => prodEmails.has(row.email))
+        .map((row) => [row.id, row.email, row.displayName ?? "", String(row.isPremium)].join("|")),
     ),
   };
 }
@@ -663,10 +683,12 @@ export async function verifyDeployParity(
   // Prod users are imported as non-loginable accounts: their display name and
   // premium flag have to survive the copy.
   const prodUsers = await reader.readUsers();
+  const prodEmails = new Set<string>();
   for (const row of prodUsers) {
     const mapped = mapDeployUser(row);
     const expectedUser = mapped.value;
     if (expectedUser === null) continue;
+    prodEmails.add(expectedUser.email);
     const actual = state.users.find((candidate) => candidate.email === expectedUser.email);
     if (!actual) {
       sink.differences.push({
@@ -803,7 +825,10 @@ export async function verifyDeployParity(
     checkpoints: state.checkpoints.length,
   };
 
-  const digest = { expected: expectedDigest(expectedRows), actual: actualDigest(state) };
+  const digest = {
+    expected: expectedDigest(expectedRows, prodEmails),
+    actual: actualDigest(state, prodEmails),
+  };
 
   return {
     parity: sink.differences.length === 0,

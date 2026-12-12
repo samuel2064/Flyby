@@ -415,6 +415,40 @@ describe("row-level parity gate", () => {
     ).toBe(true);
   });
 
+  it("keeps the digests equal when the target holds an account prod does not have", async () => {
+    const reader = sourceFixture(FULL_FIXTURE);
+    const state = targetState(await migratedState(reader));
+    state.users.push({
+      id: "tester-1",
+      email: "tester@example.com",
+      displayName: "Tester",
+      isPremium: false,
+    });
+
+    const result = await verifyDeployParity(reader, targetReader(state));
+
+    // An account that exists only in the target is reported, not compared.
+    expect(result.parity).toBe(true);
+    expect(result.differences).toEqual([]);
+    expect(result.digest.expected).toEqual(result.digest.actual);
+    expect(result.notes.some((note) => note.includes("not prod rows"))).toBe(true);
+  });
+
+  it("keeps the digests equal when a prod account lives under a different id in the target", async () => {
+    const reader = sourceFixture(FULL_FIXTURE);
+    const state = targetState(await migratedState(reader));
+    const prod = state.users.find((row) => row.email === "traveler@example.com")!;
+    prod.id = "existing-user-id";
+
+    const result = await verifyDeployParity(reader, targetReader(state));
+
+    // The copy keeps the existing row, so the expected row carries its id.
+    expect(result.parity).toBe(true);
+    expect(result.differences).toEqual([]);
+    expect(result.digest.expected).toEqual(result.digest.actual);
+    expect(result.notes.some((note) => note.includes("the copy keeps the existing row"))).toBe(true);
+  });
+
   it("keeps the target SQL on the real monorepo tables", () => {
     const all = [
       TARGET_AIRPORTS_SQL,
