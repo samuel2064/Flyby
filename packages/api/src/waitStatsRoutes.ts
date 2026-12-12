@@ -62,7 +62,7 @@ export const getAirportWaitStats = async (req: Request, res: Response) => {
     const payload = {
       airport: airport.code,
       airportName: airport.name,
-      ...computeWaitStats(airport.timezone, reports),
+      ...computeWaitStats(airport.timezone, reports, now),
       generatedAt: new Date(now).toISOString(),
       cacheTtlSeconds: Math.round(WAIT_STATS_CACHE_TTL_MS / 1000),
     };

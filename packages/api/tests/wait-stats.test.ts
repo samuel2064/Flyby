@@ -116,8 +116,10 @@ describe("computeWaitStats", () => {
     ]);
     expect(stats.sampleSize).toBe(3);
     expect(stats.latestReportedAt).toBe(new Date(now - 30 * 60 * 1000).toISOString());
-    expect(stats.overall.averageMinutes).toBe(23.3);
-    // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
+    expect(stats.reportAgeMinutes).toBe(30);
+    // Below the 5-report minimum, ALL statistics are suppressed (TIR-2147
+    // P0 Finding 4) - only sampleSize/timestamp/age remain.
+    expect(stats.overall.averageMinutes).toBeNull();
     expect(stats.overall.p50Minutes).toBeNull();
     expect(stats.overall.p90Minutes).toBeNull();
     expect(stats.byHourOfDay).toHaveLength(24);
@@ -189,7 +191,11 @@ describe("computeWaitTimesSummary", () => {
     expect(a.sampleSize).toBe(2);
     expect(a.latestWaitMinutes).toBe(40);
     expect(a.latestReportedAt).not.toBeNull();
-    expect(a.trend.direction).toBe("up"); // 40 now vs 10 before; +30 >= threshold
+    expect(a.reportAgeMinutes).toBe(30);
+    // Below the 5-report minimum, trend statistics are suppressed (TIR-2147).
+    expect(a.trend.direction).toBeNull();
+    expect(a.trend.currentAverageMinutes).toBeNull();
+    expect(a.trend.previousAverageMinutes).toBeNull();
     expect(a.trend.currentSampleSize).toBe(1);
     expect(a.trend.previousSampleSize).toBe(1);
     expect(a.trend.windowHours).toBe(3);
@@ -199,6 +205,24 @@ describe("computeWaitTimesSummary", () => {
     expect(b.trend.direction).toBeNull();
     expect(trend.airportCount).toBe(2);
     expect(trend.airportsWithData).toBe(1);
+  });
+
+  it("reports trend statistics at the 5-report minimum with report age (TIR-2147)", () => {
+    const now = Date.now();
+    const reports = [
+      { minutes: 40, reportedAt: new Date(now - 30 * 60 * 1000) },
+      { minutes: 42, reportedAt: new Date(now - 45 * 60 * 1000) },
+      { minutes: 38, reportedAt: new Date(now - 60 * 60 * 1000) },
+      { minutes: 41, reportedAt: new Date(now - 90 * 60 * 1000) },
+      { minutes: 10, reportedAt: new Date(now - TREND_WINDOW_MS - 30 * 60 * 1000) },
+    ];
+    const trend = computeWaitTimesSummary(now, airports, new Map([["AAA", reports]]));
+    const a = trend.airports.find((x) => x.airport === "AAA")!;
+    expect(a.sampleSize).toBe(5);
+    expect(a.reportAgeMinutes).toBe(30);
+    expect(a.trend.direction).toBe("up");
+    expect(a.trend.currentAverageMinutes).toBe(40.3);
+    expect(a.trend.previousAverageMinutes).toBe(10);
   });
 
   it("returns null trend when either window has no reports", () => {
@@ -232,8 +256,9 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.airport).toBe(WS_CODE);
     expect(body.sampleSize).toBe(3);
     expect(body.latestReportedAt).not.toBeNull();
-    expect(body.overall.averageMinutes).toBe(23.3);
-    // Below the 5-report minimum, percentiles are suppressed (P0 Finding 3).
+    expect(typeof body.reportAgeMinutes).toBe("number");
+    // Below the 5-report minimum, ALL statistics are suppressed (TIR-2147).
+    expect(body.overall.averageMinutes).toBeNull();
     expect(body.overall.p50Minutes).toBeNull();
     expect(body.overall.p90Minutes).toBeNull();
     expect(body.byHourOfDay).toHaveLength(24);
@@ -294,7 +319,8 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
 
     const res2 = await request(app).get(`/api/airports/${WS_CODE}/wait-stats`);
     expect(res2.body.sampleSize).toBe(2, "flag-hidden report must leave the math immediately");
-    expect(res2.body.overall.averageMinutes).toBe(15); // (10+20)/2 after cache invalidation
+    // 2 reports is below the 5-report minimum: statistics stay suppressed.
+    expect(res2.body.overall.averageMinutes).toBeNull();
   });
 });
 

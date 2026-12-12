@@ -652,10 +652,14 @@ function computeForecast(
     sampleCount === 0 ? null : Math.round((totalSum / sampleCount) * 10) / 10;
 
   if (sampleCount < MIN_REPORTS_FOR_STATS) {
+    // TIR-2147 P0 Finding 4: the historical average is a statistic and is
+    // suppressed below the 5-report minimum (predictions/bestHours are too).
+    // Live consensus readings stay - they are current observations, not
+    // aggregate patterns.
     return {
       timezone,
       sampleCount,
-      overallAverageMinutes,
+      overallAverageMinutes: null,
       currentConsensusMinutes,
       liveConsensusMinutes,
       predictions: [],

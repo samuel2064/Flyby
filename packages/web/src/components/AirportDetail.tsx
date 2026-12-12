@@ -292,7 +292,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                         Percentile charts require at least {MIN_REPORTS_FOR_STATS} reports. This airport has {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
                       </p>
                       <p className="mt-2 text-xs text-slate-500">
-                        Latest observed wait: {stats.overall.averageMinutes !== null ? formatMinutes(stats.overall.averageMinutes) : '—'}
+                        Latest observed wait: {stats.latestWaitMinutes !== null ? formatMinutes(stats.latestWaitMinutes) : '—'}
                       </p>
                     </div>
                   )}
