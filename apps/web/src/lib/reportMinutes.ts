@@ -53,8 +53,18 @@ export function resolveCustomMinutes(raw: string): CustomMinutesResult {
 
 // The value that would actually be submitted for the sheet: the custom entry
 // when it is usable, otherwise the selected preset.
-export function submittedMinutes(customMinutes: string, presetMinutes: number): number {
+//
+// A null preset means the traveler has not picked one yet, so nothing is
+// reported until they do (TIR-2019 / TIR-2017). A custom field that holds an
+// unreadable value blocks the report instead of falling back to a preset the
+// traveler did not choose: there is no path that reports a number the
+// traveler did not pick.
+export function submittedMinutes(
+  customMinutes: string,
+  presetMinutes: number | null,
+): number | null {
   const resolved = resolveCustomMinutes(customMinutes)
   if (resolved.minutes !== null) return resolved.minutes
+  if (customMinutes.trim() !== '') return null
   return presetMinutes
 }

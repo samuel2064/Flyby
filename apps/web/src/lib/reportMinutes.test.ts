@@ -52,4 +52,23 @@ describe('submittedMinutes', () => {
     expect(submittedMinutes('999', 15)).toBe(MAX_CUSTOM_MINUTES)
     expect(submittedMinutes('0', 15)).toBe(MIN_CUSTOM_MINUTES)
   })
+
+  it('reports nothing while no wait time has been picked', () => {
+    // TIR-2019 / TIR-2017: with no preset picked and an empty custom field
+    // there is no value to report - the sheet must not fall back to a
+    // default.
+    expect(submittedMinutes('', null)).toBeNull()
+  })
+
+  it('reports the custom value even when no preset was picked', () => {
+    expect(submittedMinutes('75', null)).toBe(75)
+  })
+
+  it('reports nothing for an unreadable custom value', () => {
+    // The field says one thing and the report must say the same thing: an
+    // unreadable value blocks the report instead of falling back to a preset
+    // the traveler did not pick.
+    expect(submittedMinutes('abc', 15)).toBeNull()
+    expect(submittedMinutes('abc', null)).toBeNull()
+  })
 })
