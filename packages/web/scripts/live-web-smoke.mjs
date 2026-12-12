@@ -14,8 +14,8 @@
  *  - the airport surface is a checkpoint LINK list, not <article> cards
  *  - the report sheet's wait presets are role="radio" buttons
  *  - the custom-minutes input rejects out-of-range values (it does not clamp)
- *  - the app boots behind an onboarding gate, so the smoke seeds the
- *    completion flag before the first paint
+ *  - the app boots behind an onboarding gate, so the smoke clicks Skip when
+ *    the gate is visible before asserting the dashboard contract
  *
  * Design rules (both directions matter):
  *  - Real failures MUST fail the job (a broken PWA is not launch-quality).
@@ -49,6 +49,7 @@ export const DEFAULT_ATTEMPT_DELAY_MS = 45_000;
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const ONBOARDING_STORAGE_KEY = "flyby.onboarding.complete";
 export const REPORT_ROUTE = "**/api/wait-times/report";
+export const HISTORY_ROUTE = "**/api/checkpoints/*/history*";
 export const DASHBOARD_ROW_SELECTOR = '[data-testid="dashboard-list"] li button';
 export const EMPTY_STATE_PATTERNS = {
   airports: /No airports match|No live wait reports/i,
@@ -123,6 +124,35 @@ export function classifyCheckpointSurface({
     state: "blank",
     resolved: false,
     detail: "no rows and no honest empty/error state",
+  };
+}
+
+export function classifyHistorySurface({
+  chart = false,
+  empty = false,
+  error = false,
+  offline = false,
+  loading = false,
+} = {}) {
+  if (loading) {
+    return { state: "loading", resolved: false, detail: "history is still loading" };
+  }
+  if (chart) {
+    return { state: "chart", resolved: true, detail: "history chart rendered" };
+  }
+  if (empty) {
+    return { state: "empty", resolved: true, detail: "honest empty history state" };
+  }
+  if (error) {
+    return { state: "error", resolved: true, detail: "honest history error state" };
+  }
+  if (offline) {
+    return { state: "offline", resolved: true, detail: "honest history offline state" };
+  }
+  return {
+    state: "blank",
+    resolved: false,
+    detail: "history has no terminal state",
   };
 }
 
@@ -344,6 +374,23 @@ async function loadChromium(deps = {}) {
   return chromium;
 }
 
+async function dismissOnboardingIfVisible(page, config) {
+  const skip = page.getByRole("button", { name: "Skip onboarding", exact: true }).first();
+  const dashboard = page.locator("#dashboard-filter");
+  const marker = await Promise.any([
+    skip.waitFor({ state: "visible", timeout: Math.min(config.timeoutMs, 10_000) }).then(() => "skip"),
+    dashboard.waitFor({ state: "visible", timeout: Math.min(config.timeoutMs, 10_000) }).then(() => "dashboard"),
+  ]).catch(() => "unknown");
+  if (marker !== "skip") return false;
+  await skip.click();
+  await page.waitForFunction(
+    (key) => window.localStorage.getItem(key) === "true",
+    ONBOARDING_STORAGE_KEY,
+    { timeout: config.timeoutMs },
+  );
+  return true;
+}
+
 async function bodyText(page) {
   return (await page.locator("body").innerText()) || "";
 }
@@ -464,6 +511,87 @@ async function checkAirportDetail(page, config, code = "ATL") {
     ok: classification.resolved,
     detail: `${code} detail ${classification.state}: ${classification.detail}`,
     classification,
+  };
+}
+
+async function readHistoryState(page) {
+  return classifyHistorySurface({
+    chart: (await page.getByTestId("wait-history-chart").count()) > 0,
+    empty: (await page.getByTestId("wait-history-empty").count()) > 0,
+    error: (await page.getByTestId("wait-history-error").count()) > 0,
+    offline: (await page.getByTestId("wait-history-offline").count()) > 0,
+    loading: (await page.getByTestId("wait-history-loading").count()) > 0,
+  });
+}
+
+async function checkCheckpointHistory(page, config) {
+  await page.goto(`${config.url}/airports/ATL`, {
+    waitUntil: "domcontentloaded",
+    timeout: config.timeoutMs,
+  });
+  await page.waitForSelector("#detail-heading", { state: "visible", timeout: config.timeoutMs });
+  const expander = page.getByRole("button", { name: "4-hour history", exact: true }).first();
+  if ((await expander.count()) === 0) {
+    return {
+      ok: true,
+      skipped: true,
+      detail: "airport has no checkpoints; the history expander is not applicable",
+    };
+  }
+
+  await expander.click();
+  await page.waitForFunction(
+    () =>
+      ["wait-history-chart", "wait-history-empty", "wait-history-error", "wait-history-offline"].some(
+        (testId) => document.querySelector(`[data-testid="${testId}"]`),
+      ),
+    undefined,
+    { timeout: config.timeoutMs },
+  );
+  const normal = await readHistoryState(page);
+  if (!normal.resolved) {
+    return { ok: false, detail: `history ${normal.state}: ${normal.detail}` };
+  }
+  if ((await page.getByTestId("wait-history-loading").count()) > 0) {
+    return { ok: false, detail: "history loading skeleton lingered after a terminal state" };
+  }
+  if ((await page.getByRole("button", { name: "Hide history", exact: true }).count()) === 0) {
+    return { ok: false, detail: "history expander did not switch to the Hide history label" };
+  }
+
+  if (normal.state !== "error") {
+    await page.getByRole("button", { name: "Hide history", exact: true }).first().click();
+    await page.route(HISTORY_ROUTE, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: { history: "invalid", reportCount: "invalid" } }),
+      });
+    });
+    try {
+      await expander.click();
+      await page.getByTestId("wait-history-error").waitFor({ state: "visible", timeout: config.timeoutMs });
+    } finally {
+      await page.unroute(HISTORY_ROUTE);
+    }
+  }
+
+  await page.getByRole("button", { name: "Hide history", exact: true }).first().click();
+  await page.context().setOffline(true);
+  try {
+    await page.waitForFunction(() => navigator.onLine === false, undefined, {
+      timeout: config.timeoutMs,
+    });
+    await expander.click();
+    await page.getByTestId("wait-history-offline").waitFor({ state: "visible", timeout: config.timeoutMs });
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await page.getByRole("button", { name: "Hide history", exact: true }).first().click();
+
+  return {
+    ok: true,
+    detail: "history chart/empty, error, and offline states settle with the deployed labels and selectors",
   };
 }
 
@@ -1027,13 +1155,8 @@ async function checkOffline(page, config) {
 async function checkMobileViewport(browser, config) {
   const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
   try {
-    await mobile.addInitScript(
-      ([key]) => {
-        window.localStorage.setItem(key, "true");
-      },
-      [ONBOARDING_STORAGE_KEY],
-    );
     await mobile.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+    await dismissOnboardingIfVisible(mobile, config);
     await mobile.waitForSelector("#dashboard-filter", {
       state: "visible",
       timeout: config.timeoutMs,
@@ -1064,12 +1187,6 @@ export async function runChecks(config, deps = {}) {
 
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(
-    ([key]) => {
-      window.localStorage.setItem(key, "true");
-    },
-    [ONBOARDING_STORAGE_KEY],
-  );
   const page = await context.newPage();
   page.on("console", (message) => {
     if (message.type() !== "error") return;
@@ -1081,6 +1198,7 @@ export async function runChecks(config, deps = {}) {
 
   try {
     await page.goto(config.url, { waitUntil: "domcontentloaded", timeout: config.timeoutMs });
+    await dismissOnboardingIfVisible(page, config);
 
     const build = await checkDeployedBuild(page);
     if (build.kind === "deploy-tree") {
@@ -1105,6 +1223,9 @@ export async function runChecks(config, deps = {}) {
 
     const detail = await checkAirportDetail(page, config, "ATL");
     record("airport detail resolves", detail.ok, detail.detail);
+
+    const history = await checkCheckpointHistory(page, config);
+    record("checkpoint history resolves", history.ok, history.detail, history.skipped);
 
     const search = await checkSearchDrill(page, config);
     record("search drills into the airport detail", search.ok, search.detail);
