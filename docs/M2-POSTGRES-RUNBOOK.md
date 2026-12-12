@@ -51,15 +51,20 @@ DATABASE_URL="<pg url>" npx tsx prisma/seed.ts
 
 ### Suggested Render build/start (staging service `flyby-api-staging`)
 
-- Build: `cd packages/api && npm install && prisma generate --schema prisma/deploy/schema.postgres.prisma && npx tsc`
+- Build: `npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npm run build`
+  (`npm run build` also writes `dist/package.json` with `"type": "commonjs"` -
+  the package is ESM while `tsc` emits CommonJS, so `node dist/server.js`
+  crashes on boot without it, TIR-2137.)
 - Start: `node dist/server.js`
-- Pre-deploy hook (or first-boot job): `prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts`
+- Pre-deploy hook: `npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts --catalog-only`
+  (`--catalog-only` = no synthetic wait times, no row wipes; see the seed gate
+  table below.)
 
 ## Environment variables (staging service)
 
 | Var | Value | Notes |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://...` staging PG | fresh staging database, NOT prod (write-safety first) |
+| `DATABASE_URL` | `postgresql://...` staging PG | staging database, NOT prod (write-safety first); pasted in the dashboard - see "no new Postgres slot" below |
 | `REDIS_URL` | staging Redis URL | SSE pub/sub (condition 2 of CEO approval) |
 | `ADMIN_API_KEY` | random hex, `sync: false` | same pattern as c142ba7 on the deploy service |
 | `NODE_ENV` | `production` | |
@@ -91,6 +96,40 @@ Branch-push safety (verified against the repo's workflows before pushing):
 `ci.yml` (main/PRs only), `keep-alive.yml` (cron), `live-smoke.yml`
 (main + cron) - nothing fires on `monorepo-candidate` pushes, and Render
 auto-deploy tracks only `main`, so prod is untouched.
+
+## Staging deploy without a new Postgres slot (TIR-803)
+
+The workspace cannot host a second Postgres: the free tier allows one active
+free database (Render answers `HTTP 400 cannot have more than one active free
+tier database`) and the paid `0.1c-256mb` plan answers `HTTP 402 Payment
+information is required` until a payment method exists. **That blocks the
+*data-parity copy* into a fresh staging database, not the code deploy.**
+
+The staging API that is live today already runs against a working staging
+Postgres and a working Redis - `https://flyby-api-staging.onrender.com/api/health`
+answers `{"status":"ok","services":{"database":"ok","redis":"ok"}}` - and that
+database is not the prod database (prod returns 10 airports with `apt-<code>`
+ids, staging returns the seeded catalog with uuid ids). So the code deploy can
+reuse it:
+
+1. In Render, open the **existing** `flyby-api-staging` service (do not import
+   a second Blueprint - duplicate service names fail the import).
+2. Keep `DATABASE_URL` and `REDIS_URL` exactly as they are (they already work).
+3. Set Build Command `npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npm run build`,
+   Start Command `node dist/server.js`, Health Check Path `/api/health`, and
+   the pre-deploy command
+   `npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts --catalog-only`.
+4. For `flyby-web-staging`: Build Command `npm install --include=dev && npm run build`,
+   Publish Path `dist`, and `VITE_API_BASE_URL=https://flyby-api-staging.onrender.com`.
+5. Deploy both, then verify: `/api/health` reports `database: ok` and
+   `redis: ok`, `/api/airports/search?q=ATL` returns the ATL row (case
+   insensitive on Postgres, TIR-2135), and prod still returns its 10 airports.
+
+`render.yaml` therefore takes `DATABASE_URL` as a `sync: false` value instead
+of `fromDatabase: flyby-db-staging`: a by-name reference would make the
+Blueprint fail while no database with that name exists. A fresh staging
+database is still required for the M2 parity copy below (prod-truth rows into
+an empty database) - that is the part the board has to decide on.
 
 ## Data parity (CEO condition 5 — non-negotiable)
 

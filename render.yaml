@@ -8,10 +8,15 @@
 # How to use (DevOps/board lane):
 #   1. The candidate is already pushed: branch `monorepo-candidate` on
 #      github.com/samuel2064/Flyby (clean snapshot, tests green on that tree).
-#   2. In Render: New -> Blueprint -> repo samuel2064/Flyby, branch
-#      `monorepo-candidate`. Render reads this file and creates both services.
+#   2. In Render: `flyby-api-staging` and `flyby-web-staging` already exist,
+#      so UPDATE the two services in place (Settings -> Environment, Build &
+#      Deploy) rather than importing a second Blueprint - a Blueprint import
+#      fails on duplicate service names. A fresh import is only needed if the
+#      services have to be recreated.
 #   3. Fill the sync:false env vars in the dashboard (secrets are not stored
-#      in git by design).
+#      in git by design). The staging service that is live today already has
+#      a working staging Postgres and Redis, so keep those two values and do
+#      not overwrite them.
 #   4. First deploy creates the schema (preDeployCommand) and seeds the
 #      airport catalog. See docs/M2-POSTGRES-RUNBOOK.md for the full
 #      sequence, the data-parity migration, and the rollback story.
@@ -45,10 +50,19 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      # Staging Postgres connection string, pasted into the dashboard.
+      # Why not `fromDatabase: flyby-db-staging`: the Render workspace cannot
+      # host a second Postgres (free tier allows one active free database;
+      # the paid plan needs a payment method - TIR-803), so a by-name
+      # reference would make the Blueprint fail. The staging service that is
+      # live today already runs against a working staging database
+      # (`/api/health` reports `database: ok`), so the operator keeps that
+      # existing value.
+      # WRITE SAFETY: never the prod database. Verify after the deploy:
+      # staging `/api/airports` returns the 51-airport catalog with uuid ids,
+      # prod returns 10 airports with `apt-<code>` ids.
       - key: DATABASE_URL
-        fromDatabase:
-          name: flyby-db-staging
-          property: connectionString
+        sync: false
       - key: REDIS_URL
         sync: false # staging Redis; SSE pub/sub depends on a real broker here
       - key: ADMIN_API_KEY
