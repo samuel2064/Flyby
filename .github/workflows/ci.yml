@@ -419,6 +419,30 @@ jobs:
         env:
           DATABASE_URL: file:./packages/api/prisma/dev.db
           REDIS_URL: redis://localhost:6379
+      - name: Boot the built API (deploy start command)
+        # The deploy starts the API with `node dist/server.js` (render.yaml
+        # startCommand, Dockerfile CMD). The api-smoke job boots the SOURCES
+        # with tsx, so it can never catch a broken build output - the built
+        # artifact is started here, against the same database, and must answer
+        # /api/health (TIR-2137).
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+          MOCK_REDIS: '1'
+          PORT: '3801'
+        run: |
+          node dist/server.js &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf "http://127.0.0.1:3801/api/health" -o /dev/null; then
+              echo "built API healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "the built API did not become healthy - node dist/server.js is the deploy start command"
+          exit 1
       - name: Build Web
         run: npm run build --workspace=packages/web
         env:

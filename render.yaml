@@ -29,7 +29,11 @@ services:
     # the M4 cutover re-imports (or merges) on the repo default branch.
     # --include=dev: NODE_ENV=production would otherwise make npm skip
     # devDependencies, which carry prisma/tsx/tsc needed by these commands.
-    buildCommand: npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npx tsc
+    # `npm run build` (not a bare `npx tsc`): the package is ESM while tsc
+    # emits CommonJS, so the build also writes dist/package.json and marks the
+    # output as CommonJS - without it `node dist/server.js` (startCommand)
+    # crashes on boot (TIR-2137).
+    buildCommand: npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npm run build
     # preDeployCommand runs after build, before start (migrations + seed gate).
     # DATABASE_URL must point at the STAGING database, never prod (write-safety).
     # --catalog-only upserts the airport catalog without wiping rows and
