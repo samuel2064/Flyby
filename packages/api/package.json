@@ -13,6 +13,8 @@
     "migrate:deploy-data": "tsx src/migration/runMigrateDeployData.ts",
     "lint": "eslint src/",
     "test:all": "vitest run --reporter=verbose",
+    "test:postgres-contract": "vitest run --config vitest.postgres.config.ts",
+    "db:generate:pg": "prisma generate --schema=prisma/schema.postgres.prisma",
     "lint:all": "eslint src/"
   },
   "dependencies": {
