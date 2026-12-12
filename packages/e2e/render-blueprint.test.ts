@@ -67,6 +67,13 @@ describe("render.yaml staging blueprint (TIR-339 M2)", () => {
     expect(blueprint).not.toMatch(/key:\s*MOCK_REDIS/);
   });
 
+  it("stays on the $0 plan and never deploys unattended", () => {
+    expect(blueprint).toContain("plan: free");
+    expect(blueprint).not.toMatch(/plan:\s*(starter|standard|pro|paid)/);
+    expect(blueprint).not.toContain("autoDeploy: true");
+    expect(blueprint.match(/autoDeploy:\s*false/g) ?? []).toHaveLength(2);
+  });
+
 it("web service serves the built PWA with SPA fallback and worker no-cache", () => {
     expect(blueprint).toContain("rootDir: packages/web");
     expect(blueprint).toContain("staticPublishPath: dist");

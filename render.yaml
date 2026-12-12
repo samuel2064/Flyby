@@ -26,7 +26,7 @@ services:
   - type: web
     name: flyby-api-staging
     runtime: node
-    plan: starter # free tier spin-down kills SSE; staging must stay warm
+    plan: free
     rootDir: packages/api
     region: oregon # same region as the existing deploy PG instance
     # NOTE: no per-service `branch:` - services deploy from whatever branch the
@@ -48,7 +48,7 @@ services:
     preDeployCommand: npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts --catalog-only
     startCommand: node dist/server.js
     healthCheckPath: /api/health
-    autoDeploy: true
+    autoDeploy: false
     envVars:
       # Staging Postgres connection string, pasted into the dashboard.
       # Why not `fromDatabase: flyby-db-staging`: the Render workspace cannot
@@ -79,6 +79,7 @@ services:
     buildCommand: npm install --include=dev && npm run build
     staticPublishPath: dist
     pullRequestPreviewsEnabled: false
+    autoDeploy: false
     routes:
       # SPA fallback: every non-file route serves index.html (React Router).
       - type: rewrite
