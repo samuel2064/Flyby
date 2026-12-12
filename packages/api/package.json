@@ -13,7 +13,8 @@
     "migrate:deploy-data": "tsx src/migration/runMigrateDeployData.ts",
     "lint": "eslint src/",
     "test:all": "vitest run --reporter=verbose",
-    "lint:all": "eslint src/"
+    "lint:all": "eslint src/",
+    "test:postgres-contract": "vitest run --config vitest.postgres.config.ts"
   },
   "dependencies": {
     "@types/pg": "^8.23.1",
