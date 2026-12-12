@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "migrate:deploy-data": "tsx src/migration/runMigrateDeployData.ts",
+    "migrate:verify-parity": "tsx src/migration/runVerifyDeployParity.ts",
     "lint": "eslint src/",
     "test:all": "vitest run --reporter=verbose",
     "test:postgres-contract": "vitest run --config vitest.postgres.config.ts",
