@@ -9,11 +9,13 @@ import {
   checkConvergedMarkers,
   checkManifestIcons,
   classifyAirportFreshnessBadge,
+  classifyDashboardAirportRows,
   classifyDeployedBuild,
   classifyTouchTargets,
   classifyCheckpointSurface,
   classifyHistoryAvailability,
   classifyHistorySurface,
+  DASHBOARD_AIRPORT_CARD_SELECTOR,
   DASHBOARD_ROW_SELECTOR,
   DEFAULT_URL,
   EMPTY_STATE_PATTERNS,
@@ -139,11 +141,50 @@ describe("live-web-smoke history contract", () => {
 describe("live-web-smoke dashboard contract", () => {
   it("uses the grouped dashboard's current list contract", () => {
     expect(DASHBOARD_ROW_SELECTOR).toBe('[data-testid="dashboard-list"] li button');
+    expect(DASHBOARD_AIRPORT_CARD_SELECTOR).toBe('[data-testid="dashboard-airport-card"]');
   });
 
   it("recognizes both filtered and no-live-report dashboard states", () => {
     expect(EMPTY_STATE_PATTERNS.airports.test("No airports match “ZZZ”.")).toBe(true);
     expect(EMPTY_STATE_PATTERNS.airports.test("No live wait reports right now")).toBe(true);
+  });
+});
+
+describe("live-web-smoke dashboard airport rows (P0 grouped dashboard)", () => {
+  it("counts airport cards, not the per-airport report CTA buttons", () => {
+    const result = classifyDashboardAirportRows({
+      airportCardCount: 51,
+      buttonCount: 102,
+      airportCodes: ["ATL", "SEA", "JFK"],
+    });
+    expect(result.state).toBe("data");
+    expect(result.resolved).toBe(true);
+    expect(result.rowCount).toBe(51);
+  });
+
+  it("fails when an airport is rendered in more than one section", () => {
+    const result = classifyDashboardAirportRows({
+      airportCardCount: 4,
+      buttonCount: 8,
+      airportCodes: ["ATL", "SEA", "ATL", "JFK"],
+    });
+    expect(result.state).toBe("duplicate");
+    expect(result.resolved).toBe(false);
+    expect(result.duplicates).toEqual(["ATL"]);
+    expect(result.detail).toContain("ATL");
+  });
+
+  it("falls back to the legacy row buttons when no airport card is rendered", () => {
+    const result = classifyDashboardAirportRows({ airportCardCount: 0, buttonCount: 51 });
+    expect(result.state).toBe("data");
+    expect(result.resolved).toBe(true);
+    expect(result.rowCount).toBe(51);
+  });
+
+  it("fails a dashboard with no rows at all", () => {
+    const result = classifyDashboardAirportRows();
+    expect(result.state).toBe("blank");
+    expect(result.resolved).toBe(false);
   });
 });
 
