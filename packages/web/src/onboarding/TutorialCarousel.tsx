@@ -13,7 +13,7 @@ const SLIDES = [
   },
   {
     headline: 'Choose Standard or PreCheck.',
-    body: 'Wait times differ by lane — pick the one you are in.',
+    body: 'Tell us which lane you are in so your report counts for the right line. Flyby shows the wait for the checkpoint, not a separate wait per lane.',
     illustration: (
       <svg aria-hidden="true" className="h-32 w-auto mx-auto text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <rect x="3" y="3" width="8" height="18" rx="2" ry="2" strokeLinecap="round" strokeLinejoin="round" />

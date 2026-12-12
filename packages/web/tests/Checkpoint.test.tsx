@@ -387,40 +387,36 @@ describe("Checkpoint page", () => {
     });
   });
 
-  it("renders the notify CTA copy with the live threshold and above direction", async () => {
+  it("does not promise an alert it cannot deliver (TIR-2145)", async () => {
     mockFetchSuccess(mockCheckpointData);
     renderCheckpoint();
 
     await waitFor(() => {
-      const cta = screen.getByText(/Notify me when the wait exceeds 30 min/);
-      expect(cta).toBeDefined();
-      // Direction is "above" only - no "below" copy may ship (TIR-1485 §3e).
-      expect(screen.queryByText(/drops below/)).toBeNull();
+      expect(screen.getByTestId("alerts-unavailable-note")).toBeDefined();
     });
+    // No alert CTA may ship while push alerts are unavailable.
+    expect(screen.queryByText(/Notify me when the wait exceeds/)).toBeNull();
+    expect(screen.queryByText(/drops below/)).toBeNull();
   });
 
-  it("uses the live preference threshold when available", async () => {
+  it("does not ask the API for an alert threshold it no longer uses", async () => {
+    const requested: string[] = [];
     vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      requested.push(url);
       if (url.includes("/predict")) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockPredictData) });
       }
       if (url.includes("/history")) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockHistoryData) });
       }
-      if (url.includes("/notifications/preferences")) {
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: () => Promise.resolve({ data: { thresholdMinutes: 45 } }),
-        });
-      }
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(mockCheckpointData) });
     });
     renderCheckpoint();
 
     await waitFor(() => {
-      expect(screen.getByText(/Notify me when the wait exceeds 45 min/)).toBeDefined();
+      expect(screen.getByTestId("alerts-unavailable-note")).toBeDefined();
     });
+    expect(requested.some((u) => u.includes("/notifications/preferences"))).toBe(false);
   });
 
   it("demotes accuracy and source below the traveler info as secondary lines", async () => {

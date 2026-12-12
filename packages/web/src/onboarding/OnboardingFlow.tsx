@@ -80,14 +80,6 @@ export function OnboardingFlow({
     setStepIndex((i) => i + 1)
   }, [])
 
-  const handleNotificationAllow = useCallback(() => {
-    setStepIndex((i) => i + 1)
-  }, [])
-
-  const handleNotificationDeny = useCallback(() => {
-    setStepIndex((i) => i + 1)
-  }, [])
-
   if (stepIndex >= ONBOARDING_STEPS.length) return null
 
   const stepConfig = currentStep
@@ -117,20 +109,11 @@ export function OnboardingFlow({
               preselected={airportCode || undefined}
             />
           )}
-          {(stepConfig.key === 'airport-permission' ||
-            stepConfig.key === 'notification-permission') && (
+          {stepConfig.key === 'airport-permission' && (
             <PermissionPrompt
-              type={stepConfig.key === 'airport-permission' ? 'location' : 'notification'}
-              onAllow={
-                stepConfig.key === 'airport-permission'
-                  ? handleLocationAllow
-                  : handleNotificationAllow
-              }
-              onDeny={
-                stepConfig.key === 'airport-permission'
-                  ? handleLocationDeny
-                  : handleNotificationDeny
-              }
+              type="location"
+              onAllow={handleLocationAllow}
+              onDeny={handleLocationDeny}
             />
           )}
           {stepConfig.key === 'reporting-tutorial' && (

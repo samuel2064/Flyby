@@ -170,11 +170,11 @@ See [docs/API.md](docs/API.md) for complete API specification.
 - ✅ Geolocation-based nearby airport search
 - ✅ Login & signup with JWT token storage
 
-### Premium Features (Planned)
+### Planned (not shipped)
 
-- Real-time push notifications
+- Push notifications - the evaluator and the preferences exist, the delivery
+  path does not. The UI says so instead of promising an alert.
 - Personalized journey planning
-- Ad-free experience
 
 ## Contributing
 

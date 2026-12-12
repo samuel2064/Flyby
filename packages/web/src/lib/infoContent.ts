@@ -127,7 +127,7 @@ const PRIVACY: InfoPage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'If you turn on browser notifications for an airport, your browser gives us a subscription address for that airport so the service can reach it when a wait changes. Switching notifications off again removes the subscription.',
+          text: 'Push alerts are not available in this release. If your browser has notification permission for Flyby, your browser gives us a subscription address for that airport so the service can reach it when alerts launch. Switching notifications off again removes the subscription.',
         },
       ],
     },
