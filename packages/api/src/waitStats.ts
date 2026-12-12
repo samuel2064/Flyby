@@ -27,7 +27,9 @@ export interface BucketStats {
 export interface WaitStatsResult {
   timezone: string;
   sampleSize: number;
+  latestWaitMinutes: number | null;
   latestReportedAt: string | null;
+  reportAgeMinutes: number | null;
   overall: BucketStats;
   byHourOfDay: Array<{ hour: number } & BucketStats>;
   byDayOfWeek: Array<{ day: number } & BucketStats>;
@@ -48,6 +50,7 @@ export interface AirportSummary {
   timezone: string;
   latestWaitMinutes: number | null;
   latestReportedAt: string | null;
+  reportAgeMinutes: number | null;
   sampleSize: number;
   trend: TrendSummary;
 }
@@ -106,28 +109,34 @@ function localHourOf(date: Date, fmt: Intl.DateTimeFormat): number {
 
 const DOW_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-// Minimum reports required before aggregate patterns are reported.
+// Minimum reports required before ANY aggregate statistic (average, p50, p90,
+// hour/day patterns, trend averages) is reported - TIR-2147 P0 Finding 4:
+// below this, only the raw latest observation plus its timestamp/age and the
+// sample count are exposed, never fabricated-looking statistics.
 export const MIN_REPORTS_FOR_STATS = 5;
 
-function suppressPercentiles(stats: BucketStats): BucketStats {
-  return { ...stats, p50Minutes: null, p90Minutes: null };
-}
-
-function suppressPatterns(stats: BucketStats): BucketStats {
+function suppressStats(stats: BucketStats): BucketStats {
   return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
 }
 
 // Per-airport aggregation. Every bucket is present in the output (24 hours,
 // 7 days) with null stats where no samples landed, so dashboards can render
-// the full grid without special-casing gaps.
-export function computeWaitStats(timezone: string, reports: WaitReportInput[]): WaitStatsResult {
+// the full grid without special-casing gaps. `now` is the reference instant
+// used for reportAgeMinutes (defaults to the current time).
+export function computeWaitStats(
+  timezone: string,
+  reports: WaitReportInput[],
+  now: Date | number = Date.now(),
+): WaitStatsResult {
   const tz = timezone || "UTC";
+  const nowMs = now instanceof Date ? now.getTime() : now;
   const hourFmt = hourFormatter(tz);
   const dayFmt = weekdayFormatter(tz);
   const byHour: number[][] = Array.from({ length: 24 }, () => []);
   const byDay: number[][] = Array.from({ length: 7 }, () => []);
   const all: number[] = [];
   let latestReportedAtMs: number | null = null;
+  let latestWaitMinutes: number | null = null;
   for (const report of reports ?? []) {
     const at = report.reportedAt instanceof Date ? report.reportedAt : new Date(report.reportedAt);
     if (!Number.isFinite(at.getTime())) continue;
@@ -135,6 +144,7 @@ export function computeWaitStats(timezone: string, reports: WaitReportInput[]): 
     all.push(report.minutes);
     if (latestReportedAtMs === null || at.getTime() > latestReportedAtMs) {
       latestReportedAtMs = at.getTime();
+      latestWaitMinutes = report.minutes;
     }
     byHour[localHourOf(at, hourFmt)].push(report.minutes);
     const dayIndex = DOW_INDEX[dayFmt.format(at)];
@@ -144,15 +154,18 @@ export function computeWaitStats(timezone: string, reports: WaitReportInput[]): 
   return {
     timezone: tz,
     sampleSize: all.length,
+    latestWaitMinutes,
     latestReportedAt: latestReportedAtMs === null ? null : new Date(latestReportedAtMs).toISOString(),
-    overall: enough ? bucketStats(all) : suppressPercentiles(bucketStats(all)),
+    reportAgeMinutes:
+      latestReportedAtMs === null ? null : Math.max(0, Math.round((nowMs - latestReportedAtMs) / 60000)),
+    overall: enough ? bucketStats(all) : suppressStats(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enough ? bucketStats(minutes) : suppressPatterns(bucketStats(minutes))),
+      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
   };
 }
@@ -195,17 +208,22 @@ export function computeWaitTimesSummary(
       const delta = currentAverageMinutes - previousAverageMinutes;
       direction = delta >= TREND_THRESHOLD_MINUTES ? "up" : delta <= -TREND_THRESHOLD_MINUTES ? "down" : "flat";
     }
+    // TIR-2147 P0 Finding 4: trend averages are statistics - suppress them
+    // below the 5-report minimum. The raw latest observation plus its
+    // timestamp/age and the sample count are still exposed (Finding 3).
+    const enough = samples.length >= MIN_REPORTS_FOR_STATS;
     return {
       airport: airport.code,
       airportName: airport.name,
       timezone: airport.timezone || "UTC",
       latestWaitMinutes: latest ? latest.minutes : null,
       latestReportedAt: latest ? latest.at.toISOString() : null,
+      reportAgeMinutes: latest ? Math.max(0, Math.round((nowMs - latest.at.getTime()) / 60000)) : null,
       sampleSize: samples.length,
       trend: {
-        direction,
-        currentAverageMinutes,
-        previousAverageMinutes,
+        direction: enough ? direction : null,
+        currentAverageMinutes: enough ? currentAverageMinutes : null,
+        previousAverageMinutes: enough ? previousAverageMinutes : null,
         currentSampleSize: current.length,
         previousSampleSize: previous.length,
         windowHours: TREND_WINDOW_MS / MS_PER_HOUR,
