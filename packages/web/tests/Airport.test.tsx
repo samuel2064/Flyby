@@ -360,7 +360,7 @@ describe("Airport page", () => {
 
     const dialog = await waitFor(() => {
       const d = screen.getByRole("dialog");
-      expect(within(d).getByText("Submit report")).toBeDefined();
+      expect(within(d).getByText("Pick a wait time")).toBeDefined();
       return d;
     });
 
@@ -386,6 +386,8 @@ describe("Airport page", () => {
         json: () => Promise.resolve(mockAirportData),
       });
     });
+    // TIR-2019: no wait time is preselected, so the reporter picks one.
+    fireEvent.click(within(dialog).getByRole("radio", { name: "15" }));
     fireEvent.click(within(dialog).getByText("Submit report"));
 
     await waitFor(() => {
