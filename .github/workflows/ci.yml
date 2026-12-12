@@ -178,6 +178,60 @@ jobs:
           path: packages/api/test-output/coverage/
           if-no-files-found: warn
 
+  # ── Backend contract tests on Postgres (engine-parity guard) ──────────
+  # TIR-2135: Prisma `contains` is case-sensitive on Postgres but
+  # case-insensitive on SQLite, so provider-dependent behaviour (airport
+  # search) must be proven against real Postgres or it ships broken to
+  # staging/prod. Runs the search contract against postgres:16 with the
+  # schema.postgres.prisma variant; a case-sensitive SQL filter fails here.
+  test-api-postgres:
+    runs-on: ubuntu-latest
+    name: Backend Contract Tests (Postgres 16)
+    timeout-minutes: 15
+    needs: typecheck
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: flyby_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d flyby_contract"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client (Postgres schema)
+        run: npx prisma generate --schema=prisma/schema.postgres.prisma
+        working-directory: packages/api
+
+      - name: Push Postgres schema
+        run: npx prisma db push --schema=prisma/schema.postgres.prisma --skip-generate --accept-data-loss
+        working-directory: packages/api
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flyby_contract
+
+      - name: Run airport-search contract tests on Postgres
+        run: npx vitest run --config vitest.config.postgres.ts tests/airports.search.postgres.test.ts
+        working-directory: packages/api
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/flyby_contract
+
   # ── Frontend unit tests ───────────────────────────────────────────
   test-web:
     runs-on: ubuntu-latest
