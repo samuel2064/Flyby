@@ -18,6 +18,10 @@ export interface ReportSubmission {
   checkpoint: string
   waitMinutes: number
   reporter?: string
+  // TIR-2017: idempotency key for this logical submission. Stable across
+  // retries of the same submit (double-tap, timeout retry) so the API
+  // replays the original report instead of creating a duplicate.
+  clientReportId?: string
 }
 
 export interface ReportConfirmation {

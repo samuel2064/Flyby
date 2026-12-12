@@ -262,6 +262,22 @@ const reportHandler = async (req, res) => {
   }
   if (errors.length) return res.status(400).json({ errors });
 
+  // TIR-2017: optional client idempotency key. A client retries the same
+  // logical submission with the same clientReportId (double-tap, offline
+  // replay, timeout retry); the data layer replays the original row instead
+  // of inserting a duplicate. Bounded charset/length, validated before any
+  // DB access, same pattern as REPORT_ID_PATTERN below.
+  const CLIENT_REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+  let clientReportId = null;
+  if (body.clientReportId !== undefined && body.clientReportId !== null) {
+    if (typeof body.clientReportId !== 'string' || !CLIENT_REPORT_ID_PATTERN.test(body.clientReportId)) {
+      return res.status(400).json({
+        errors: [{ field: 'clientReportId', message: 'clientReportId must be 1-64 chars of [A-Za-z0-9_-]' }],
+      });
+    }
+    clientReportId = body.clientReportId;
+  }
+
   // Boundary validation (TIR-314): only reports for canonical airports are
   // accepted. Previously unknown-airport reports (QALOCAL, "123", ...) were
   // persisted and had to be purged at boot (TIR-294); now they are rejected
@@ -286,6 +302,23 @@ const reportHandler = async (req, res) => {
         },
       ],
     });
+  }
+
+  // TIR-2017: idempotent replay runs BEFORE the rate limit so a client retry
+  // after the 30s window still dedupes instead of being 429'd into a new
+  // report. Replay never consumes a rate-limit slot and never re-broadcasts.
+  if (db && clientReportId) {
+    const existing = await db.waitTimeReport.findUnique({ where: { clientReportId } }).catch(() => null);
+    if (existing) {
+      return res.status(200).json({
+        id: existing.id,
+        airport: existing.airport,
+        checkpoint: existing.checkpoint,
+        waitMinutes: existing.waitMinutes,
+        receivedAt: existing.createdAt.toISOString(),
+        replayed: true,
+      });
+    }
   }
 
   const limitKey = reportLimitKey(req, body);
@@ -348,9 +381,28 @@ const reportHandler = async (req, res) => {
           checkpoint: checkpointName,
           waitMinutes: waitMinutesValue,
           reporter: body.reporter || body.userId || null,
+          clientReportId,
         },
       });
     } catch (err) {
+      // TIR-2017: unique-violation on clientReportId means a concurrent
+      // submit with the same key won the insert race - replay that row
+      // instead of failing or duplicating.
+      if (clientReportId && err && err.code === 'P2002') {
+        const winner = await db.waitTimeReport
+          .findUnique({ where: { clientReportId } })
+          .catch(() => null);
+        if (winner) {
+          return res.status(200).json({
+            id: winner.id,
+            airport: winner.airport,
+            checkpoint: winner.checkpoint,
+            waitMinutes: winner.waitMinutes,
+            receivedAt: winner.createdAt.toISOString(),
+            replayed: true,
+          });
+        }
+      }
       // TIR-392: a failed persistence attempt must never surface as an
       // accepted report. Fail closed: no 201, no SSE broadcast, no
       // rate-limit slot consumed (the traveler can retry the moment the
@@ -387,6 +439,7 @@ const reportHandler = async (req, res) => {
     checkpoint: checkpointName,
     waitMinutes: waitMinutesValue,
     receivedAt,
+    ...(clientReportId ? { clientReportId } : {}),
   });
 };
 

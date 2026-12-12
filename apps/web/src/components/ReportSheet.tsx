@@ -55,7 +55,10 @@ export function ReportSheet({
   )
   const options = checkpointOptions(effectiveAirportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
-  const [minutes, setMinutes] = useState<number>(15)
+  // TIR-2019 / TIR-2017: no preselected wait value. The traveler has to pick
+  // the wait they actually stood - a preselected default reports a queue the
+  // traveler never measured.
+  const [minutes, setMinutes] = useState<number | null>(null)
   const [customMinutes, setCustomMinutes] = useState<string>('')
   const [customError, setCustomError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -63,9 +66,15 @@ export function ReportSheet({
   const [error, setError] = useState<string | null>(null)
   const prevFocus = useRef<HTMLElement | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  // TIR-2017: one idempotency key per sheet opening. Every retry of the same
+  // submission (double-tap, network retry) reuses it, so the API dedupes;
+  // a fresh sheet opening mints a fresh key for a genuinely new report.
+  const clientReportIdRef = useRef<string>('')
 
   // The submitted value is always inside the supported range: a typed value
-  // outside it is clamped, and an empty field falls back to the preset.
+  // outside it is clamped, and an empty field falls back to the preset. A
+  // null preset means the traveler has not picked one yet, so nothing is
+  // reported until they do.
   const activeMinutes = submittedMinutes(customMinutes, minutes)
 
   // The sheet stays mounted while open/close toggles, so a pick from a
@@ -73,7 +82,10 @@ export function ReportSheet({
   // option whenever the stored pick is not valid for the current airport.
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
-  const canSubmit = canSubmitReport(activeCheckpoint)
+  const hasCheckpoint = canSubmitReport(activeCheckpoint)
+  // TIR-2019 / TIR-2017: submit stays fail-closed until the traveler has
+  // explicitly chosen a wait time.
+  const canSubmit = hasCheckpoint && activeMinutes !== null
 
   // Rate-limit feedback: a 429 gives the countdown window; the submit button
   // stays disabled while it ticks down (mirrors the monorepo design).
@@ -94,6 +106,10 @@ export function ReportSheet({
       setSubmitted(fresh.submitted)
       setError(fresh.error)
       setRateLimitUntil(fresh.rateLimitUntil)
+      clientReportIdRef.current =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `rpt-${Date.now()}-${Math.random().toString(36).slice(2)}`
     }
   }
 
@@ -159,13 +175,12 @@ export function ReportSheet({
     const result = resolveCustomMinutes(e.target.value)
     setCustomMinutes(result.value)
     setCustomError(result.error)
-    if (result.minutes !== null) setMinutes(result.minutes)
   }, [])
 
   if (!open) return null
 
   async function handleSubmit() {
-    if (!canSubmit) return
+    if (!canSubmit || activeMinutes === null) return
     setSubmitting(true)
     setError(null)
     try {
@@ -173,6 +188,7 @@ export function ReportSheet({
         airport: effectiveAirportCode,
         checkpoint: activeCheckpoint,
         waitMinutes: activeMinutes,
+        clientReportId: clientReportIdRef.current || undefined,
       })
       setSubmitted(true)
       onReported()
@@ -193,7 +209,23 @@ export function ReportSheet({
     }
   }
 
-  const level: WaitLevel = waitLevel(activeMinutes)
+  const level: WaitLevel | null = activeMinutes === null ? null : waitLevel(activeMinutes)
+
+  // The disabled label must name the actual blocker: "Pick a checkpoint first"
+  // is wrong when the checkpoint is fine and the wait time is missing, and
+  // "Pick a wait time" is wrong when the typed custom value cannot be read.
+  const customInvalid = customMinutes.trim() !== '' && activeMinutes === null
+  const submitLabel = submitting
+    ? 'Submitting…'
+    : rateLimited
+      ? formatWaitMessage(secondsLeft)
+      : !hasCheckpoint
+        ? 'Pick a checkpoint first'
+        : customInvalid
+          ? 'Enter a valid wait time'
+          : activeMinutes === null
+            ? 'Pick a wait time'
+            : 'Submit report'
 
   return (
     <div
@@ -347,7 +379,15 @@ export function ReportSheet({
               </div>
             </fieldset>
             <p className="mt-3 text-xs text-slate-500">
-              Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+              {level === null ? (
+                customInvalid
+                  ? 'Enter a valid wait time to see the estimated traffic level'
+                  : 'Pick a wait time to see the estimated traffic level'
+              ) : (
+                <>
+                  Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
+                </>
+              )}
             </p>
             {error && (
               <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-900">
@@ -369,13 +409,7 @@ export function ReportSheet({
               disabled={submitting || !canSubmit || rateLimited}
               className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700"
             >
-              {submitting
-                ? 'Submitting…'
-                : rateLimited
-                  ? formatWaitMessage(secondsLeft)
-                  : canSubmit
-                    ? 'Submit report'
-                    : 'Pick a checkpoint first'}
+              {submitLabel}
             </button>
           </>
         )}

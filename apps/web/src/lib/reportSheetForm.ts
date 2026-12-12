@@ -1,11 +1,13 @@
-export const DEFAULT_PRESET_MINUTES = 15
-
 export interface ReportSheetFormState {
   // Picker mode only: '' resolves to the fallback default airport, and must
   // reset with the rest of the form so a pick never leaks across opens.
   pickedAirport: string
   pickedCheckpoint: string
-  minutes: number
+  // TIR-2019 / TIR-2017: null means no wait time has been picked yet. The
+  // sheet never preselects a value - the traveler has to choose the wait they
+  // stood, because a preselected default reports a queue they did not
+  // measure.
+  minutes: number | null
   customMinutes: string
   customError: string | null
   submitting: boolean
@@ -18,7 +20,7 @@ export function freshReportSheetFormState(): ReportSheetFormState {
   return {
     pickedAirport: '',
     pickedCheckpoint: '',
-    minutes: DEFAULT_PRESET_MINUTES,
+    minutes: null,
     customMinutes: '',
     customError: null,
     submitting: false,
