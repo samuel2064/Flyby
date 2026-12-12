@@ -15,10 +15,12 @@ export const getDashboard = async (_req: Request, res: Response) => {
       take: 100,
     });
 
+    const now = Date.now();
     const checkpointMetrics = checkpoints.map((cp) => {
       const latest = cp.waitTimes[0];
       const accuracy = computeAccuracy(cp.waitTimes);
       const estimatedWaitTimeMinutes = computeConsensus(cp.waitTimes);
+      const latestReportedAtIso = latest?.reportedAt?.toISOString() ?? null;
       return {
         id: cp.id,
         name: cp.name,
@@ -29,7 +31,11 @@ export const getDashboard = async (_req: Request, res: Response) => {
         accuracy,
         estimatedWaitTimeMinutes,
         latestWaitTimeMinutes: latest?.minutes ?? null,
-        latestReportedAt: latest?.reportedAt?.toISOString() ?? null,
+        latestReportedAt: latestReportedAtIso,
+        reportAgeMinutes:
+          latest?.reportedAt != null
+            ? Math.max(0, Math.round((now - new Date(latest.reportedAt).getTime()) / 60000))
+            : null,
         source: latest?.source ?? null,
         totalReports: cp.waitTimes.length,
       };
@@ -48,7 +54,6 @@ export const getDashboard = async (_req: Request, res: Response) => {
       : 0;
 
     // Accuracy over time: bucket by hour
-    const now = Date.now();
     const accuracyBuckets = new Map<string, { total: number; count: number }>();
     for (const cp of checkpointMetrics) {
       const reportedAt = cp.latestReportedAt;

@@ -356,6 +356,13 @@ jobs:
         # failure -> exit 1 with no test output).
         run: npx playwright install --with-deps chromium
 
+      - name: Run E2E config and harness unit tests
+        # The vitest suite in packages/e2e (harness classifiers, the Render
+        # blueprint contract, the staging-verify harness) was never wired into
+        # CI: only the Playwright specs ran, so drift like a stale blueprint
+        # expectation could land with a green build (TIR-2129).
+        run: npm run test --workspace=packages/e2e
+
       - name: Run E2E tests
         run: npm run test:e2e
         env:
