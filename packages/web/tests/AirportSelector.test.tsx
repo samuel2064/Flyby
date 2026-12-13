@@ -85,8 +85,11 @@ describe("AirportSelector option list (design Pattern L)", () => {
     expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
     // End jumps to the last option in the list, which is the last tracked
     // airport - the picker now covers every airport the app serves.
+    const trackedCodes = trackedAirports().map((a) => a.code);
     fireEvent.keyDown(input, { key: "End" });
-    expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-BOS");
+    expect(input.getAttribute("aria-activedescendant")).toBe(
+      `airport-selector-option-${trackedCodes[trackedCodes.length - 1]}`,
+    );
     fireEvent.keyDown(input, { key: "Home" });
     expect(input.getAttribute("aria-activedescendant")).toBe("airport-selector-option-JFK");
   });

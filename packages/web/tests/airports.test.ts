@@ -29,7 +29,10 @@ describe('shared airport data', () => {
   it('searchAirports finds airports by city, code, and name', () => {
     expect(searchAirports('atlanta').map((a) => a.code)).toEqual(['ATL'])
     expect(searchAirports('MCO').map((a) => a.code)).toEqual(['MCO'])
-    expect(searchAirports('honolulu').map((a) => a.code)).toEqual([])
+    // HNL was missing from the web's hand-maintained copy of the catalog; the
+    // copy is now generated from the seed catalog, so Honolulu is findable
+    // like every other airport the API seeds.
+    expect(searchAirports('honolulu').map((a) => a.code)).toEqual(['HNL'])
     expect(searchAirports('jfk').map((a) => a.code)).toEqual(['JFK'])
     expect(searchAirports('')).toHaveLength(AIRPORTS.length)
   })

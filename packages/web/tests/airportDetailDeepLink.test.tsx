@@ -44,10 +44,12 @@ describe("airport detail report deep-link (TIR-1779)", () => {
     expect(dialog).toBeDefined();
     expect(within(dialog).getByText("Report wait time")).toBeDefined();
     // The sheet is scoped to the deep-linked airport and its checkpoints
-    // (defaults to the first configured checkpoint for that airport).
-    expect(within(dialog).getByText("ATL · Domestic North Checkpoint A")).toBeDefined();
+    // (defaults to the first configured checkpoint for that airport - the
+    // web catalog is generated from the seed catalog, so that is "Main").
+    expect(within(dialog).getByText("ATL · Main")).toBeDefined();
     const picker = within(dialog).getByTestId("checkpoint-picker") as HTMLSelectElement;
     const options = Array.from(picker.querySelectorAll("option")).map((o) => o.value);
+    expect(options).toContain("Main");
     expect(options).toContain("Domestic North Checkpoint A");
   });
 
