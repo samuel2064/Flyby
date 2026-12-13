@@ -17,6 +17,7 @@ export default defineConfig({
     include: [
       "playwright.config.test.ts",
       "render-blueprint.test.ts",
+      "render-blueprint-v2.test.ts",
       "staging-verify.test.ts",
       "live-web-smoke.test.ts",
     ],
