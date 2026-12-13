@@ -57,11 +57,9 @@ function AirportRedirectRoute() {
 function App() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null)
-
-  useEffect(() => {
-    setOnboardingComplete(localStorage.getItem('flyby.onboarding.complete') === 'true')
-  }, [])
+  const [onboardingComplete, setOnboardingComplete] = useState(
+    () => localStorage.getItem('flyby.onboarding.complete') === 'true',
+  )
 
   const onboardingActive = onboardingComplete !== true
 
@@ -69,7 +67,7 @@ function App() {
     <ReportSheetProvider>
       <InstallPrompt suppressed={onboardingActive} />
       <ServiceWorkerStatus suppressed={onboardingActive} />
-      {onboardingComplete === null ? null : !onboardingComplete ? (
+      {!onboardingComplete ? (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
           <OnboardingFlow
             onComplete={() => setOnboardingComplete(true)}

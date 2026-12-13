@@ -238,25 +238,72 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
 
 /** Express middleware that sets cache control headers for API responses */
 export function cacheHeaders(req: CacheRequest, res: Response, next: NextFunction): void {
-  // Don't cache non-GET / non-HEAD requests
   if (req.method !== "GET" && req.method !== "HEAD") {
     return next();
   }
 
-  // Never cache health checks, stream endpoints, or auth routes
-  const noCachePaths = ["/health", "/metrics", "/api/me", "/api/reports", "/api/checkpoints/stream"];
-  const isNoCache = noCachePaths.some((p) => req.path === p || req.path.startsWith(p));
-  if (isNoCache || req.path.endsWith("/stream")) {
+  res.setHeader("Vary", "Authorization, Cookie");
+
+  const noCachePaths = ["/health", "/api/health", "/metrics"];
+  if (noCachePaths.includes(req.path) || req.path.endsWith("/stream")) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     return next();
   }
 
-const cacheDuration = req.cacheDuration != null ? 
-    isNaN(parseInt(req.cacheDuration as string, 10)) ? 60 : parseInt(req.cacheDuration as string, 10) 
+  const privatePrefixes = [
+    "/api/agents",
+    "/api/me",
+    "/api/moderation",
+    "/api/notifications",
+    "/api/preferences",
+    "/api/push",
+    "/api/reports",
+    "/api/subscriptions",
+    "/v1/auth",
+  ];
+  const isPrivate = privatePrefixes.some((prefix) =>
+    req.path === prefix || req.path.startsWith(`${prefix}/`),
+  );
+  const isDynamic =
+    req.path === "/api/dashboard" ||
+    req.path.startsWith("/api/wait-times") ||
+    req.path.startsWith("/api/checkpoints") ||
+    /^\/api\/airports\/[^/]+$/.test(req.path) ||
+    req.path.includes("/wait-stats") ||
+    req.path.includes("/forecasts") ||
+    req.path.includes("/predict") ||
+    req.path.includes("/history") ||
+    req.path.includes("/stats");
+
+  if (isPrivate || isDynamic) {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    return next();
+  }
+
+  const isPublicCatalog =
+    req.path === "/api/airports" || req.path === "/api/airports/search";
+  if (!isPublicCatalog) {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    return next();
+  }
+
+  const parsedDuration = req.cacheDuration == null
+    ? 60
+    : Number(req.cacheDuration);
+  const cacheDuration = Number.isFinite(parsedDuration) && parsedDuration >= 0
+    ? parsedDuration
     : 60;
-  res.setHeader("Cache-Control", `public, max-age=${cacheDuration !== 0 ? cacheDuration : 60}`);
+  if (cacheDuration === 0) {
+    res.setHeader("Cache-Control", "no-store");
+  } else {
+    res.setHeader("Cache-Control", `public, max-age=${cacheDuration}`);
+  }
   next();
 }
 
