@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import "@testing-library/jest-dom";
 import { AirportDetail } from "../src/components/AirportDetail";
-import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 // TIR-2150: below the reporting threshold the airport drill rendered no
 // charts at all, so a traveler could not tell what the page would show. The
@@ -81,8 +81,11 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     expect(
       screen.getByText("Need 5+ reports to show day-of-week trends"),
     ).toBeDefined();
-    // No chart is left as a blank container: each one explains itself.
-    expect(screen.getAllByRole("button", { name: "Report a wait time" }).length).toBe(2);
+    // No chart is left as a blank container: each one explains itself, and the
+    // page keeps exactly one report action behind every empty chart link.
+    expect(screen.getAllByRole("button", { name: "Report a wait time" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Report a wait time" })).toHaveLength(2);
+    expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
   });
 
   it("still refuses percentile statistics below the reporting threshold", async () => {
@@ -97,7 +100,7 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     expect(screen.queryByText("Worst case (P90)")).toBeNull();
   });
 
-  it("opens the report sheet from an empty chart", async () => {
+  it("opens the report sheet from the page's single report action", async () => {
     mockFetches(emptyStats);
     renderDetail("ZZZ", true);
 
@@ -107,11 +110,28 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
       ).toBeDefined();
     });
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Report a wait time" })[0]);
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     await waitFor(() => {
       expect(screen.getByRole("dialog")).toBeDefined();
     });
+  });
+
+  it("points the empty chart links at the page's single report action", async () => {
+    mockFetches(emptyStats);
+    renderDetail("ZZZ");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Need 5+ reports to show busiest hour pattern"),
+      ).toBeDefined();
+    });
+
+    const links = screen.getAllByRole("link", { name: "Report a wait time" });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", `#${REPORT_ACTION_ID}`);
+    }
   });
 
   it("plots the charts when there are enough reports", async () => {

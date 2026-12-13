@@ -55,6 +55,20 @@ describe("ChartEmptyState", () => {
     expect(cta.className).not.toMatch(/hover:opacity-|disabled:opacity-/);
   });
 
+  it("renders a link action that points at the page's single report action", () => {
+    render(
+      <ChartEmptyState
+        headline="No chart data yet"
+        description="Reports fill this chart."
+        action={{ label: "Report a wait time", href: "#report-wait-time-action" }}
+      />,
+    );
+
+    const cta = screen.getByRole("link", { name: "Report a wait time" });
+    expect(cta).toHaveAttribute("href", "#report-wait-time-action");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("never renders an empty container", () => {
     const { container } = render(
       <ChartEmptyState

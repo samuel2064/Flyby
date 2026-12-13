@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, act } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Airport from "../src/pages/Airport";
 import * as offlineQueueLib from "../src/lib/offlineQueue";
-import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 import { within } from "@testing-library/react";
 
 const mockCheckpoints = [
@@ -104,14 +104,18 @@ describe("Airport page", () => {
     });
   });
 
-  it("shows report button for each checkpoint", async () => {
+  it("keeps one report action on the page", async () => {
     mockFetchSuccess();
     renderAirport();
 
     await waitFor(() => {
-      const reportButtons = screen.getAllByText("Report");
-      expect(reportButtons.length).toBe(2);
+      expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
     });
+    // The per-checkpoint entries are links to that one action, not buttons.
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    for (const link of screen.getAllByRole("link", { name: /Report/ })) {
+      expect(link.getAttribute("href")).toBe(`#${REPORT_ACTION_ID}`);
+    }
   });
 
   it("shows 'not found' for invalid airport code", async () => {
@@ -141,7 +145,7 @@ describe("Airport page", () => {
     });
   });
 
-  it("opens the shared ReportSheet when a Report button is clicked (one report surface)", async () => {
+  it("opens the shared ReportSheet from the page's single report action (one report surface)", async () => {
     mockFetchSuccess();
     renderAirport();
 
@@ -149,18 +153,15 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    const reportButtons = screen.getAllByText("Report");
-    expect(reportButtons.length).toBe(2);
-
-    fireEvent.click(reportButtons[0]);
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     // The retired ReportModal must not come back: the app-level ReportSheet is
-    // the only report surface (TIR-1693 A4), scoped to the picked checkpoint.
+    // the only report surface (TIR-1693 A4), scoped to this airport.
     await waitFor(() => {
       const dialog = screen.getByRole("dialog");
       expect(dialog).toBeDefined();
       expect(within(dialog).getByText("Report wait time")).toBeDefined();
-      expect(within(dialog).getByText(/JFK · Terminal 1 Checkpoint A/)).toBeDefined();
+      expect(within(dialog).getByText(/JFK ·/)).toBeDefined();
     });
   });
 
@@ -172,7 +173,7 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    fireEvent.click(screen.getAllByText("Report")[0]);
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     await waitFor(() => {
       expect(screen.getByRole("dialog")).toBeDefined();
@@ -361,7 +362,7 @@ describe("Airport page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    fireEvent.click(screen.getAllByText("Report")[0]);
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     const dialog = await waitFor(() => {
       const d = screen.getByRole("dialog");
@@ -400,7 +401,7 @@ describe("Airport page", () => {
         .slice(fetchCallsBefore)
         .find((call: any[]) => String(call[0]).includes("/api/wait-times/report"));
       expect(submitCall).toBeDefined();
-      expect(String(submitCall[1].body)).toContain("Terminal 1 Checkpoint A");
+      expect(String(submitCall[1].body)).toContain("\"airport\":\"JFK\"");
       expect(String(submitCall[1].body)).toContain("\"waitMinutes\":15");
     });
 

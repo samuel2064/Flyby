@@ -760,6 +760,23 @@ async function checkCheckpointHistory(page, config) {
 }
 
 /**
+ * The one report action of the page (TIR-2017).
+ *
+ * The converged build marks the single report control with
+ * REPORT_ACTION_ID ("report-wait-time-action") and its copy is "Report a wait
+ * time"; the older deployed build only has the button name. The locator
+ * prefers the stable id and falls back to the accessible name, so the gate
+ * works against both the candidate build and the build that is live right now.
+ */
+export function reportAction(page) {
+  return page
+    .locator("#report-wait-time-action")
+    .first()
+    .or(page.getByRole("button", { name: /Report (a )?wait time/i }).first())
+    .first();
+}
+
+/**
  * The install prompt is the one piece of chrome the traveler can dismiss, so
  * it has to behave: it appears when the browser offers an install, and it
  * steps aside while the report sheet owns the screen. The browser event is
@@ -781,7 +798,7 @@ async function checkInstallPrompt(page, config) {
   const prompt = page.getByTestId("install-prompt");
   await prompt.waitFor({ state: "visible", timeout: config.timeoutMs });
 
-  await page.getByRole("button", { name: "Report wait time", exact: true }).first().click();
+  await reportAction(page).click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
   const duringSheet = await prompt.isVisible().catch(() => false);
@@ -855,8 +872,27 @@ async function checkNotFoundStates(page, config) {
     if (link.absent.test(text)) {
       problems.push(`${link.label}: offered a retry that can never succeed`);
     }
-    if (link.label === "airport" && /Report wait time/i.test(text)) {
-      problems.push("airport: still offered to report a wait time for an airport that does not exist");
+    if (link.label === "airport") {
+      // The check is about the ACTION, not the words: the honest copy says
+      // "Search for an airport to report a wait time", which is an offer to
+      // find an airport, not an offer to report for one that does not exist.
+      // So look for a control that opens the report sheet.
+      const reportControls = await page
+        .locator("#report-wait-time-action, button, a[href*='report-wait-time-action']")
+        .evaluateAll((els) =>
+          els
+            .filter((el) => {
+              const label =
+                el.getAttribute("aria-label") || el.textContent?.trim() || el.getAttribute("href") || "";
+              return /report (a )?wait time/i.test(label);
+            })
+            .map((el) => el.tagName.toLowerCase()),
+        );
+      if (reportControls.length > 0) {
+        problems.push(
+          "airport: still offered to report a wait time for an airport that does not exist",
+        );
+      }
     }
   }
 
@@ -906,7 +942,7 @@ async function checkSearchDrill(page, config) {
  * resets on reopen and a submission confirms.
  */
 async function checkReportSheet(page, config) {
-  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
+  const trigger = reportAction(page);
   await trigger.click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: config.timeoutMs });
@@ -1122,7 +1158,7 @@ async function checkTouchTargets(page, config) {
 
   // The lifecycle check closes the sheet (the post-submit auto-close), so
   // this check opens its own.
-  const trigger = page.getByRole("button", { name: "Report wait time", exact: true }).first();
+  const trigger = reportAction(page);
   if ((await page.getByRole("dialog").count()) === 0) {
     await trigger.click();
   }

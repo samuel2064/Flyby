@@ -17,7 +17,7 @@ import {
 import { FreshnessBadge } from '../components/FreshnessBadge';
 import { SkeletonCard } from '../components/Skeleton';
 import { laneLabel, laneBadgeClass } from '../lib/lane';
-import { useReportSheet } from '../contexts/ReportSheetContext';
+import { REPORT_ACTION_ID, useReportSheet } from '../contexts/ReportSheetContext';
 
 interface Checkpoint {
   id: string;
@@ -209,6 +209,9 @@ export default function Home() {
         <div>
           <h2 className="text-2xl font-bold">Current wait times</h2>
           <button
+            type="button"
+            id={REPORT_ACTION_ID}
+            data-testid={REPORT_ACTION_ID}
             onClick={() => {
               const code = filtered[0]?.code ?? ''
               openReportSheet(code)
@@ -329,13 +332,12 @@ export default function Home() {
                         >
                           View airport →
                         </Link>
-                        <button
-                          type="button"
-                          onClick={() => openReportSheet(cp.airportCode)}
+                        <a
+                          href={`#${REPORT_ACTION_ID}`}
                           className="inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
                         >
                           Report time
-                        </button>
+                        </a>
                       </div>
                     </div>
                   ))}

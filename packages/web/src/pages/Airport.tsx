@@ -18,7 +18,7 @@ import { FreshnessBadge } from "../components/FreshnessBadge";
 import ChartEmptyState from "../components/states/ChartEmptyState";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
 import { CheckpointHistory } from "../components/CheckpointHistory";
-import { useReportSheet } from "../contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, useReportSheet } from "../contexts/ReportSheetContext";
 
 interface CheckpointView {
   id: string;
@@ -324,6 +324,15 @@ export default function Airport() {
         <p className="text-slate-600">
           {data.city}, {data.state} — {data.country}
         </p>
+        <button
+          type="button"
+          id={REPORT_ACTION_ID}
+          data-testid={REPORT_ACTION_ID}
+          onClick={() => openReportSheet(data.code)}
+          className="mt-2 inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
+        >
+          Report a wait time
+        </button>
       </div>
       <h3 className="text-lg font-semibold mb-3">Checkpoints</h3>
       <div className="space-y-3">
@@ -353,20 +362,19 @@ export default function Airport() {
                 reportedAt={cp.latestReportedAt}
                 source={cp.source}
               />
-              <button
-                type="button"
-                onClick={() => openReportSheet(data.code, cp.name)}
+              <a
+                href={`#${REPORT_ACTION_ID}`}
                 className="inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brandDark transition focus:outline-none focus:ring-2 focus:ring-white"
                 aria-label={`Report wait time for ${cp.name}`}
               >
                 Report
-              </button>
+              </a>
             </div>
             </div>
             {/* TIR-2128 M4 parity: per-checkpoint 4-hour history expander */}
             <CheckpointHistory
               checkpointId={cp.id}
-              onReport={() => openReportSheet(data.code, cp.name)}
+              reportActionHref={`#${REPORT_ACTION_ID}`}
             />
           </div>
         ))}

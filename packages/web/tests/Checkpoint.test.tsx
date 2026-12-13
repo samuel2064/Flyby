@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from "@testing-library/rea
 import { Route, Routes } from "react-router-dom";
 import { TestMemoryRouter } from "./testRouter";
 import Checkpoint from "../src/pages/Checkpoint";
-import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 const mockCheckpointData = {
   data: {
@@ -348,6 +348,11 @@ describe("Checkpoint page", () => {
       expect(screen.getByText("Be the first to report")).toBeDefined();
       expect(screen.queryByText(/Notify me when the wait exceeds/)).toBeNull();
     });
+    // The hero CTA points at the page's single report action.
+    expect(screen.getByText("Be the first to report").getAttribute("href")).toBe(
+      `#${REPORT_ACTION_ID}`,
+    );
+    expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
   });
 
   it("opens the shared ReportSheet from the header report CTA", async () => {
@@ -358,7 +363,7 @@ describe("Checkpoint page", () => {
       expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Report wait time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report a wait time" }));
 
     await waitFor(() => {
       const dialog = screen.getByRole("dialog");
@@ -366,10 +371,12 @@ describe("Checkpoint page", () => {
       // One report surface (TIR-368): the app-level sheet, not ReportModal.
       expect(within(dialog).getByText("Report wait time")).toBeDefined();
       expect(within(dialog).getByText(/JFK ·/)).toBeDefined();
+      // The checkpoint page reports for the checkpoint it is showing.
+      expect(within(dialog).getByText(/Terminal 1 Checkpoint A/)).toBeDefined();
     });
   });
 
-  it("opens the shared ReportSheet from the no-data hero CTA", async () => {
+  it("routes the no-data hero CTA to the page's single report action", async () => {
     mockFetchSuccess({
       ...mockCheckpointData,
       data: { ...mockCheckpointData.data, latestWaitTimeMinutes: null, latestReportedAt: null },
@@ -380,7 +387,7 @@ describe("Checkpoint page", () => {
       expect(screen.getByText("Be the first to report")).toBeDefined();
     });
 
-    fireEvent.click(screen.getByText("Be the first to report"));
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     await waitFor(() => {
       expect(screen.getByRole("dialog")).toBeDefined();
@@ -655,7 +662,10 @@ describe("Checkpoint page", () => {
     expect(
       screen.getByText("History builds as travelers report the wait they saw."),
     ).toBeDefined();
-    expect(screen.getByRole("button", { name: "Report a wait time" })).toBeDefined();
+    expect(screen.getAllByRole("link", { name: "Report a wait time" })).toHaveLength(1);
+    expect(
+      screen.getByRole("link", { name: "Report a wait time" }).getAttribute("href"),
+    ).toBe(`#${REPORT_ACTION_ID}`);
   });
 
   it("shows a fallback dash when source is null", async () => {

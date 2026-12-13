@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { PublicDashboard } from "../src/components/PublicDashboard";
-import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 // TIR-1962: the dashboard used to say "Updated 12:34 - refreshes every 60s"
 // above cards whose readings were three days old, so a fast API looked like
@@ -197,21 +197,24 @@ describe("dashboard freshness labels (TIR-1962)", () => {
     expect(cardFor("MIA").textContent).toContain("4 reports");
   });
 
-  it("offers a report CTA for every airport in the section", async () => {
-    mockFetchJson({ airports: [summaryRow()], airportCount: 1 });
+  it("keeps one report action on the dashboard for every airport in the section", async () => {
+    mockFetchJson({
+      airports: [summaryRow(), summaryRow({ airport: "MIA", airportName: "Miami" })],
+      airportCount: 2,
+    });
     render(
       <ReportSheetProvider>
         <PublicDashboard onSelectAirport={vi.fn()} />
       </ReportSheetProvider>,
     );
 
-    const cta = await screen.findByTestId("dashboard-report-cta-DEN");
+    const cta = await screen.findByTestId(REPORT_ACTION_ID);
+    expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
     expect(cta).toHaveTextContent("Report a wait time");
     fireEvent.click(cta);
     const sheet = screen.getByRole("dialog", { name: "Report wait time" });
-    // The sheet opens on the airport the CTA belongs to.
-    expect(sheet.textContent).toContain("DEN");
-    expect(within(sheet).queryByTestId("airport-picker")).not.toBeInTheDocument();
+    // The single action opens the sheet without an airport preselected.
+    expect(within(sheet).getByTestId("airport-picker")).toBeInTheDocument();
   });
 
   it("names the airport in the accessible name, code first", async () => {

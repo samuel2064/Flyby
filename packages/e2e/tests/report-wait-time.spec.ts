@@ -47,8 +47,9 @@ test.describe("Report wait time", () => {
 
     await page.goto(`/checkpoint/${checkpointId}`);
 
-    // Open the shared report sheet.
-    const reportButton = page.getByRole("button", { name: "Report wait time", exact: true });
+    // Open the shared report sheet from the page's single report action.
+    const reportButton = page.getByRole("button", { name: "Report a wait time", exact: true });
+    await expect(reportButton).toHaveCount(1);
     await expect(reportButton).toBeVisible();
     await reportButton.click();
 
@@ -87,7 +88,7 @@ test.describe("Report wait time", () => {
     expect(checkpointId).toBeTruthy();
 
     await page.goto(`/checkpoint/${checkpointId}`);
-    await page.getByRole("button", { name: "Report wait time", exact: true }).click();
+    await page.getByRole("button", { name: "Report a wait time", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Report wait time" })).toBeVisible();
 
     // The sheet closes from its labeled close control.

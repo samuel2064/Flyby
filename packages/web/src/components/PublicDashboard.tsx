@@ -18,7 +18,7 @@ import {
 import { FreshnessBadge } from './FreshnessBadge'
 import { SkeletonCard } from '../components/Skeleton'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
-import { useReportSheet } from '../contexts/ReportSheetContext'
+import { REPORT_ACTION_ID, useReportSheet } from '../contexts/ReportSheetContext'
 
 const AUTO_REFRESH_MS = 60_000
 const REPORT_SECTIONS = ['live', 'historical', 'awaiting-first-report'] as const
@@ -130,7 +130,8 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
         </div>
         <button
           type="button"
-          data-testid="dashboard-report-button"
+          id={REPORT_ACTION_ID}
+          data-testid={REPORT_ACTION_ID}
           onClick={() => openReportSheet('')}
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-700 focus:ring-offset-2"
         >
@@ -263,15 +264,6 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                       {a.sampleSize} report{a.sampleSize === 1 ? '' : 's'}
                     </p>
                   </div>
-                </button>
-                <button
-                  type="button"
-                  data-testid={`dashboard-report-cta-${a.airport}`}
-                  aria-label={`Report a wait time for ${a.airport}`}
-                  onClick={() => openReportSheet(a.airport)}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-brand-500 bg-white px-4 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  Report a wait time
                 </button>
               </li>
             )

@@ -1,6 +1,8 @@
 import { createContext, useContext, useCallback, useState, useMemo, ReactNode } from 'react'
 import { ReportSheet } from '../components/ReportSheet'
 
+export const REPORT_ACTION_ID = 'report-wait-time-action'
+
 interface ReportSheetContextValue {
   open: boolean
   airportCode: string

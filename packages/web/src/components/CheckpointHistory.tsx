@@ -6,7 +6,7 @@ import { WaitHistoryChart } from './WaitHistoryChart'
 
 interface CheckpointHistoryProps {
   checkpointId: string
-  onReport?: () => void
+  reportActionHref?: string
 }
 
 type HistoryState =
@@ -21,7 +21,7 @@ type HistoryState =
 // with many cards never fires history calls until a traveler asks. Terminal
 // states only: loading always settles to ready / error / offline (apiFetch
 // carries a client-side timeout budget), never lingers.
-export function CheckpointHistory({ checkpointId, onReport }: CheckpointHistoryProps) {
+export function CheckpointHistory({ checkpointId, reportActionHref }: CheckpointHistoryProps) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<HistoryState>({ status: 'idle' })
   const [retry, setRetry] = useState(0)
@@ -115,9 +115,10 @@ export function CheckpointHistory({ checkpointId, onReport }: CheckpointHistoryP
           )}
           {state.status === 'ready' && (
             <>
-              {/* TIR-2150: the report CTA lives in the chart's empty state, so
-                  there is exactly one way to act on an empty history. */}
-              <WaitHistoryChart history={state.points} onReport={onReport} />
+              {/* TIR-2150 / TIR-2017: the chart's empty state links to the
+                  page's single report action, so there is exactly one way to
+                  act on an empty history. */}
+              <WaitHistoryChart history={state.points} reportActionHref={reportActionHref} />
               <p className="mt-1 text-xs text-slate-500">
                 {state.reportCount === 0
                   ? 'Averages per 30-minute bucket, from crowdsourced reports'

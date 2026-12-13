@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { TestBrowserRouter } from "./testRouter";
 import Dashboard from "../src/pages/Dashboard";
+import { REPORT_ACTION_ID } from "../src/contexts/ReportSheetContext";
 
 const mockDashboardData = {
   data: {
@@ -262,6 +263,59 @@ describe("Dashboard page", () => {
       expect(screen.getByText("Reported")).toBeDefined();
       expect(screen.getByText("Reports")).toBeDefined();
     });
+  });
+
+  it("keeps one report action and no per-checkpoint report buttons", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockDashboardData),
+      })
+    );
+
+    render(
+      <TestBrowserRouter>
+        <Dashboard />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Terminal 1 Checkpoint A")).toBeDefined();
+    });
+
+    expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Report a wait time" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Action" })).toBeNull();
+  });
+
+  it("points the empty chart links at the single report action", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockDashboardDataEmptyHistory),
+      })
+    );
+
+    render(
+      <TestBrowserRouter>
+        <Dashboard />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("No accuracy history yet")).toBeDefined();
+    });
+
+    const links = screen.getAllByRole("link", { name: "Report a wait time" });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", `#${REPORT_ACTION_ID}`);
+    }
   });
 
   it("displays error message when fetch fails", async () => {
