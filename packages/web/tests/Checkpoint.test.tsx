@@ -614,6 +614,9 @@ describe("Checkpoint page", () => {
       const skeleton = document.querySelector(".animate-pulse");
       expect(skeleton).toBeDefined();
     });
+    // TIR-2150: the loading state names what it is loading, so a skeleton is
+    // never mistaken for a chart that will never arrive.
+    expect(screen.getByText("Loading history…")).toBeDefined();
   });
 
   it("shows history error state", async () => {

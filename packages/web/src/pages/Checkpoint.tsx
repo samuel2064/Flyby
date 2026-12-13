@@ -413,7 +413,12 @@ onClick={() => openReportSheet(data.airportCode)}
           </div>
         </div>
         {historyLoading ? (
-          <SkeletonCard className="mt-4 h-64" />
+          /* TIR-2150: a loading chart says what it is loading. The skeleton
+             alone read as a chart that would never arrive. */
+          <div className="mt-4" role="status">
+            <p className="text-xs text-slate-500">Loading history…</p>
+            <SkeletonCard className="mt-2 h-64" />
+          </div>
         ) : historyError ? (
           <p className="mt-4 text-sm text-red-600">Failed to load history.</p>
         ) : chartData.length === 0 ? (

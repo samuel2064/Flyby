@@ -33,6 +33,15 @@ describe("DataVisualization", () => {
     expect(el?.textContent).toContain("line chart visualization");
   });
 
+  it("shows the values instead of a placeholder that pulses forever", () => {
+    render(<DataVisualization type="bar" data={[{ label: "JFK T1-A", value: 15 }]} />);
+    // TIR-2150: with data in hand the surface must never look like a chart
+    // that is still loading and never will be.
+    expect(document.querySelector("div.animate-pulse")).toBeNull();
+    expect(screen.getByText("JFK T1-A")).toBeTruthy();
+    expect(screen.getByText("15")).toBeTruthy();
+  });
+
   it("renders pie type with placeholder", () => {
     render(<DataVisualization type="pie" data={[{ x: 1, y: 2 }]} />);
     const el = document.querySelector("p");
