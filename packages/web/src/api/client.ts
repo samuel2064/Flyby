@@ -85,7 +85,7 @@ export async function apiFetch<T>(
     } catch {
       body = null
     }
-    const retryHeader = response.headers.get('Retry-After')
+    const retryHeader = response.headers?.get('Retry-After')
     const retryAfterSeconds =
       response.status === 429 && retryHeader !== null && /^\d+$/.test(retryHeader.trim())
         ? parseInt(retryHeader.trim(), 10)
