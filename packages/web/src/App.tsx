@@ -21,6 +21,7 @@ import { OnboardingFlow } from './onboarding/OnboardingFlow'
 import { ReportSheetProvider, useReportSheet } from './contexts/ReportSheetContext'
 import OfflineStatus from './components/OfflineStatus'
 import { InstallPrompt } from './components/InstallPrompt'
+import { ServiceWorkerStatus } from './components/ServiceWorkerStatus'
 
 function AirportDetailRoute() {
   const { code } = useParams<{ code: string }>()
@@ -62,21 +63,21 @@ function App() {
     setOnboardingComplete(localStorage.getItem('flyby.onboarding.complete') === 'true')
   }, [])
 
-  if (onboardingComplete === null) return null
-  if (!onboardingComplete) {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
-        <OnboardingFlow
-          onComplete={() => setOnboardingComplete(true)}
-          onSkip={() => setOnboardingComplete(true)}
-        />
-      </div>
-    )
-  }
+  const onboardingActive = onboardingComplete !== true
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <ReportSheetProvider>
+    <ReportSheetProvider>
+      <InstallPrompt suppressed={onboardingActive} />
+      <ServiceWorkerStatus suppressed={onboardingActive} />
+      {onboardingComplete === null ? null : !onboardingComplete ? (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
+          <OnboardingFlow
+            onComplete={() => setOnboardingComplete(true)}
+            onSkip={() => setOnboardingComplete(true)}
+          />
+        </div>
+      ) : (
+        <div className="min-h-screen bg-gray-50 text-gray-900">
         <header className="bg-brand text-white p-4 shadow-md">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <Link to="/" className="text-xl font-bold tracking-tight min-h-11 inline-flex items-center px-2">
@@ -101,7 +102,6 @@ function App() {
           </nav>
         </div>
       </header>
-      <InstallPrompt />
       <OfflineStatus />
       <main className="max-w-3xl mx-auto p-4">
         <ErrorBoundary>
@@ -151,8 +151,9 @@ function App() {
           </NavLink>
         </nav>
       </footer>
-      </ReportSheetProvider>
     </div>
+      )}
+    </ReportSheetProvider>
   )
 }
 

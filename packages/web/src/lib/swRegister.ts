@@ -1,6 +1,55 @@
 // Service Worker registration helper
 // Handles registration, update notifications, and offline/online event propagation
 
+export const SERVICE_WORKER_REGISTRATION_TIMEOUT_MS = 10000
+
+export type ServiceWorkerRegistrationStatus =
+  | 'registering'
+  | 'registered'
+  | 'timeout'
+  | 'failed'
+  | 'unsupported'
+
+export interface ServiceWorkerRegistrationHandle {
+  retry: () => void
+  dispose: () => void
+}
+
+export interface RegisterServiceWorkerOptions {
+  timeoutMs?: number
+  registrationUrl?: string
+}
+
+type ServiceWorkerStatusListener = (status: ServiceWorkerRegistrationStatus | null) => void
+
+const statusListeners = new Set<ServiceWorkerStatusListener>()
+let currentStatus: ServiceWorkerRegistrationStatus | null = null
+let activeRegistration: ServiceWorkerRegistrationHandle | null = null
+
+export class ServiceWorkerRegistrationTimeoutError extends Error {
+  constructor() {
+    super('Service worker registration timed out')
+    this.name = 'ServiceWorkerRegistrationTimeoutError'
+  }
+}
+
+export function getServiceWorkerRegistrationStatus(): ServiceWorkerRegistrationStatus | null {
+  return currentStatus
+}
+
+export function subscribeServiceWorkerRegistrationStatus(
+  listener: ServiceWorkerStatusListener,
+): () => void {
+  statusListeners.add(listener)
+  listener(currentStatus)
+  return () => statusListeners.delete(listener)
+}
+
+function publishStatus(status: ServiceWorkerRegistrationStatus): void {
+  currentStatus = status
+  statusListeners.forEach((listener) => listener(status))
+}
+
 /**
  * Decide what a `controllerchange` means.
  *
@@ -30,47 +79,114 @@ export function createControllerChangeHandler(
   };
 }
 
-export function registerServiceWorker(): void {
-  if (!('serviceWorker' in navigator)) {
-    return
+export function registerServiceWorker(
+  options: RegisterServiceWorkerOptions = {},
+): ServiceWorkerRegistrationHandle {
+  activeRegistration?.dispose()
+
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    publishStatus('unsupported')
+    const handle: ServiceWorkerRegistrationHandle = {
+      retry: () => publishStatus('unsupported'),
+      dispose: () => {
+        if (activeRegistration === handle) activeRegistration = null
+      },
+    }
+    activeRegistration = handle
+    return handle
   }
 
-  // Listen for controller changes (new service worker activated)
+  const timeoutMs = options.timeoutMs ?? SERVICE_WORKER_REGISTRATION_TIMEOUT_MS
+  const registrationUrl = options.registrationUrl ?? '/sw.js'
+  const serviceWorker = navigator.serviceWorker
+  let disposed = false
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  let updateIntervalId: ReturnType<typeof setInterval> | undefined
+
   const handleControllerChange = createControllerChangeHandler(
     () => window.location.reload(),
-    Boolean(navigator.serviceWorker.controller),
-  );
-  navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    Boolean(serviceWorker.controller),
+  )
+  serviceWorker.addEventListener('controllerchange', handleControllerChange)
 
-  // Register the service worker
-  window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/sw.js')
-      .then((registration) => {
-        // Handle service worker updates
-        registration.addEventListener('updatefound', () => {
-          const newWorker = registration.installing
-          if (!newWorker) return
+  const clearRegistrationTimers = () => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId)
+    if (updateIntervalId !== undefined) clearInterval(updateIntervalId)
+    timeoutId = undefined
+    updateIntervalId = undefined
+  }
 
-          newWorker.addEventListener('statechange', () => {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              // New update available — dispatch custom event for UI to handle
-              window.dispatchEvent(new CustomEvent('sw-update-available'))
-            }
-          })
-        })
+  const attachUpdateHandling = (registration: ServiceWorkerRegistration) => {
+    registration.addEventListener('updatefound', () => {
+      const newWorker = registration.installing
+      if (!newWorker) return
 
-        // Check for updates every 60 minutes
-        setInterval(() => {
-          registration.update().catch((err: Error) => {
-            console.warn('Service worker update check failed:', err)
-          })
-        }, 60 * 60 * 1000)
+      newWorker.addEventListener('statechange', () => {
+        if (newWorker.state === 'installed' && serviceWorker.controller) {
+          window.dispatchEvent(new CustomEvent('sw-update-available'))
+        }
       })
-      .catch((error) => {
+    })
+
+    updateIntervalId = setInterval(() => {
+      registration.update().catch((error: Error) => {
+        console.warn('Service worker update check failed:', error)
+      })
+    }, 60 * 60 * 1000)
+  }
+
+  const attemptRegistration = () => {
+    if (disposed) return
+    clearRegistrationTimers()
+    publishStatus('registering')
+
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new ServiceWorkerRegistrationTimeoutError()),
+        timeoutMs,
+      )
+    })
+
+    Promise.race([
+      Promise.resolve().then(() => serviceWorker.register(registrationUrl)),
+      timeout,
+    ])
+      .then((registration) => {
+        if (disposed) return
+        clearRegistrationTimers()
+        publishStatus('registered')
+        attachUpdateHandling(registration)
+      })
+      .catch((error: unknown) => {
+        if (disposed) return
+        clearRegistrationTimers()
+        if (error instanceof ServiceWorkerRegistrationTimeoutError) {
+          publishStatus('timeout')
+          return
+        }
+        publishStatus('failed')
         console.warn('Service worker registration failed:', error)
       })
-  })
+  }
+
+  const handle: ServiceWorkerRegistrationHandle = {
+    retry: attemptRegistration,
+    dispose: () => {
+      if (disposed) return
+      disposed = true
+      clearRegistrationTimers()
+      serviceWorker.removeEventListener('controllerchange', handleControllerChange)
+      if (activeRegistration === handle) activeRegistration = null
+    },
+  }
+
+  activeRegistration = handle
+  attemptRegistration()
+  return handle
+}
+
+export function retryServiceWorkerRegistration(): void {
+  activeRegistration?.retry()
 }
 
 /** Skip the waiting service worker and reload to apply update */

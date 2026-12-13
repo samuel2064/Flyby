@@ -6,7 +6,7 @@ import App from './App'
 import './index.css'
 import { registerServiceWorker } from './lib/swRegister'
 
-registerServiceWorker()
+if (import.meta.env.PROD) registerServiceWorker()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
