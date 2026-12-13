@@ -117,8 +117,41 @@ describe("AirportDetail retry control", () => {
     vi.restoreAllMocks();
   });
 
+  // The stats drill is the request the error card belongs to. A URL-aware
+  // mock keeps the auxiliary calls (checkpoints, forecasts) out of the way so
+  // the test states exactly one thing: the stats request failed, then the
+  // manual Retry recovered it (or did not).
+  function mockStatsDrill(options: { recoverAfter?: number } = {}) {
+    let statsCalls = 0;
+    return vi.spyOn(globalThis, "fetch" as any).mockImplementation((url: string) => {
+      if (url.includes("/wait-stats")) {
+        statsCalls += 1;
+        const recovered = options.recoverAfter !== undefined && statsCalls > options.recoverAfter;
+        if (!recovered) {
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            statusText: "Service Unavailable",
+            json: () => Promise.resolve({ error: "cold" }),
+          } as Response);
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(stats),
+        } as Response);
+      }
+      const payload = url.includes("/checkpoints/airport/") ? { data: checkpoints } : { data: { forecasts: [] } };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(payload),
+      } as Response);
+    });
+  }
+
   it("renders a Retry button in the error state when the stats fetch fails", async () => {
-    mockFetchSequence([{ ok: false }]);
+    mockStatsDrill();
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />
@@ -127,12 +160,14 @@ describe("AirportDetail retry control", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
-    });
+    }, { timeout: 5000 });
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
   });
 
   it("re-fetches and renders stats when Retry is clicked after a failure", async () => {
-    mockFetchSequence([{ ok: false }, { ok: true, json: stats }]);
+    // The automatic retry exhausts its attempts first, so the manual Retry
+    // lands on the attempt after them.
+    const spy = mockStatsDrill({ recoverAfter: 5 });
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />
@@ -141,7 +176,7 @@ describe("AirportDetail retry control", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
-    });
+    }, { timeout: 5000 });
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -150,10 +185,11 @@ describe("AirportDetail retry control", () => {
     });
     expect(screen.queryByText(/Could not load stats for DEN/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(spy.mock.calls.length).toBeGreaterThan(3);
   });
 
   it("keeps the error state when a retried fetch also fails", async () => {
-    const spy = mockFetchSequence([{ ok: false }]);
+    const spy = mockStatsDrill();
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />
@@ -162,14 +198,15 @@ describe("AirportDetail retry control", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
-    });
+    }, { timeout: 5000 });
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      // load() fires 3 fetches (stats + checkpoints + forecasts): 3 on mount + 3 on retry.
-      expect(spy).toHaveBeenCalledTimes(6);
-    });
-    expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
+      // Every load retries a transient failure before it gives up, so the
+      // stats request is attempted more than once per load.
+      expect(spy.mock.calls.length).toBeGreaterThan(3);
+      expect(screen.getByText(/Could not load stats for DEN/)).toBeDefined();
+    }, { timeout: 5000 });
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
   });
 });

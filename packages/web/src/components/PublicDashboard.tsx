@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getWaitTimesSummary } from '../api/summary'
-import type { AirportSummary } from '../api/summary'
+import type { AirportSummary, WaitTimesSummary } from '../api/summary'
+import { readClientCache, writeClientCache } from '../api/client'
 import {
   filterAirports,
   formatAge,
@@ -21,6 +22,8 @@ import { useReportSheet } from '../contexts/ReportSheetContext'
 
 const AUTO_REFRESH_MS = 60_000
 const REPORT_SECTIONS = ['live', 'historical', 'awaiting-first-report'] as const
+export const DASHBOARD_SUMMARY_CACHE_KEY = 'flyby.cache.dashboard-summary.v1'
+export const DASHBOARD_SUMMARY_CACHE_MAX_AGE_MS = 5 * 60 * 1000
 
 type FetchState = 'loading' | 'ready' | 'error'
 
@@ -33,20 +36,45 @@ interface PublicDashboardProps {
 // Data comes from the live aggregate endpoint; no row exposes a reporter identity.
 export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   const { openReportSheet } = useReportSheet()
-  const [airports, setAirports] = useState<AirportSummary[]>([])
-  const [state, setState] = useState<FetchState>('loading')
+  const cachedSnapshot = useMemo(
+    () => readClientCache<WaitTimesSummary>(
+      DASHBOARD_SUMMARY_CACHE_KEY,
+      DASHBOARD_SUMMARY_CACHE_MAX_AGE_MS,
+    ),
+    [],
+  )
+  const [airports, setAirports] = useState<AirportSummary[]>(
+    cachedSnapshot?.value.airports ?? [],
+  )
+  const [state, setState] = useState<FetchState>(cachedSnapshot ? 'ready' : 'loading')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('wait')
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [cachedAt, setCachedAt] = useState<number | null>(cachedSnapshot?.cachedAt ?? null)
+  const [refreshFailed, setRefreshFailed] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const data = await getWaitTimesSummary()
       setAirports(data.airports)
       setLastUpdated(new Date())
+      setCachedAt(null)
+      setRefreshFailed(false)
       setState('ready')
+      writeClientCache(DASHBOARD_SUMMARY_CACHE_KEY, data)
     } catch {
-      setState('error')
+      const fallback = readClientCache<WaitTimesSummary>(
+        DASHBOARD_SUMMARY_CACHE_KEY,
+        DASHBOARD_SUMMARY_CACHE_MAX_AGE_MS,
+      )
+      if (fallback) {
+        setAirports(fallback.value.airports)
+        setCachedAt(fallback.cachedAt)
+        setRefreshFailed(true)
+        setState('ready')
+      } else {
+        setState('error')
+      }
     }
   }, [])
 
@@ -110,11 +138,13 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
         </button>
       </div>
         <p aria-live="polite" role="status" className="text-xs text-slate-500">
-          {state === 'ready' && lastUpdated
-            ? `${newestReportedAt ? `Newest report ${formatAge(newestReportedAt, now)}` : 'No reports yet'} · page checked at ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s`
-            : state === 'loading'
-              ? 'Waking up the service — this can take a few seconds on first load.'
-              : ''}
+          {state === 'ready' && cachedAt
+            ? `${refreshFailed ? 'Could not refresh' : 'Checking for newer reports'} · showing the last saved copy from ${formatAge(new Date(cachedAt).toISOString(), now)}`
+            : state === 'ready' && lastUpdated
+              ? `${newestReportedAt ? `Newest report ${formatAge(newestReportedAt, now)}` : 'No reports yet'} · page checked at ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · checks for new reports every 60s`
+              : state === 'loading'
+                ? 'Waking up the service — this can take a few seconds on first load.'
+                : ''}
         </p>
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row">

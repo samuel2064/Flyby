@@ -89,30 +89,26 @@ describe('useApi', () => {
   });
 
   it('returns error on network failure', async () => {
-    fetch.mockImplementationOnce(() => 
-      Promise.reject(new Error('Network error'))
-    );
+    fetch.mockRejectedValue(new Error('Network error'));
 
     const { result } = renderHook(() => useApi<string>('/api/test', []));
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-    });
+    }, { timeout: 5000 });
 
     expect(result.current.error).toBe('Network error');
     expect(result.current.data).toBe(null);
   });
 
   it('handles network errors correctly', async () => {
-    fetch.mockImplementationOnce(() => 
-      Promise.reject(new Error('Connection failed'))
-    );
+    fetch.mockRejectedValue(new Error('Connection failed'));
 
     const { result } = renderHook(() => useApi<string>('/api/test', []));
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-    });
+    }, { timeout: 5000 });
 
     expect(result.current.error).toBe('Connection failed');
     expect(result.current.data).toBe(null);
@@ -278,9 +274,7 @@ describe('useApi', () => {
   });
 
   it('sets loading to false after error', async () => {
-    fetch.mockImplementationOnce(() => 
-      Promise.reject(new Error('Connection failed'))
-    );
+    fetch.mockRejectedValue(new Error('Connection failed'));
 
     const { result } = renderHook(() => useApi<string>('/api/test', []));
 
@@ -288,7 +282,7 @@ describe('useApi', () => {
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
-    });
+    }, { timeout: 5000 });
 
     expect(result.current.error).toBe('Connection failed');
   });

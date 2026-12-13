@@ -28,7 +28,78 @@
     <title>Flyby - Airport Checkpoint Wait Times</title>
   </head>
   <body>
-    <div id="root"></div>
+    <style>
+      .fb-shell-pulse {
+        animation: fb-shell-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      @keyframes fb-shell-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.5; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .fb-shell-pulse { animation: none; }
+      }
+      .fb-shell-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border-width: 0;
+      }
+      .fb-shell-links a {
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.75rem;
+        background: #ffffff;
+        padding: 0.5rem 0.75rem;
+        color: #0f3a66;
+        font-weight: 700;
+        text-decoration: none;
+      }
+    </style>
+    <div id="root">
+      <div style="min-height: 100vh; background: #f9fafb; color: #111827; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+        <header style="background: #0b72d9; color: #ffffff; padding: 1rem;">
+          <div style="max-width: 48rem; margin: 0 auto; font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; letter-spacing: -0.025em;">Flyby</div>
+        </header>
+        <main style="max-width: 48rem; margin: 0 auto; padding: 1rem;">
+          <h1 style="margin: 1rem 0 0.5rem; font-size: 1.5rem; line-height: 2rem;">Airport checkpoint wait times</h1>
+          <p style="margin: 0; color: #475569; font-size: 0.875rem; line-height: 1.25rem;">Browse an airport while the latest reports load.</p>
+          <p class="fb-shell-sr-only" role="status">Loading Flyby…</p>
+          <nav class="fb-shell-links" aria-label="Popular airports" style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem;">
+            <a href="/airports/JFK">JFK</a>
+            <a href="/airports/SEA">SEA</a>
+            <a href="/airports/LAX">LAX</a>
+            <a href="/airports/ORD">ORD</a>
+            <a href="/airports/SFO">SFO</a>
+            <a href="/airports/ATL">ATL</a>
+            <a href="/airports/DEN">DEN</a>
+            <a href="/airports/MIA">MIA</a>
+            <a href="/airports/BOS">BOS</a>
+          </nav>
+          <div style="margin-top: 1.5rem; display: grid; grid-template-columns: 1fr; gap: 0.75rem;" aria-hidden="true">
+            <div class="fb-shell-pulse" style="background: #ffffff; border-radius: 0.75rem; padding: 1rem; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);">
+              <div style="height: 0.75rem; width: 33%; border-radius: 0.25rem; background: #e5e7eb;"></div>
+              <div style="height: 1.25rem; width: 66%; margin-top: 0.5rem; border-radius: 0.25rem; background: #e5e7eb;"></div>
+            </div>
+            <div class="fb-shell-pulse" style="background: #ffffff; border-radius: 0.75rem; padding: 1rem; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);">
+              <div style="height: 0.75rem; width: 33%; border-radius: 0.25rem; background: #e5e7eb;"></div>
+              <div style="height: 1.25rem; width: 66%; margin-top: 0.5rem; border-radius: 0.25rem; background: #e5e7eb;"></div>
+            </div>
+          </div>
+          <noscript>
+            <p style="font-size: 0.875rem; color: #475569;">JavaScript is required to load and submit wait-time reports.</p>
+          </noscript>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { apiUrl } from '../lib/apiUrl';
+import { fetchWithRetry } from '../api/client';
 
 interface ApiState<T> {
   data: T | null;
@@ -88,9 +88,7 @@ export function useApi<T>(
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      // TIR-1796: no-store prevents a max-age=60 API response from being
-      // replayed as a "fresh" read after a live update (see api/client.ts).
-      const res = await fetch(apiUrl(url), { signal: controller.signal, headers, cache: 'no-store' });
+      const res = await fetchWithRetry(url, { signal: controller.signal, headers, cache: 'no-store' });
 
       if (!res.ok) {
         if (!mountedRef.current) return;

@@ -254,7 +254,7 @@ describe("Checkpoint page", () => {
     // 503 is transient: the retry is the honest response here.
     await waitFor(() => {
       expect(screen.getByText("Failed to load checkpoint data.")).toBeDefined();
-    });
+    }, { timeout: 5000 });
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
     expect(screen.queryByText(/couldn't find that checkpoint/i)).toBeNull();
   });
