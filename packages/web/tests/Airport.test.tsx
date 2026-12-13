@@ -220,7 +220,12 @@ describe("Airport page", () => {
 
     await waitFor(() => {
       const waitCard = screen.getByText("Terminal 1 Checkpoint A").closest("div.bg-white.rounded-lg.shadow");
-      const caption = waitCard?.querySelector("p.text-xs.text-slate-600");
+      // The caption is the line that carries the observation time and the age
+      // (TIR-1962) - the forecast empty state can also be a small slate line
+      // in the same card, so pick the caption by what it says, not by class.
+      const caption = Array.from(waitCard?.querySelectorAll("p") ?? []).find((p) =>
+        (p.textContent ?? "").includes("observed"),
+      );
       // The observation time and the age are both stated (TIR-1962).
       expect(caption?.textContent).toContain("observed");
       expect(caption?.textContent).toContain("just now");
@@ -598,6 +603,20 @@ describe("Airport page — best-time-today forecast chips", () => {
     });
     // cp-2 has empty bestHours -> only the cp-1 chip exists
     expect(screen.getAllByTestId("best-time-chip").length).toBe(1);
+  });
+
+  it("explains the missing forecast instead of rendering nothing (TIR-2150)", async () => {
+    mockFetchWithForecasts();
+    renderAirport();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("forecast-empty-state").length).toBe(1);
+    });
+    // cp-2 has no forecast: the card says why, and how many reports it has.
+    expect(screen.getByText("No forecast yet")).toBeDefined();
+    expect(
+      screen.getByText(/Forecasts need at least 5 reports from past weeks; this checkpoint has 0/),
+    ).toBeDefined();
   });
 
   it("shows chip skeletons while forecasts are loading", async () => {

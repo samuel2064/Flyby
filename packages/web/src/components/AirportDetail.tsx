@@ -89,6 +89,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
   const [checkpoints, setCheckpoints] = useState<AirportCheckpointView[] | null>(null)
   const [forecasts, setForecasts] = useState<AirportForecastEntry[] | null>(null)
   const [forecastsLoading, setForecastsLoading] = useState(true)
+  const [forecastsFailed, setForecastsFailed] = useState(false)
   const [failure, setFailure] = useState<LoadFailure | null>(null)
 
   // One in-flight budget per detail view (TIR-1683): leaving the route, a
@@ -116,6 +117,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
     setCheckpoints(null)
     setForecasts(null)
     setForecastsLoading(true)
+    setForecastsFailed(false)
     getAirportWaitStats(code, { signal })
       .then((s) => {
         if (!cancelled) setStats(s)
@@ -141,11 +143,13 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
         if (cancelled) return
         const entries = response?.data?.forecasts
         setForecasts(Array.isArray(entries) ? entries : null)
+        setForecastsFailed(false)
         setForecastsLoading(false)
       })
       .catch(() => {
         if (cancelled) return
         setForecasts(null)
+        setForecastsFailed(true)
         setForecastsLoading(false)
       })
     return () => {
@@ -417,6 +421,28 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                       <span className="mt-1 block text-xs text-slate-500">No reports yet</span>
                     )}
                   </Link>
+                  {/* TIR-2150: the forecast is a chart surface too. When there
+                      is no usable forecast the chip used to disappear without a
+                      word, so a traveler could not tell "not enough reports
+                      yet" from "the forecast is broken". It now says which of
+                      the two it is. Rendered outside the Link so there are no
+                      nested interactive elements. */}
+                  {!forecastsLoading && !best && consensusMinutes === undefined && (
+                    <ChartEmptyState
+                      variant="compact"
+                      testId="forecast-empty-state"
+                      headline={forecastsFailed ? 'Forecast unavailable' : 'No forecast yet'}
+                      description={
+                        forecastsFailed
+                          ? 'We could not load the forecast for this checkpoint. The reported wait times above are still current.'
+                          : `Forecasts need at least ${MIN_REPORTS_FOR_STATS} reports from past weeks${
+                              typeof forecast?.sampleCount === 'number'
+                                ? `; this checkpoint has ${forecast.sampleCount}`
+                                : ''
+                            }. Reporting the wait you saw is what fills it in.`
+                      }
+                    />
+                  )}
                   {/* TIR-2128 M4 parity: per-checkpoint 4-hour history expander
                       (ported from the deploy tree). Rendered outside the Link so
                       there are no nested interactive elements. */}
