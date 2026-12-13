@@ -60,8 +60,12 @@ describe("Join landing page (TIR-1779)", () => {
       expect(within(card).getByText(a.name)).toBeDefined();
       expect(within(card).getByText(`${a.checkpointCount} checkpoints`)).toBeDefined();
     }
-    // A mission code the shared data does not track must not render a card.
-    expect(screen.queryByRole("link", { name: /IAH/i })).toBeNull();
+    // The whole mission set is tracked now: the web catalog is generated from
+    // the seed catalog, so IAH - a mission airport - renders a card like the
+    // other nine instead of being dropped as untracked.
+    for (const code of ["ATL", "LAX", "JFK", "ORD", "SFO", "DEN", "SEA", "MIA", "IAH", "BOS"]) {
+      expect(screen.getByRole("link", { name: new RegExp(`\\(${code}\\)`, "i") })).toBeDefined();
+    }
   });
 
   it("links every airport into the deep-linked report flow", () => {

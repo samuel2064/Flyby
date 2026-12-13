@@ -11,6 +11,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src/",
+    "data:airports": "node scripts/generate-airport-data.mjs",
+    "data:airports:check": "node scripts/generate-airport-data.mjs --check",
     "test:all": "vitest run --reporter=verbose",
     "lint:all": "eslint src/"
   },

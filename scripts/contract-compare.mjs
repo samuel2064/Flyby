@@ -14,6 +14,8 @@
  */
 import { writeFileSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const arg = (flag, dflt) => {
@@ -25,7 +27,21 @@ const CANDIDATE = arg("--candidate", process.env.CANDIDATE_API_URL || "http://12
 const FULL = args.includes("--full");
 const NO_PROD = args.includes("--no-prod");
 const REPORT = arg("--report", "");
-const COMPARE_APPROVED_DIVERGENCES = arg("--approved-file", "");
+
+// The approved-divergence list lives next to this script and is part of the
+// M3 gate definition. Without it every byte-level difference counts as a
+// failure, so the documented command must pick it up by default. Pass
+// `--approved-file none` (or a path) to override.
+const DEFAULT_APPROVED_FILE = join(dirname(fileURLToPath(import.meta.url)), "approved-divergences.json");
+function resolveApprovedFile() {
+  const index = args.indexOf("--approved-file");
+  if (index < 0) return DEFAULT_APPROVED_FILE;
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) return "";
+  if (value.toLowerCase() === "none") return "";
+  return resolve(value);
+}
+const COMPARE_APPROVED_DIVERGENCES = resolveApprovedFile();
 
 const CORPUS = [
   { label: "health probe", method: "GET", path: "/api/health", expectStatus: 200 },
@@ -73,7 +89,8 @@ function loadApproved() {
   if (!COMPARE_APPROVED_DIVERGENCES) return [];
   try {
     return JSON.parse(readFileSync(COMPARE_APPROVED_DIVERGENCES, "utf8")).patterns ?? [];
-  } catch {
+  } catch (err) {
+    console.error(`approved-divergence file not usable (${COMPARE_APPROVED_DIVERGENCES}): ${err.message}`);
     return [];
   }
 }
@@ -158,6 +175,7 @@ function fetchAny(base, probe) {
 
 async function main() {
   console.log(`Comparing ${NO_PROD ? "candidate-only (prod skipped)" : `prod ${PROD} vs`} candidate ${CANDIDATE} (${CORPUS.length} probes)`);
+  console.log(`Approved-divergence list: ${COMPARE_APPROVED_DIVERGENCES || "(disabled)"}`);
   const approved = loadApproved();
   const report = [];
   let pass = 0;
@@ -187,6 +205,7 @@ async function main() {
         else fail++;
       } else if (prod && JSON.stringify(normalize(prod.json)) !== JSON.stringify(normalize(cand.json))) {
         row.note = "normalized-shape differs from prod while contract holds";
+        row.known = true;
         known++;
       } else {
         pass++;
@@ -198,7 +217,16 @@ async function main() {
     }
 
     report.push(row);
-    console.log(`${row.error ? "ERR " : row.approved ? "KNOWN" : "OK"}  ${row.label}${row.error ? ` - ${row.error}` : row.note ? ` - ${row.note}` : ""}`);
+    const tag = row.error
+      ? "ERR "
+      : row.fail
+        ? row.approved
+          ? "KNOWN"
+          : "FAIL"
+        : row.approved || row.known
+          ? "KNOWN"
+          : "OK  ";
+    console.log(`${tag}  ${row.label}${row.error ? ` - ${row.error}` : row.note ? ` - ${row.note}` : ""}`);
   }
 
   const verdict = fail > 0 ? "FAIL" : known > 0 ? "PARTIAL (approved divergences)" : NO_PROD ? "PASS (candidate contract)" : "PASS (byte-match)";

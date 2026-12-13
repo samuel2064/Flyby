@@ -70,8 +70,10 @@ test.describe("Reporter recruitment landing", () => {
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Report wait time" })).toBeVisible();
-    // Sheet is scoped to the deep-linked airport (defaults to its first checkpoint).
-    await expect(sheet.getByText("ATL · Domestic North Checkpoint A")).toBeVisible();
+    // Sheet is scoped to the deep-linked airport (defaults to its first
+    // checkpoint - the web catalog is generated from the seed catalog, so
+    // that is "Main").
+    await expect(sheet.getByText("ATL · Main")).toBeVisible();
 
     // The report flow: wait preset -> lane -> submit.
     await sheet.getByRole("radio", { name: "15" }).click();
