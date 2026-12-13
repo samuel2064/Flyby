@@ -12,8 +12,8 @@
  */
 
 export function apiUrl(path: string): string {
-  const raw = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  const base = (raw ?? "").replace(/\/+$/, "");
+  const raw = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL
+  const base = (raw ?? "").replace(/\/+$/, "")
   if (!base) return path;
   if (/^(https?:)?\/\//i.test(path) || path.startsWith("data:")) return path;
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
