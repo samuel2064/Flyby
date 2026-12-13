@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // The harness is plain ESM at the repo root; importing it here exercises the
 // exact functions the `node scripts/staging-verify.mjs` CLI runs.
-import { isAptId, healthFailures, parseArgs, runChecks, summarize } from "../../scripts/staging-verify.mjs";
+import { isAptId, healthFailures, describeNetworkError, parseArgs, runChecks, summarize } from "../../scripts/staging-verify.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -239,6 +239,26 @@ describe("staging-verify harness (TIR-339)", () => {
     expect(cfg.api).toBe("http://127.0.0.1:59999");
     // Explicit empty value stays empty on shells that keep it (the dry-run form).
     expect(parseArgs(["--web", ""]).web).toBe("");
+  });
+
+  it("names the TLS trust-store fault instead of reporting a bare fetch failure", async () => {
+    // A sandbox with an empty Node trust store (NODE_OPTIONS=--use-openssl-ca
+    // pointing at a missing CA path) turns every HTTPS call into
+    // "request failed: fetch failed". The evidence has to say that this is an
+    // environment fault, not evidence that staging is down.
+    const tlsFailure = Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" },
+    });
+    const fetchImpl = (async () => {
+      throw tlsFailure;
+    }) as unknown as typeof fetch;
+    const rows = await runChecks(baseConfig, { fetchImpl });
+    const health = row(rows, "health + services ok");
+    expect(health?.status).toBe("fail");
+    expect(health?.detail).toContain("UNABLE_TO_GET_ISSUER_CERT_LOCALLY");
+    expect(health?.detail).toContain("environment fault");
+    expect(describeNetworkError(tlsFailure)).toContain("--use-openssl-ca");
+    expect(describeNetworkError(new Error("boom"))).toBe("boom");
   });
 });
 
