@@ -814,7 +814,12 @@ export const compatGetPrefs = (_req: Request, res: Response) => {
 };
 
 export const compatPutPrefs = (req: Request, res: Response) => {
-  Object.assign(compatGlobalPrefs, req.body ?? {});
+  const { enabled, airports, minWaitChange } = req.body ?? {};
+  if (enabled !== undefined) compatGlobalPrefs.enabled = Boolean(enabled);
+  if (airports !== undefined)
+    compatGlobalPrefs.airports = Array.isArray(airports) ? airports : [];
+  if (minWaitChange !== undefined)
+    compatGlobalPrefs.minWaitChange = Number(minWaitChange);
   res.json(compatGlobalPrefs);
 };
 
