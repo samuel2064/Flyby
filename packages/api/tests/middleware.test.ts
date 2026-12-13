@@ -506,10 +506,37 @@ describe("cacheHeaders", () => {
     };
   });
 
-  it("sets Cache-Control for GET requests", () => {
+  it("caches the public airport catalog", () => {
+    req.path = "/api/airports";
     cacheHeaders(req as Request, res as Response, next);
     expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "public, max-age=60");
     expect(next).toHaveBeenCalled();
+  });
+
+  it("caches the airport search catalog", () => {
+    req.path = "/api/airports/search";
+    cacheHeaders(req as Request, res as Response, next);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "public, max-age=60");
+    expect(next).toHaveBeenCalled();
+  });
+
+  it("does not let a shared cache hold a live wait-time response", () => {
+    req.path = "/api/wait-times";
+    cacheHeaders(req as Request, res as Response, next);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
+    expect(next).toHaveBeenCalled();
+  });
+
+  it("does not let a shared cache hold a live airport detail response", () => {
+    req.path = "/api/airports/JFK";
+    cacheHeaders(req as Request, res as Response, next);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
+    expect(next).toHaveBeenCalled();
+  });
+
+  it("varies on the credentials that select a response", () => {
+    cacheHeaders(req as Request, res as Response, next);
+    expect(res.setHeader).toHaveBeenCalledWith("Vary", "Authorization, Cookie");
   });
 
   it("skips caching for non-GET requests", () => {
@@ -535,10 +562,10 @@ describe("cacheHeaders", () => {
     expect(next).toHaveBeenCalled();
   });
 
-  it("sets no-cache headers for /api/me", () => {
+  it("keeps the private response for /api/me out of shared caches", () => {
     req.path = "/api/me";
     cacheHeaders(req as Request, res as Response, next);
-    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
     expect(next).toHaveBeenCalled();
   });
 });

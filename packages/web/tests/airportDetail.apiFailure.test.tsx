@@ -139,6 +139,21 @@ describe('AirportDetail API-failure gate (TIR-1663)', () => {
   it('names an explicit HTTP status when the API answers non-2xx', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: new Headers(),
+      json: () => Promise.resolve({ message: 'cold' }),
+    } as Response)
+    renderDetail()
+
+    expect(await screen.findByText(/Could not load stats for JFK\./)).toBeDefined()
+    expect(screen.getByText(/The API responded with an error \(HTTP 500\)\./)).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+  })
+
+  it('retries a transient 503 before surfacing the failure', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
       status: 503,
       statusText: 'Service Unavailable',
       headers: new Headers(),
@@ -146,9 +161,12 @@ describe('AirportDetail API-failure gate (TIR-1663)', () => {
     } as Response)
     renderDetail()
 
-    expect(await screen.findByText(/Could not load stats for JFK\./)).toBeDefined()
+    expect(await screen.findByText(/Could not load stats for JFK\./, undefined, {
+      timeout: 5000,
+    })).toBeDefined()
     expect(screen.getByText(/The API responded with an error \(HTTP 503\)\./)).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+    // The stats request was retried before the error card appeared.
+    expect(fetchSpy.mock.calls.length).toBeGreaterThan(3)
   })
 
   it('says the airport does not exist when the API answers 404', async () => {

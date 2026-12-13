@@ -270,7 +270,7 @@ export function cacheHeaders(req: CacheRequest, res: Response, next: NextFunctio
     req.path === "/api/dashboard" ||
     req.path.startsWith("/api/wait-times") ||
     req.path.startsWith("/api/checkpoints") ||
-    /^\/api\/airports\/[^/]+$/.test(req.path) ||
+    (/^\/api\/airports\/[^/]+$/.test(req.path) && req.path !== "/api/airports/search") ||
     req.path.includes("/wait-stats") ||
     req.path.includes("/forecasts") ||
     req.path.includes("/predict") ||

@@ -88,7 +88,7 @@ function isAbortError(err: unknown): boolean {
 }
 
 function isTransientFailure(err: unknown): boolean {
-  if (err instanceof RequestTimeoutError) return true
+  if (err instanceof RequestTimeoutError) return false
   return err instanceof Error && err.name !== 'AbortError'
 }
 

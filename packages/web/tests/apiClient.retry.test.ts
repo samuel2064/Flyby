@@ -7,6 +7,13 @@ import {
   RETRY_BACKOFF_BASE_MS,
 } from '../src/api/client'
 
+// TIR-2148: cold-start safety net. Render's free tier can briefly 502 or drop
+// the connection while an instance wakes, so idempotent GETs retry transient
+// failures with capped exponential backoff. Retries must never fire for
+// caller aborts, 4xx responses (including 429), non-idempotent methods like
+// the report POST, or a timeout - a timeout already consumed the caller's
+// whole budget, so the call has to settle (TIR-1663).
+
 const originalFetch = globalThis.fetch
 
 function okResponse(body: unknown): Response {
@@ -48,6 +55,16 @@ describe('apiFetch automatic retry', () => {
     await expect(apiFetch<{ ok: boolean }>('/api/wait-times/summary')).resolves.toEqual({
       ok: true,
     })
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a GET after a transient 503', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(503))
+      .mockResolvedValueOnce(okResponse({ ok: true }))
+
+    await expect(apiFetch('/api/wait-times/summary')).resolves.toEqual({ ok: true })
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
   })
 
@@ -104,6 +121,7 @@ describe('apiFetch automatic retry', () => {
 
     const pending = apiFetch('/api/wait-times/summary')
     const settled = pending.catch((err) => err)
+    void settled.then(() => {}, () => {})
     const totalBackoffMs = RETRY_BACKOFF_BASE_MS * (2 ** DEFAULT_MAX_RETRIES - 1)
     await vi.advanceTimersByTimeAsync(totalBackoffMs + 10)
 
@@ -111,30 +129,7 @@ describe('apiFetch automatic retry', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(1 + DEFAULT_MAX_RETRIES)
   })
 
-  it('retries a timeout and returns the eventual success', async () => {
-    vi.useFakeTimers()
-    let calls = 0
-    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) => {
-      calls += 1
-      if (calls <= 2) {
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(new DOMException('The operation was aborted.', 'AbortError'))
-          })
-        })
-      }
-      return Promise.resolve(okResponse({ woke: true }))
-    }) as unknown as typeof fetch
-
-    const pending = apiFetch<{ woke: boolean }>('/api/wait-times/summary', undefined, 1_000)
-    const settled = pending.catch((err) => err)
-    await vi.advanceTimersByTimeAsync(2_000 + RETRY_BACKOFF_BASE_MS + 100)
-
-    await expect(settled).resolves.toEqual({ woke: true })
-    expect(calls).toBe(3)
-  })
-
-  it('surfaces RequestTimeoutError after every attempt times out', async () => {
+  it('does not retry a timeout - the call settles inside the caller budget', async () => {
     vi.useFakeTimers()
     globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
       new Promise((_resolve, reject) => {
@@ -144,14 +139,11 @@ describe('apiFetch automatic retry', () => {
       }),
     ) as unknown as typeof fetch
 
-    const pending = apiFetch('/api/wait-times/summary')
+    const pending = apiFetch('/api/wait-times/summary', undefined, 1_000)
     const settled = pending.catch((err) => err)
-    await vi.advanceTimersByTimeAsync(
-      30_000 * (1 + DEFAULT_MAX_RETRIES) +
-        RETRY_BACKOFF_BASE_MS * (2 ** DEFAULT_MAX_RETRIES - 1) +
-        10,
-    )
+    await vi.advanceTimersByTimeAsync(1_100)
 
     await expect(settled).resolves.toBeInstanceOf(RequestTimeoutError)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 })
