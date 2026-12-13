@@ -769,9 +769,12 @@ async function checkCheckpointHistory(page, config) {
 async function checkInstallPrompt(page, config) {
   await page.evaluate(() => {
     const event = new Event("beforeinstallprompt");
-    event.prompt = async () => {};
+    let attempts = 0;
+    event.prompt = async () => {
+      attempts += 1;
+    };
     Object.defineProperty(event, "userChoice", {
-      value: Promise.resolve({ outcome: "dismissed" }),
+      get: () => Promise.resolve({ outcome: attempts === 1 ? "dismissed" : "accepted" }),
     });
     window.dispatchEvent(event);
   });
@@ -786,18 +789,19 @@ async function checkInstallPrompt(page, config) {
   await dialog.waitFor({ state: "detached", timeout: config.timeoutMs });
   const afterSheet = await prompt.isVisible().catch(() => false);
 
-  // Leave the page as we found it.
-  if (afterSheet) {
-    await prompt.getByRole("button", { name: "Not now" }).click();
-    await prompt.waitFor({ state: "detached", timeout: config.timeoutMs });
-  }
+  await prompt.getByRole("button", { name: "Install", exact: true }).click();
+  const cancelled = page.getByTestId("install-cancelled");
+  await cancelled.waitFor({ state: "visible", timeout: config.timeoutMs });
+  await cancelled.getByRole("button", { name: "Try again", exact: true }).click();
+  await prompt.waitFor({ state: "detached", timeout: config.timeoutMs });
+  const retryWorked = !(await prompt.isVisible().catch(() => false));
 
   return {
-    ok: !duringSheet && afterSheet,
+    ok: !duringSheet && afterSheet && retryWorked,
     detail:
-      !duringSheet && afterSheet
-        ? "the prompt appears when the browser offers an install and steps aside for the report sheet"
-        : `prompt during the report sheet: ${duringSheet}, after closing it: ${afterSheet}`,
+      !duringSheet && afterSheet && retryWorked
+        ? "the prompt appears, steps aside for the report sheet, and retries a cancelled install on the same screen"
+        : `prompt during the report sheet: ${duringSheet}, after closing it: ${afterSheet}, retry worked: ${retryWorked}`,
   };
 }
 

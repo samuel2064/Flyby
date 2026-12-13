@@ -28,7 +28,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'script',
+      injectRegister: null,
       manifest: {
         name: 'Flyby',
         short_name: 'Flyby',
