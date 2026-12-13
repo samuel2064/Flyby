@@ -10,10 +10,12 @@ import {
   formatObservationTime,
   freshnessState,
   isHistorical,
+  MIN_REPORTS_FOR_STATS,
   severityFor,
   SEVERITY_SPECS,
 } from "../lib/dashboard";
 import { FreshnessBadge } from "../components/FreshnessBadge";
+import ChartEmptyState from "../components/states/ChartEmptyState";
 import { SkeletonCard, SkeletonText, SkeletonHeading } from "../components/Skeleton";
 import { CheckpointHistory } from "../components/CheckpointHistory";
 import { useReportSheet } from "../contexts/ReportSheetContext";
@@ -83,20 +85,46 @@ function formatBestHour(hour: number) {
 }
 
 // Per-checkpoint "best time today" chip. Enhances the card but must never
-// break it: loading -> skeleton, no data / fetch error -> render nothing.
-function BestTimeChip({ best, loading }: { best: ForecastBestHour | undefined; loading: boolean }) {
+// break it: loading -> skeleton, no data / fetch error -> an honest line that
+// says which of the two it is (TIR-2150: the chip used to vanish silently).
+function BestTimeChip({
+  best,
+  loading,
+  failed,
+  sampleCount,
+}: {
+  best: ForecastBestHour | undefined;
+  loading: boolean;
+  failed: boolean;
+  sampleCount?: number;
+}) {
   if (loading) {
     return <div className="mt-1 h-4 w-24 rounded-full bg-gray-200 animate-pulse" aria-hidden="true" data-testid="best-time-skeleton" />;
   }
-  if (!best) return null;
+  if (best) {
+    return (
+      <span
+        className="mt-1 inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full"
+        data-testid="best-time-chip"
+        title="Quietest upcoming hour today, from crowd reports"
+      >
+        Best ~{formatBestHour(best.hour)} · {best.predictedMinutes} min
+      </span>
+    );
+  }
   return (
-    <span
-      className="mt-1 inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full"
-      data-testid="best-time-chip"
-      title="Quietest upcoming hour today, from crowd reports"
-    >
-      Best ~{formatBestHour(best.hour)} · {best.predictedMinutes} min
-    </span>
+    <ChartEmptyState
+      variant="compact"
+      testId="forecast-empty-state"
+      headline={failed ? "Forecast unavailable" : "No forecast yet"}
+      description={
+        failed
+          ? "We could not load the forecast for this checkpoint. The reported wait times above are still current."
+          : `Forecasts need at least ${MIN_REPORTS_FOR_STATS} reports from past weeks${
+              typeof sampleCount === "number" ? `; this checkpoint has ${sampleCount}` : ""
+            }. Reporting the wait you saw is what fills it in.`
+      }
+    />
   );
 }
 
@@ -171,10 +199,25 @@ export default function Airport() {
   // Map checkpointId -> best hour, guarded so a malformed response can never
   // crash the checkpoint cards.
   const bestByCheckpoint = new Map<string, ForecastBestHour>();
+  // Map checkpointId -> forecast sample size, so the empty state can say how
+  // many reports the checkpoint actually has (TIR-2150).
+  const sampleCountByCheckpoint = new Map<string, number>();
   if (!forecastsError && Array.isArray(forecastsData?.forecasts)) {
     for (const f of forecastsData.forecasts) {
-      if (f?.checkpointId && Array.isArray(f.bestHours) && f.bestHours.length > 0) {
+      // A prediction built on fewer than MIN_REPORTS_FOR_STATS reports is not
+      // shown (TIR-2150 / Finding 3): the empty state explains the gap
+      // instead of a confident number nobody can stand behind.
+      if (
+        f?.checkpointId &&
+        typeof f.sampleCount === "number" &&
+        f.sampleCount >= MIN_REPORTS_FOR_STATS &&
+        Array.isArray(f.bestHours) &&
+        f.bestHours.length > 0
+      ) {
         bestByCheckpoint.set(f.checkpointId, f.bestHours[0]);
+      }
+      if (f?.checkpointId && typeof f.sampleCount === "number") {
+        sampleCountByCheckpoint.set(f.checkpointId, f.sampleCount);
       }
     }
   }
@@ -293,6 +336,8 @@ export default function Airport() {
               <BestTimeChip
                 best={bestByCheckpoint.get(cp.id)}
                 loading={forecastsLoading}
+                failed={Boolean(forecastsError)}
+                sampleCount={sampleCountByCheckpoint.get(cp.id)}
               />
             </div>
             <div className="flex items-center gap-3">
