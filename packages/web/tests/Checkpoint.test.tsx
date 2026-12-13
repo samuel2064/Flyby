@@ -958,6 +958,8 @@ describe("Checkpoint page — Forecast section", () => {
       const section = getForecastSection();
       expect(section.querySelector(".animate-pulse")).not.toBeNull();
     });
+    // TIR-2150: the forecast is a chart surface; its loading state says so.
+    expect(screen.getByText("Loading forecast…")).toBeDefined();
   });
 
   it("shows empty forecast when the predict response is malformed", async () => {

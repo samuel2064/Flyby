@@ -478,7 +478,13 @@ onClick={() => openReportSheet(data.airportCode)}
           </span>
         </div>
         {predictLoading ? (
-          <SkeletonCard className="mt-4 h-24" />
+          /* TIR-2150: the forecast is a chart surface too, so its loading
+             state says what it is loading instead of showing a bare
+             skeleton. */
+          <div className="mt-4" role="status">
+            <p className="text-xs text-slate-500">Loading forecast…</p>
+            <SkeletonCard className="mt-2 h-24" />
+          </div>
         ) : predictError ? (
           <p className="mt-4 text-sm text-red-600">Failed to load forecast.</p>
         ) : !predictData ||
