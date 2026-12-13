@@ -66,6 +66,19 @@ export function parseArgs(argv) {
   };
 }
 
+/** Turns a transport failure into an actionable line. A broken trust store is
+ * an environment fault, not evidence that the deployed service is down. */
+export function describeNetworkError(err) {
+  const code = err?.cause?.code ?? err?.code;
+  if (code === "UNABLE_TO_GET_ISSUER_CERT_LOCALLY") {
+    return "TLS trust store rejected the certificate (UNABLE_TO_GET_ISSUER_CERT_LOCALLY) - environment fault, not a staging outage: drop `--use-openssl-ca` from NODE_OPTIONS so Node uses its bundled CA set, or point NODE_EXTRA_CA_CERTS at a valid CA bundle";
+  }
+  if (code === "ENOTFOUND" || code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ETIMEDOUT") {
+    return `${code} - the host did not answer`;
+  }
+  return err?.message ?? String(err);
+}
+
 async function getJson(fetchImpl, url, timeoutMs) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -125,8 +138,8 @@ export async function getFirstSseFrame(fetchImpl, url, timeoutMs) {
     }
     await reader.cancel().catch(() => {});
     return { status: res.status, frame };
-  } catch {
-    return { status: 0, frame: null };
+  } catch (err) {
+    return { status: 0, frame: null, error: err };
   } finally {
     clearTimeout(timer);
     // Tear down the underlying request/socket. Without this the keep-alive
@@ -158,7 +171,7 @@ export async function runChecks(config, deps = {}) {
       status !== 200 ? `HTTP ${status}` : failures.join("; ") || "database+redis ok, status ok",
     );
   } catch (err) {
-    record("health + services ok", false, `request failed: ${err.message}`);
+    record("health + services ok", false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 2. environment pin
@@ -186,7 +199,7 @@ export async function runChecks(config, deps = {}) {
         : `${airports.length} airports, apt- ids ${idsOk ? "ok" : "MALFORMED"}`,
     );
   } catch (err) {
-    record(`seed >= ${config.minAirports} airports`, false, `request failed: ${err.message}`);
+    record(`seed >= ${config.minAirports} airports`, false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 4. apt- id resolution on the detail route.
@@ -211,7 +224,7 @@ export async function runChecks(config, deps = {}) {
         : `code=${JSON.stringify(airport?.code)} id=${JSON.stringify(airport?.id)}`,
     );
   } catch (err) {
-    record("airport detail by apt-id (apt-jfk) resolves JFK", false, `request failed: ${err.message}`);
+    record("airport detail by apt-id (apt-jfk) resolves JFK", false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 5. checkpoint detail + ck-slug resolution
@@ -224,7 +237,7 @@ export async function runChecks(config, deps = {}) {
       status !== 200 ? `HTTP ${status}` : "ck-jfk-main resolved to a checkpoint row",
     );
   } catch (err) {
-    record("checkpoint detail + ck-slug resolution (ck-jfk-main)", false, `request failed: ${err.message}`);
+    record("checkpoint detail + ck-slug resolution (ck-jfk-main)", false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 6. vapid public key (push surface wired, not stubbed)
@@ -233,21 +246,29 @@ export async function runChecks(config, deps = {}) {
     const ok = status === 200 && typeof json?.publicKey === "string" && json.publicKey.length > 0;
     record("vapid public key present", ok, status !== 200 ? `HTTP ${status}` : ok ? "publicKey non-empty" : "missing/empty publicKey");
   } catch (err) {
-    record("vapid public key present", false, `request failed: ${err.message}`);
+    record("vapid public key present", false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 7. SSE connect frame (real-time surface alive)
   try {
-    const { frame } = await getFirstSseFrame(fetchImpl, `${config.api}/api/events`, 5000);
+    const { frame, error } = await getFirstSseFrame(fetchImpl, `${config.api}/api/events`, 5000);
     let parsed = null;
     try {
       parsed = frame ? JSON.parse(frame) : null;
     } catch {
       parsed = null;
     }
-    record("SSE connect frame", parsed?.type === "connected", parsed?.type === "connected" ? "type=connected" : `frame=${JSON.stringify(frame)}`);
+    record(
+      "SSE connect frame",
+      parsed?.type === "connected",
+      parsed?.type === "connected"
+        ? "type=connected"
+        : error
+          ? `request failed: ${describeNetworkError(error)}`
+          : `frame=${JSON.stringify(frame)}`,
+    );
   } catch (err) {
-    record("SSE connect frame", false, `request failed: ${err.message}`);
+    record("SSE connect frame", false, `request failed: ${describeNetworkError(err)}`);
   }
 
   // 8-10. web surface (index, manifest, service worker) - skipped when no --web
@@ -261,7 +282,7 @@ export async function runChecks(config, deps = {}) {
       const ok = status === 200 && text.includes('id="root"');
       record("web index serves app shell", ok, status !== 200 ? `HTTP ${status}` : ok ? 'contains id="root"' : "app shell marker missing");
     } catch (err) {
-      record("web index serves app shell", false, `request failed: ${err.message}`);
+      record("web index serves app shell", false, `request failed: ${describeNetworkError(err)}`);
     }
     try {
       let res = await getJson(fetchImpl, `${config.web}/manifest.webmanifest`, config.timeoutMs);
@@ -269,13 +290,13 @@ export async function runChecks(config, deps = {}) {
       const named = res.json?.name || res.json?.short_name;
       record("web PWA manifest", res.status === 200 && Boolean(named), res.status !== 200 ? `HTTP ${res.status}` : `name=${JSON.stringify(named)}`);
     } catch (err) {
-      record("web PWA manifest", false, `request failed: ${err.message}`);
+      record("web PWA manifest", false, `request failed: ${describeNetworkError(err)}`);
     }
     try {
       const { status, text } = await getText(fetchImpl, `${config.web}/sw.js`, config.timeoutMs);
       record("web service worker (sw.js)", status === 200 && text.length > 0, status !== 200 ? `HTTP ${status}` : `${text.length} bytes`);
     } catch (err) {
-      record("web service worker (sw.js)", false, `request failed: ${err.message}`);
+      record("web service worker (sw.js)", false, `request failed: ${describeNetworkError(err)}`);
     }
   }
 

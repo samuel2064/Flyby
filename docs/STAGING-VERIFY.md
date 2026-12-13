@@ -83,6 +83,24 @@ contract predicate only — it is **not** the M3 byte-match gate. The full gate
 (`scripts/run-compare.ps1`, prod + candidate) requires the prod API restored
 (TIR-345).
 
+## If every check fails with `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`
+
+That is a **local trust-store fault, not a staging outage**. Node's bundled CA
+set is replaced when `NODE_OPTIONS` carries `--use-openssl-ca` and the OpenSSL
+CA paths on the machine do not exist, so every HTTPS request fails before it
+reaches the service (the same URLs still answer from `curl` or Python).
+
+```bash
+# drop the flag so Node uses its bundled CA set again
+NODE_OPTIONS="--max-old-space-size=16384" npm run verify:staging -- \
+  --api https://flyby-api-staging.onrender.com \
+  --web https://flyby-web-staging.onrender.com \
+  --expect-env production
+```
+
+The harness prints this diagnosis itself, so a red run can be classified
+without guessing.
+
 ## Rollback rehearsal (M4 precondition — x2)
 
 1. In the Render dashboard, roll `flyby-api-staging` back one deploy.
