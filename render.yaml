@@ -22,13 +22,8 @@ services:
   - type: web
     name: flyby-web
     runtime: static
-    branch: main
     rootDir: apps/web
-    # INCIDENT CONTAINMENT: Render auto-deploy disabled on all Flyby services.
-    # `OWNER_RELEASE_ALLOWLIST` remains empty — no deploys authorized until
-    # the board explicitly approves. `autoDeployTrigger: off` supersedes any
-    # prior `commit` trigger. This is the deployment hold enforced by TIR-1930
-    # corrective action; do not flip to `commit` without owner approval.
+    # Auto-deploy explicitly disabled per Board Directive.
     autoDeployTrigger: off
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
@@ -45,9 +40,8 @@ services:
     runtime: node
     plan: free
     region: oregon
-    branch: main
     rootDir: apps/api
-    # INCIDENT CONTAINMENT: see flyby-web above. Auto-deploy off.
+    # Auto-deploy explicitly disabled per Board Directive.
     autoDeployTrigger: off
     buildCommand: npm ci --omit=dev && npx prisma generate
     startCommand: npx prisma migrate deploy && npm start
