@@ -157,6 +157,23 @@ export const FRESHNESS_SECTION_TITLES: Record<FreshnessState, string> = {
   'awaiting-first-report': 'Waiting for first report',
 }
 
+// A saved copy is a copy of an earlier response, not a live reading. While the
+// dashboard shows one - offline, cold start, or a refresh that failed - the
+// readings in it must not claim to be live: nobody has confirmed them since
+// the copy was taken. The copy keeps its own age in the status line, so the
+// badge only has to stop making a claim about the present.
+export const SAVED_COPY_LABEL = 'Last known'
+
+export function freshnessLabel(state: FreshnessState, savedCopy = false): string {
+  if (savedCopy && state === 'live') return SAVED_COPY_LABEL
+  return FRESHNESS_LABELS[state]
+}
+
+export function freshnessSectionTitle(state: FreshnessState, savedCopy = false): string {
+  if (savedCopy && state === 'live') return 'Last known reports'
+  return FRESHNESS_SECTION_TITLES[state]
+}
+
 export function ageMs(reportedAt: string | null, now: number = Date.now()): number | null {
   if (!reportedAt) return null
   const t = Date.parse(reportedAt)

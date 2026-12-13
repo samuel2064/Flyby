@@ -1347,12 +1347,32 @@ async function checkOffline(page, config) {
     }
     const rows = await page.locator(DASHBOARD_ROW_SELECTOR).count();
     if (rows > 0) {
-      return {
-        ok: false,
-        detail: `offline rendered ${rows} dashboard row(s) without a live response`,
-      };
+      // The converged dashboard may show the saved copy when the network is
+      // gone - that is the cold-start behavior, and a copy of an earlier
+      // response is better than an empty page. What it must never do is claim
+      // to be live: the copy has to say what it is, and no group may be headed
+      // "Live now".
+      if (!/showing the last saved copy|could not refresh/i.test(text)) {
+        return {
+          ok: false,
+          detail: `offline rendered ${rows} dashboard row(s) without saying the copy is saved`,
+        };
+      }
+      const liveGroups = await page
+        .locator('summary')
+        .filter({ hasText: /^Live now/i })
+        .count();
+      if (liveGroups > 0) {
+        return { ok: false, detail: 'offline data was grouped as "Live now"' };
+      }
     }
-    return { ok: true, detail: "offline: shell mounted, offline state announced, no stale data shown" };
+    return {
+      ok: true,
+      detail:
+        rows > 0
+          ? "offline: shell mounted, offline state announced, saved copy labeled as saved"
+          : "offline: shell mounted, offline state announced, no stale data shown",
+    };
   } finally {
     await page.context().setOffline(false);
   }
