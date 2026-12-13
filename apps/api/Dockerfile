@@ -1,74 +1,64 @@
-# ---- Base Node.js image ----
-FROM node:18-alpine AS base
+# syntax=docker/dockerfile:1.6
+# Flyby API image
+# Builds @flyby/api in isolation (no npm workspaces required at build time)
+# so missing sibling workspace manifests (packages/web, packages/e2e) do not
+# break `npm ci`. See TIR-217.
 
-# Set working directory
+# ---------------- build stage ----------------
+FROM node:20-alpine AS builder
+
 WORKDIR /app
 
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs
-RUN adduser -S nextjs -u 1001
+# 1. Bring in the api package manifest first to maximize layer caching.
+COPY packages/api/package.json packages/api/package-lock.json* ./packages/api/
 
-# Set ownership for application code
-RUN chown -R nextjs:nodejs /app
+# 2. Install the api package's own dependencies (isolated, not root workspaces).
+#    `npm ci --include=dev` pulls devDeps (prisma, tsx, @prisma/client) needed
+#    for `prisma generate` and `tsc`.
+WORKDIR /app/packages/api
+RUN npm ci --include=dev
 
-# ---- Dependencies stage (all deps for development) ----
-FROM base AS deps
+# 3. Copy the api source (and prisma schema dir) for the build.
+WORKDIR /app
+COPY packages/api ./packages/api
 
-# Copy package files
-COPY package*.json ./
-
-# Install all dependencies (including devDependencies for development)
-RUN npm ci
-
-# Copy Prisma schema and generate the client
-COPY prisma ./prisma
+# 4. Generate the Prisma client from packages/api/prisma/schema.prisma
+WORKDIR /app/packages/api
 RUN npx prisma generate
 
-# ---- Production dependencies stage (prod only) ----
-FROM base AS prod-deps
+# 5. Compile TypeScript -> dist/
+RUN npm run build
 
-# Copy package files
-COPY package*.json ./
+# ---------------- runtime stage ----------------
+FROM node:20-alpine AS runtime
 
-# Install production dependencies only
-RUN npm ci --only=production
+WORKDIR /app
 
-# Copy Prisma schema and generate the client
-COPY prisma ./prisma
-RUN npx prisma generate
+# dumb-init for PID 1 signal handling
+RUN apk add --no-cache dumb-init
 
-# ---- Development stage ----
-FROM deps AS development
+# Copy the api manifest, then install ONLY production deps.
+COPY packages/api/package.json packages/api/package-lock.json* ./packages/api/
+WORKDIR /app/packages/api
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy source code
-COPY . .
+# Bring over the compiled output, the Prisma client bundle, and the schema.
+WORKDIR /app
+COPY --from=builder /app/packages/api/dist ./packages/api/dist
+COPY --from=builder /app/packages/api/node_modules/.prisma ./packages/api/node_modules/.prisma
+COPY --from=builder /app/packages/api/node_modules/@prisma ./packages/api/node_modules/@prisma
+COPY --from=builder /app/packages/api/prisma ./packages/api/prisma
 
-# Set ownership for application code
-RUN chown -R nextjs:nodejs /app
+# Runtime env (overridable by docker-compose)
+ENV NODE_ENV=production \
+    PORT=3001
 
-# Switch to non-root user
-USER nextjs
+EXPOSE 3001
 
-# Expose port
-EXPOSE 3000
+# Matches the /api/health route added in packages/api/src/app.ts and the
+# healthcheck declared in docker-compose.yml.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+  CMD node -e "require('http').get('http://localhost:3001/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"
 
-# Start the application in development mode
-CMD ["npm", "run", "dev"]
-
-# ---- Production stage ----
-FROM prod-deps AS production
-
-# Copy source code
-COPY . .
-
-# Set ownership for application code
-RUN chown -R nextjs:nodejs /app
-
-# Switch to non-root user
-USER nextjs
-
-# Expose port
-EXPOSE 3000
-
-# Start the application in production mode
-CMD ["npm", "start"]
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "packages/api/dist/server.js"]

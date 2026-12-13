@@ -9,7 +9,6 @@ export interface AirportSummary {
   timezone: string
   latestWaitMinutes: number | null
   latestReportedAt: string | null
-  reportAgeMinutes: number | null
   sampleSize: number
   trend: {
     direction: 'up' | 'down' | 'flat' | null
@@ -46,27 +45,42 @@ export interface AirportStats {
   airportName: string
   timezone: string
   sampleSize: number
-  latestWaitMinutes: number | null
-  latestReportedAt: string | null
-  reportAgeMinutes: number | null
   overall: StatsBucket
   byHourOfDay: HourBucket[]
   byDayOfWeek: DayBucket[]
   generatedAt: string
 }
 
-// The app's route resolver and dashboard can request the same summary at once.
-// Share only the pending request, so later refreshes still retrieve fresh data.
-let pendingSummary: Promise<WaitTimesSummary> | null = null
-
 export function getWaitTimesSummary(): Promise<WaitTimesSummary> {
-  if (!pendingSummary) {
-    pendingSummary = apiFetch<WaitTimesSummary>('/api/wait-times/summary')
-      .finally(() => { pendingSummary = null })
-  }
-  return pendingSummary
+  return apiFetch<WaitTimesSummary>('/api/wait-times/summary')
 }
 
-export function getAirportWaitStats(code: string): Promise<AirportStats> {
-  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`)
+export function getAirportWaitStats(code: string, init?: RequestInit): Promise<AirportStats> {
+  return apiFetch<AirportStats>(`/api/airports/${encodeURIComponent(code)}/wait-stats`, init)
+}
+
+// GET /api/checkpoints/airport/:code — per-checkpoint list with latest wait
+// data (native contract: {data: CheckpointView[]}). Feeds the checkpoint
+// drill-in links on the airport stats page so /checkpoint/:id (the report
+// surface) is reachable through normal navigation.
+export interface AirportCheckpointView {
+  id: string
+  airportCode: string
+  airportName: string
+  code: string
+  name: string
+  terminal: string | null
+  latestWaitTimeMinutes: number | null
+  latestReportedAt: string | null
+  source: string | null
+  reportType: string | null
+  accuracy: number
+  estimatedWaitTimeMinutes: number | null
+}
+
+export function getAirportCheckpoints(code: string, init?: RequestInit): Promise<AirportCheckpointView[]> {
+  return apiFetch<{ data: AirportCheckpointView[] }>(
+    `/api/checkpoints/airport/${encodeURIComponent(code)}`,
+    init
+  ).then((r) => r.data)
 }

@@ -2,6 +2,7 @@ export interface WaitTime {
   airport: string
   checkpoint: string
   waitMinutes: number
+  reportType?: string | null
   updatedAt: string
 }
 
@@ -17,11 +18,8 @@ export interface ReportSubmission {
   airport: string
   checkpoint: string
   waitMinutes: number
+  reportType?: string
   reporter?: string
-  // TIR-2017: idempotency key for this logical submission. Stable across
-  // retries of the same submit (double-tap, timeout retry) so the API
-  // replays the original report instead of creating a duplicate.
-  clientReportId?: string
 }
 
 export interface ReportConfirmation {
@@ -29,6 +27,7 @@ export interface ReportConfirmation {
   airport: string
   checkpoint: string
   waitMinutes: number
+  reportType?: string
   receivedAt: string
 }
 

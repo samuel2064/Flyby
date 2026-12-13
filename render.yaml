@@ -1,82 +1,79 @@
-# Render Blueprint — Flyby MVP deployment.
+# Flyby monorepo — Render blueprint (TIR-339 / M2)
 #
-# Replaces the AWS/Terraform CI/CD pipeline. Render auto-deploys this web
-# service from the `main` branch of https://github.com/Company/Flyby on
-# every push, so no AWS credentials or static secrets are required. The
-# PostgreSQL connection string is injected automatically by Render from
-# the database block below (see DATABASE_URL env var).
+# Deploys the MONOREPO as the Option-A deploy target. This is the staging
+# pair first; the prod cutover (M4) flips flyby-api/flyby-web to these
+# definitions only after the M3 byte-compare gate passes and QA signs off
+# (CEO conditions in TIR-339).
 #
-# Architecture decision context: https://github.com/Company/Flyby and TIR-179.
-# Frontend (apps/web, Vite PWA) deploys separately as the `flyby-web` static
-# site from the same repo (declared below); it is intentionally not bundled
-# into the API service.
-#
-# Free tier notes:
-#   - Web service: 750 instance-hours/month (covers a single instance 24/7).
-#   - PostgreSQL: 1 GB storage, sufficient for MVP airport/checkpoint data.
-# Redis is intentionally omitted for the MVP; SSE pub/sub uses an in-memory
-# Map inside the API process. Add a `redis` database block later when we
-# need cross-instance fan-out.
+# How to use (DevOps/board lane):
+#   1. The candidate is already pushed: branch `monorepo-candidate` on
+#      github.com/samuel2064/Flyby (clean snapshot, tests green on that tree).
+#   2. In Render: New -> Blueprint -> repo samuel2064/Flyby, branch
+#      `monorepo-candidate`. Render reads this file and creates both services.
+#   3. Fill the sync:false env vars in the dashboard (secrets are not stored
+#      in git by design).
+#   4. First deploy creates the schema (preDeployCommand) and seeds the
+#      airport catalog. See docs/M2-POSTGRES-RUNBOOK.md for the full
+#      sequence, the data-parity migration, and the rollback story.
 
 services:
+  # ---------------------------------------------------------------- API
   - type: web
-    name: flyby-web
-    runtime: static
-    branch: main
-    rootDir: apps/web
-    # TIR-409: deploy on every push to this branch. Render's "Wait for CI"
-    # trigger (`checksPass`) never matched this repo's CI check names, so
-    # pushes were silently not deployed. CI still gates merges (checks run on
-    # pull requests), so the commit trigger does not weaken the release gate.
-    # `autoDeployTrigger` supersedes the deprecated `autoDeploy`.
-    autoDeployTrigger: commit
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
+    name: flyby-api-staging
+    runtime: node
+    plan: starter # free tier spin-down kills SSE; staging must stay warm
+    rootDir: packages/api
+    region: oregon # same region as the existing deploy PG instance
+    # NOTE: no per-service `branch:` - services deploy from whatever branch the
+    # Blueprint is imported from. Staging imports from `monorepo-candidate`;
+    # the M4 cutover re-imports (or merges) on the repo default branch.
+    # --include=dev: NODE_ENV=production would otherwise make npm skip
+    # devDependencies, which carry prisma/tsx/tsc needed by these commands.
+    buildCommand: npm install --include=dev && npx prisma generate --schema prisma/deploy/schema.postgres.prisma && npx tsc
+    # preDeployCommand runs after build, before start (migrations + seed gate).
+    # DATABASE_URL must point at the STAGING database, never prod (write-safety).
+    preDeployCommand: npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts
+    startCommand: node dist/server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
-      - key: VITE_API_BASE_URL
-        value: https://flyby-api.onrender.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flyby-db-staging
+          property: connectionString
+      - key: REDIS_URL
+        sync: false # staging Redis; SSE pub/sub depends on a real broker here
+      - key: ADMIN_API_KEY
+        generateValue: true # same pattern as the deploy service (c142ba7)
+      - key: NODE_ENV
+        value: production
+      # NOTE: MOCK_REDIS must NOT be set in any deployed environment.
+
+  # ---------------------------------------------------------------- Web
+  - type: web
+    name: flyby-web-staging
+    runtime: static
+    rootDir: packages/web
+    buildCommand: npm install --include=dev && npm run build
+    staticPublishPath: dist
+    pullRequestPreviewsEnabled: false
     routes:
+      # SPA fallback: every non-file route serves index.html (React Router).
       - type: rewrite
         source: /*
         destination: /index.html
-
-  - type: web
-    name: flyby-api
-    runtime: node
-    plan: free
-    region: oregon
-    branch: main
-    rootDir: apps/api
-    # TIR-409: see flyby-web above.
-    autoDeployTrigger: commit
-    buildCommand: npm ci --omit=dev && npx prisma generate
-    startCommand: npx prisma migrate deploy && npm start
-    healthCheckPath: /api/health
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache # service worker must revalidate every load
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: PORT
-        value: 10000
-      - key: CORS_ORIGINS
-        value: https://flyby-web.onrender.com
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: DATABASE_URL
-        fromDatabase:
-          name: flyby-db
-          property: connectionString
-      - key: JWT_SECRET
-        generateValue: true
-      # Guards the moderation review queue + hide/clear endpoints and the
-      # admin DELETE /api/reports/:id path (TIR-325). Render auto-generates
-      # the secret; the raw value never appears in the repo.
-      - key: ADMIN_API_KEY
-        generateValue: true
-
-databases:
-  - name: flyby-db
-    databaseName: flyby
-    user: flyby
-    plan: free
-    postgresMajorVersion: "16"
-    ipAllowList: []
+      # Points the PWA at the staging API (relative-path default is dev-only).
+      # M4 cutover changes this to the prod URL; rollback = revert this value.
+      - key: VITE_API_BASE_URL
+        sync: false # https://flyby-api-staging.onrender.com (dashboard)

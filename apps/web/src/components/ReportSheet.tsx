@@ -1,22 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
-import { AIRPORTS, checkpointOptions } from '../data/airports'
-import {
-  canSubmitReport,
-  effectiveCheckpointPick,
-  effectiveReportAirport,
-} from '../lib/reportCheckpoint'
-import {
-  freshReportSheetFormState,
-  shouldResetReportSheetForm,
-} from '../lib/reportSheetForm'
-import {
-  MAX_CUSTOM_MINUTES,
-  MIN_CUSTOM_MINUTES,
-  resolveCustomMinutes,
-  submittedMinutes,
-} from '../lib/reportMinutes'
+import { checkpointOptions } from '../data/airports'
+import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
 import { extractRateLimitSeconds, formatWaitMessage } from '../lib/rateLimitFeedback'
+import { LANE_TYPES, type LaneType } from '../lib/lane'
 import type { WaitLevel } from '../api/types'
 import { waitLevel } from '../api/types'
 
@@ -30,8 +17,13 @@ interface ReportSheetProps {
 
 const WAIT_OPTIONS: number[] = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
-const FOCUSABLE_SELECTOR =
-  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+const LANE_BUTTON_LABELS: Record<LaneType, string> = {
+  standard: 'Standard',
+  preclear: 'TSA PreCheck',
+  clear: 'CLEAR',
+}
+
+const CUSTOM_MAX_MINUTES = 120
 
 export function ReportSheet({
   open,
@@ -40,78 +32,28 @@ export function ReportSheet({
   onClose,
   onReported,
 }: ReportSheetProps) {
-  // Picker mode (TIR-1630): opened with no airport (e.g. the dashboard
-  // header button), the sheet shows an airport selector above the checkpoint
-  // selector instead of a dead, unusable form. No airport is pre-picked
-  // (P0 Finding 5, TIR-2008): the traveler must choose one explicitly, and
-  // submit remains fail-closed until both an airport and a checkpoint are
-  // resolvable.
-  const pickerMode = airportCode.trim().length === 0
-  const [pickedAirport, setPickedAirport] = useState<string>('')
-  const effectiveAirportCode = effectiveReportAirport(
-    pickedAirport,
-    airportCode,
-    '',
-  )
-  const options = checkpointOptions(effectiveAirportCode)
+  const options = checkpointOptions(airportCode)
   const [pickedCheckpoint, setPickedCheckpoint] = useState<string>('')
-  // TIR-2019 / TIR-2017: no preselected wait value. The traveler has to pick
-  // the wait they actually stood - a preselected default reports a queue the
-  // traveler never measured.
+  // TIR-2019 (P2 finding 20): no preselected wait value — the reporter must
+  // explicitly pick the wait they stood, otherwise reports skew to the default.
   const [minutes, setMinutes] = useState<number | null>(null)
   const [customMinutes, setCustomMinutes] = useState<string>('')
   const [customError, setCustomError] = useState<string | null>(null)
+  const [isCustom, setIsCustom] = useState(false)
+  const [lane, setLane] = useState<LaneType>('standard')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const prevFocus = useRef<HTMLElement | null>(null)
-  const dialogRef = useRef<HTMLDivElement>(null)
-  // TIR-2017: one idempotency key per sheet opening. Every retry of the same
-  // submission (double-tap, network retry) reuses it, so the API dedupes;
-  // a fresh sheet opening mints a fresh key for a genuinely new report.
-  const clientReportIdRef = useRef<string>('')
+  const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const prevOpen = useRef<boolean>(open)
 
-  // The submitted value is always inside the supported range: a typed value
-  // outside it is clamped, and an empty field falls back to the preset. A
-  // null preset means the traveler has not picked one yet, so nothing is
-  // reported until they do.
-  const activeMinutes = submittedMinutes(customMinutes, minutes)
-
-  // The sheet stays mounted while open/close toggles, so a pick from a
-  // previous airport must never leak into this one: fall back to the first
-  // option whenever the stored pick is not valid for the current airport.
   const effectivePick = effectiveCheckpointPick(pickedCheckpoint, options)
   const activeCheckpoint = checkpoint ?? effectivePick
-  const hasCheckpoint = canSubmitReport(activeCheckpoint)
-  // TIR-2019 / TIR-2017: submit stays fail-closed until the traveler has
-  // explicitly chosen a wait time.
-  const canSubmit = hasCheckpoint && activeMinutes !== null
+  const canSubmit = canSubmitReport(activeCheckpoint) && minutes !== null
 
-  // Rate-limit feedback: a 429 gives the countdown window; the submit button
-  // stays disabled while it ticks down (mirrors the monorepo design).
   const [rateLimitUntil, setRateLimitUntil] = useState<number | null>(null)
   const [nowTick, setNowTick] = useState(() => Date.now())
-  const [prevOpen, setPrevOpen] = useState(open)
-
-  if (open !== prevOpen) {
-    setPrevOpen(open)
-    if (shouldResetReportSheetForm(open, prevOpen)) {
-      const fresh = freshReportSheetFormState()
-      setPickedAirport(fresh.pickedAirport)
-      setPickedCheckpoint(fresh.pickedCheckpoint)
-      setMinutes(fresh.minutes)
-      setCustomMinutes(fresh.customMinutes)
-      setCustomError(fresh.customError)
-      setSubmitting(fresh.submitting)
-      setSubmitted(fresh.submitted)
-      setError(fresh.error)
-      setRateLimitUntil(fresh.rateLimitUntil)
-      clientReportIdRef.current =
-        typeof crypto !== 'undefined' && 'randomUUID' in crypto
-          ? crypto.randomUUID()
-          : `rpt-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    }
-  }
 
   useEffect(() => {
     if (rateLimitUntil === null) return
@@ -120,82 +62,93 @@ export function ReportSheet({
     return () => window.clearInterval(timer)
   }, [rateLimitUntil])
 
-  // Focus management: trap focus inside the dialog, restore it on close.
-  // Escape must work wherever focus currently sits, so the keydown handler
-  // runs on the window and wraps Tab around the dialog's own focusables
-  // instead of letting focus escape to the background controls.
-  useEffect(() => {
-    if (!open) return
-    prevFocus.current = document.activeElement as HTMLElement | null
-    const focusable = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
-    focusable?.focus?.()
-
-    const handleKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-
-      const focusables = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter((el) => el.tabIndex !== -1)
-      if (focusables.length === 0) return
-
-      const current = document.activeElement as HTMLElement | null
-      const index = current ? focusables.indexOf(current) : -1
-      if (index === -1) {
-        e.preventDefault()
-        focusables[0]?.focus()
-        return
-      }
-
-      const nextIndex = e.shiftKey
-        ? (index - 1 + focusables.length) % focusables.length
-        : (index + 1) % focusables.length
-      e.preventDefault()
-      focusables[nextIndex]?.focus()
-    }
-
-    window.addEventListener('keydown', handleKeydown)
-    return () => {
-      window.removeEventListener('keydown', handleKeydown)
-      if (prevFocus.current) {
-        prevFocus.current.focus()
-        prevFocus.current = null
-      }
-    }
-  }, [open, onClose])
-
   const secondsLeft =
     rateLimitUntil === null ? 0 : Math.max(0, Math.ceil((rateLimitUntil - nowTick) / 1000))
   const rateLimited = rateLimitUntil !== null && secondsLeft > 0
 
-  const handleCustomChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const result = resolveCustomMinutes(e.target.value)
-    setCustomMinutes(result.value)
-    setCustomError(result.error)
+  useEffect(() => {
+    if (!open) return
+    setReturnFocus(document.activeElement as HTMLElement | null)
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        e.preventDefault()
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.tabIndex !== -1)
+        if (focusables.length === 0) return
+        const current = document.activeElement as HTMLElement | null
+        const idx = focusables.indexOf(current ?? focusables[0])
+        const nextIdx = e.shiftKey
+          ? (idx - 1 + focusables.length) % focusables.length
+          : (idx + 1) % focusables.length
+        focusables[nextIdx]?.focus()
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => {
+      window.removeEventListener('keydown', handler)
+      if (returnFocus) returnFocus.focus()
+    }
+  }, [open, onClose, returnFocus])
+
+  useEffect(() => {
+    if (!open || !dialogRef.current) return
+    dialogRef.current.focus()
+  }, [open])
+
+  // Reset form state whenever the sheet is opened so a prior report does not leak in.
+  useEffect(() => {
+    const wasOpen = prevOpen.current
+    prevOpen.current = open
+    if (!open || wasOpen) return
+    setMinutes(null)
+    setCustomMinutes('')
+    setIsCustom(false)
+    setLane('standard')
+    setSubmitted(false)
+    setError(null)
+    setCustomError(null)
+  }, [open])
+
+  const handleCustomChange = useCallback((value: string) => {
+    setCustomMinutes(value)
+    setCustomError(null)
+    const v = parseInt(value, 10)
+    if (value === '') {
+      setMinutes(null)
+      return
+    }
+    if (isNaN(v) || v < 1 || v > CUSTOM_MAX_MINUTES) {
+      setCustomError(`Enter 1–${CUSTOM_MAX_MINUTES} minutes`)
+      return
+    }
+    setMinutes(v)
   }, [])
 
-  if (!open) return null
-
-  async function handleSubmit() {
-    if (!canSubmit || activeMinutes === null) return
+  const handleSubmit = useCallback(async () => {
+    if (!canSubmit || minutes === null) return
     setSubmitting(true)
     setError(null)
+    setCustomError(null)
     try {
       await submitWaitTimeReport({
-        airport: effectiveAirportCode,
+        airport: airportCode,
         checkpoint: activeCheckpoint,
-        waitMinutes: activeMinutes,
-        clientReportId: clientReportIdRef.current || undefined,
+        waitMinutes: minutes,
+        ...(lane !== 'standard' ? { reportType: lane } : {}),
       })
       setSubmitted(true)
       onReported()
       window.setTimeout(() => {
         setSubmitted(false)
         onClose()
-      }, 1200)
+      }, 2000)
     } catch (err) {
       const seconds = extractRateLimitSeconds(err)
       if (seconds !== null) {
@@ -207,47 +160,31 @@ export function ReportSheet({
     } finally {
       setSubmitting(false)
     }
-  }
+  }, [canSubmit, airportCode, activeCheckpoint, minutes, lane, onReported, onClose])
 
-  const level: WaitLevel | null = activeMinutes === null ? null : waitLevel(activeMinutes)
+  const level: WaitLevel | null = minutes === null ? null : waitLevel(minutes)
 
-  // The disabled label must name the actual blocker: "Pick a checkpoint first"
-  // is wrong when the checkpoint is fine and the wait time is missing, and
-  // "Pick a wait time" is wrong when the typed custom value cannot be read.
-  const customInvalid = customMinutes.trim() !== '' && activeMinutes === null
-  const submitLabel = submitting
-    ? 'Submitting…'
-    : rateLimited
-      ? formatWaitMessage(secondsLeft)
-      : !hasCheckpoint
-        ? 'Pick a checkpoint first'
-        : customInvalid
-          ? 'Enter a valid wait time'
-          : activeMinutes === null
-            ? 'Pick a wait time'
-            : 'Submit report'
+  if (!open) return null
 
   return (
     <div
-      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-sheet-title"
-      className="fixed inset-0 z-40 flex items-end justify-center sm:items-center"
+      ref={dialogRef}
+      className="fixed inset-0 z-30 flex items-end justify-center sm:items-center"
     >
-      {/* TIR-1672 G5: the dismiss overlay is a tab stop, so it needs one.
-          tabIndex={-1} would remove it from the order, but then a keyboard
-          user could no longer reach it at all - the visible "Close" button
-          only helps if focus has already landed inside. Keep it focusable and
-          give it a visible ring; inset keeps it inside the full-surface
-          element. */}
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Close report dialog"
         onClick={onClose}
-        className="absolute inset-0 bg-slate-900/50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
+        className="absolute inset-0 bg-slate-900/50"
       />
-      <div className="relative w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-3xl">
+      <div
+        className="relative w-full rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-md sm:rounded-3xl"
+      >
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
         <div className="flex items-start justify-between">
           <div>
@@ -255,7 +192,7 @@ export function ReportSheet({
               Report wait time
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              {effectiveAirportCode || 'Select an airport'} · {activeCheckpoint}
+              {airportCode} · {activeCheckpoint}
             </p>
           </div>
           <button
@@ -278,31 +215,16 @@ export function ReportSheet({
         </div>
 
         {submitted ? (
-          <p className="mt-6 rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
+          <p
+            id="report-sheet-confirmation"
+            role="status"
+            aria-live="polite"
+            className="mt-6 rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-900"
+          >
             Thanks! Your report is live.
           </p>
         ) : (
           <>
-            {pickerMode && (
-              <label className="mt-5 block">
-                <span className="text-sm font-semibold text-slate-700">Airport</span>
-                <select
-                  data-testid="airport-picker"
-                  value={effectiveAirportCode}
-                  onChange={(e) => setPickedAirport(e.target.value)}
-                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  {effectiveAirportCode === '' && (
-                    <option value="">Select an airport</option>
-                  )}
-                  {AIRPORTS.map((a) => (
-                    <option key={a.code} value={a.code}>
-                      {a.code} · {a.city}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             {!checkpoint && (
               <label className="mt-5 block">
                 <span className="text-sm font-semibold text-slate-700">Checkpoint</span>
@@ -326,63 +248,99 @@ export function ReportSheet({
               <legend className="text-sm font-semibold text-slate-700">
                 How long is the line right now?
               </legend>
-              <div className="mt-3 grid grid-cols-4 gap-2">
+              <div
+                role="radiogroup"
+                aria-label="Wait time"
+                className="mt-3 grid grid-cols-4 gap-2"
+              >
                 {WAIT_OPTIONS.map((option) => (
                   <button
                     key={option}
                     type="button"
+                    role="radio"
+                    aria-checked={minutes === option && !isCustom}
                     onClick={() => {
                       setMinutes(option)
-                      setCustomMinutes('')
+                      setIsCustom(false)
                       setCustomError(null)
                     }}
-                    aria-pressed={minutes === option && customMinutes === ''}
-                    // TIR-1672 G5: the ring colour must differ from the
-                    // control's own fill. The selected preset fills with
-                    // brand-500, so it rings white; the unselected preset
-                    // fills with white, so it rings the brand shade.
                     className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
-                      minutes === option && customMinutes === ''
+                      minutes === option && !isCustom
                         ? 'border-brand-500 bg-brand-500 text-white focus:ring-white'
                         : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
                     }`}
                   >
-                    {option}
+                    {option === 60 ? '60' : option}
                   </button>
                 ))}
+                <button
+                  key="custom"
+                  type="button"
+                  role="radio"
+                  aria-checked={isCustom}
+                  onClick={() => setIsCustom(true)}
+                  className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
+                    isCustom ? 'border-brand-500 bg-brand-500 text-white focus:ring-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
+                  }`}
+                >
+                  Custom
+                </button>
               </div>
-              <div className="mt-4">
-                <label htmlFor="custom-minutes" className="block text-sm font-semibold text-slate-700 mb-1">
-                  Custom duration (minutes)
-                </label>
-                <input
-                  id="custom-minutes"
-                  type="number"
-                  min={MIN_CUSTOM_MINUTES}
-                  max={MAX_CUSTOM_MINUTES}
-                  aria-invalid={customError !== null ? true : undefined}
-                  aria-errormessage={customError ? 'custom-minutes-error' : undefined}
-                  value={customMinutes}
-                  onChange={handleCustomChange}
-                  placeholder="e.g. 75"
-                  className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-                {customError && (
-                  <p
-                    id="custom-minutes-error"
-                    role="alert"
-                    className="mt-1 rounded-xl bg-red-50 p-2 text-xs text-red-900"
+              {isCustom && (
+                <div className="mt-3">
+                  <label htmlFor="custom-minutes" className="sr-only">
+                    Custom wait time in minutes
+                  </label>
+                  <input
+                    id="custom-minutes"
+                    type="number"
+                    min="1"
+                    max={CUSTOM_MAX_MINUTES}
+                    aria-label="Custom wait time in minutes"
+                    aria-invalid={customError !== null ? true : undefined}
+                    aria-errormessage={customError ? 'custom-minutes-error' : undefined}
+                    value={customMinutes}
+                    onChange={(e) => handleCustomChange(e.target.value)}
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                  {customError && (
+                    <p id="custom-minutes-error" role="alert" className="mt-1 rounded-xl bg-red-50 p-2 text-xs text-red-900">
+                      {customError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </fieldset>
+            <fieldset className="mt-4">
+              <legend className="text-sm font-semibold text-slate-700">Which lane are you in?</legend>
+              <div
+                role="radiogroup"
+                aria-label="Security lane"
+                className="mt-3 grid grid-cols-3 gap-2"
+                data-testid="lane-type-picker"
+              >
+                {LANE_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    role="radio"
+                    aria-checked={lane === type}
+                    onClick={() => setLane(type)}
+                    data-testid={`lane-${type}`}
+                    className={`h-12 rounded-xl border text-sm font-semibold transition focus:outline-none focus:ring-2 ${
+                      lane === type
+                        ? 'border-brand-500 bg-brand-500 text-white focus:ring-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-brand-500'
+                    }`}
                   >
-                    {customError}
-                  </p>
-                )}
+                    {LANE_BUTTON_LABELS[type]}
+                  </button>
+                ))}
               </div>
             </fieldset>
             <p className="mt-3 text-xs text-slate-500">
               {level === null ? (
-                customInvalid
-                  ? 'Enter a valid wait time to see the estimated traffic level'
-                  : 'Pick a wait time to see the estimated traffic level'
+                'Pick a wait time to see the estimated traffic level'
               ) : (
                 <>
                   Estimated: <span className="font-semibold text-slate-700">{level} traffic</span>
@@ -407,9 +365,17 @@ export function ReportSheet({
               type="button"
               onClick={handleSubmit}
               disabled={submitting || !canSubmit || rateLimited}
-              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700"
+              className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white transition hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-white disabled:bg-slate-300 disabled:text-slate-700 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
             >
-              {submitLabel}
+              {submitting
+                ? 'Submitting…'
+                : rateLimited
+                  ? formatWaitMessage(secondsLeft)
+                  : canSubmit
+                    ? 'Submit report'
+                    : canSubmitReport(activeCheckpoint)
+                      ? 'Pick a wait time'
+                      : 'Pick a checkpoint first'}
             </button>
           </>
         )}

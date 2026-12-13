@@ -1,85 +1,76 @@
-# Docker Compose — local development environment for Flyby.
-#
-# Mirrors the Render production setup (see render.yaml): PostgreSQL 16 +
-# a Node.js API built from apps/api. This eliminates the SQLite/PostgreSQL
-# dev-prod mismatch and gives every engineer an identical local stack.
-#
-# Usage:
-#   scripts/dev-up.sh        (Unix/macOS/WSL)
-#   scripts/dev-up.ps1       (Windows PowerShell)
-# Or manually:
-#   docker compose --env-file .env.docker up -d
-#   docker compose exec api npx prisma migrate deploy
-#
-# Notes:
-# - PostgreSQL data persists in the named volume `flyby_pgdata`.
-# - No Redis for the MVP: the API's SSE fan-out uses an in-process Map.
-#   Add a `redis` service here when cross-instance fan-out is needed.
-# - The `api` service mounts the source code for live development:
-#   * Source code changes are reflected immediately
-#   * If you change dependencies in package.json, run `docker compose build api` to rebuild
-#   - The `api` service shares .env.docker via env_file so DATABASE_URL,
-#     NODE_ENV, etc. resolve identically in container and host shell.
-#
-# Related tickets:
-# - TIR-187 — this local Docker Compose environment.
-# - TIR-179 — Render Blueprint (production counterpart).
+version: '3.8'
 
 services:
   postgres:
     image: postgres:16-alpine
     container_name: flyby-postgres
-    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flyby
+      POSTGRES_PASSWORD: flyby
+      POSTGRES_DB: flyby
     ports:
       - "5432:5432"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-flyby}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flyby}
-      POSTGRES_DB: ${POSTGRES_DB:-flyby}
     volumes:
       - flyby_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-flyby} -d ${POSTGRES_DB:-flyby}"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U flyby -d flyby"]
+      interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 5
       start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: flyby-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
-      target: development  # Use development stage for local dev
+      context: .
+      dockerfile: packages/api/Dockerfile
     container_name: flyby-api
-    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://flyby:flyby@postgres:5432/flyby
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-in-production
+    ports:
+      - "3001:3001"
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "3000:3000"
-    env_file:
-      - .env.docker
-    volumes:
-      - ./apps/api:/app:cached
-      # Keep the image's node_modules (nodemon, prisma client) reachable. The
-      # bind mount above shadows /app, so without this the container cannot
-      # start `npm run dev` and crash-loops. That crash fails the Codespaces
-      # prebuild check, which blocks Render's wait-for-CI deploy of flyby-web.
-      - /app/node_modules
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-flyby}:${POSTGRES_PASSWORD:-flyby}@postgres:5432/${POSTGRES_DB:-flyby}
-      NODE_ENV: development
-      PORT: "3000"
-    # Healthcheck uses `node` (always present in the API image) to probe
-    # /api/health — the same path Render uses (see render.yaml). If the app
-    # base image lacks wget/curl, this still works since node is guaranteed.
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: packages/web/Dockerfile
+    container_name: flyby-web
+    ports:
+      - "3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 
 volumes:
   flyby_pgdata:
-    name: flyby_pgdata

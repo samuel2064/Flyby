@@ -12,8 +12,8 @@ export interface SeveritySpec {
   chipClass: string
   badgeClass: string
   // Wait-value text color: the severity band shade, every one >= 4.5:1 on the
-  // white card (TIR-1660 G2). Staleness is de-emphasized by the "Stale"
-  // badge, never by low-contrast numbers.
+  // white card (TIR-1660 G2, matches the live deploy tree). Staleness is
+  // de-emphasized by the "Stale" badge, never by low-contrast numbers.
   valueClass: string
 }
 
@@ -58,7 +58,7 @@ export function severityFor(minutes: number | null): Severity {
   return 'very-long'
 }
 
-const SEVERITY_RANK: Record<Severity, number> = {
+export const SEVERITY_RANK: Record<Severity, number> = {
   'very-long': 0,
   long: 1,
   moderate: 2,
@@ -145,39 +145,6 @@ export function freshnessState(
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
-// TIR-2029: the dashboard used to render every tracked airport as one flat
-// card list, so an airport with no report at all looked exactly like an
-// airport with a fresh reading. The airport is now bucketed by freshness, and
-// this pure function is where the bucketing happens - the component only
-// renders the buckets.
-export type FreshnessGroups = Record<FreshnessState, AirportSummary[]>
-
-export const FRESHNESS_SECTIONS: FreshnessState[] = [
-  'live',
-  'historical',
-  'awaiting-first-report',
-]
-
-export function groupByFreshness(
-  list: AirportSummary[],
-  now: number = Date.now(),
-): FreshnessGroups {
-  const groups: FreshnessGroups = {
-    live: [],
-    historical: [],
-    'awaiting-first-report': [],
-  }
-  for (const airport of list) {
-    const state = freshnessState(
-      airport.latestReportedAt,
-      airport.latestWaitMinutes != null,
-      now,
-    )
-    groups[state].push(airport)
-  }
-  return groups
-}
-
 export function formatAge(reportedAt: string | null, now: number = Date.now()): string {
   const age = ageMs(reportedAt, now)
   if (age === null) return 'no recent report'
@@ -206,18 +173,4 @@ export function formatObservationTime(
   }
   const day = observed.toLocaleDateString([], { month: 'short', day: 'numeric' })
   return `observed ${day}, ${clock}`
-}
-
-// TIR-390: the dashboard header must describe DATA age, not the page-fetch
-// time. The honest "as of" value is the newest report across all rows.
-export function newestReportedAt(
-  list: Pick<AirportSummary, 'latestReportedAt'>[],
-): string | null {
-  let newest = -Infinity
-  for (const a of list) {
-    if (!a.latestReportedAt) continue
-    const t = Date.parse(a.latestReportedAt)
-    if (Number.isFinite(t) && t > newest) newest = t
-  }
-  return newest === -Infinity ? null : new Date(newest).toISOString()
 }

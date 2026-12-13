@@ -1,22 +1,35 @@
-.DS_Store
-*.tfstate
-*.tfstate.*
-.terraform/
-crash.log
-override.tf
-override.tf.json
-*_override.tf
-*_override.tf.json
-terraform.rc
-
-# Docker local dev
-# .env.docker is safe to commit (dev defaults used by docker-compose.yml).
-# Ignore local-only overrides that may contain real secrets.
-.env.docker.local
-.env.local
-
-# Node dependencies
 node_modules/
-
-# Build output
 dist/
+test-output/
+playwright-report/
+test-results/
+*.db
+*.db-journal
+.env
+.env.local
+coverage/
+.DS_Store
+*.log
+
+# Scratch/working files from local agent sessions (put scratch output in tmp/)
+/tmp/
+*.backup
+packages/*/tmp_*.txt
+# Root-level heartbeat scratch dumps
+/checkout*.json
+/comment*.json
+/comment*.txt
+/heartbeat_comment.json
+/status_update.json
+/migration_plan.json
+
+# Legacy standalone web directory (moved to packages/web)
+/web/
+
+# TypeScript incremental build artifacts
+*.tsbuildinfo
+*.db-wal
+*.db-shm
+
+# vite-plugin-pwa dev artifacts
+packages/web/dev-dist/
