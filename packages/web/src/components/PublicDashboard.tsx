@@ -7,8 +7,8 @@ import {
   formatAge,
   formatMinutes,
   formatObservationTime,
-  FRESHNESS_LABELS,
-  FRESHNESS_SECTION_TITLES,
+  freshnessLabel,
+  freshnessSectionTitle,
   freshnessStateFor,
   latestTimestamp,
   severityFor,
@@ -99,6 +99,10 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
     (typeof REPORT_SECTIONS)[number], AirportSummary[]
   >
   const now = Date.now()
+  // The data on screen came from the client cache and has not been confirmed
+  // by a live response (offline, cold start, or a refresh that failed), so
+  // nothing in it may claim to be live.
+  const showingSavedCopy = cachedAt !== null
   for (const airport of visible) {
     groups[
       freshnessStateFor({
@@ -206,16 +210,22 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
             </p>
           ) : groups.live.length === 0 && (
             <section className="rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="font-semibold text-slate-900">No live wait reports{query.trim() ? ' for these airports' : ' right now'}</h2>
+              <h2 className="font-semibold text-slate-900">
+                {showingSavedCopy
+                  ? `No live wait reports in the saved copy${query.trim() ? ' for these airports' : ''}`
+                  : `No live wait reports${query.trim() ? ' for these airports' : ' right now'}`}
+              </h2>
               <p className="mt-1 text-sm text-slate-600">
-                Live waits need a traveler report from the last 30 minutes. At the airport? Share your wait to help the next traveler.
+                {showingSavedCopy
+                  ? 'The last copy we could save has no report from the last 30 minutes. Connect to refresh it.'
+                  : 'Live waits need a traveler report from the last 30 minutes. At the airport? Share your wait to help the next traveler.'}
               </p>
             </section>
           )}
           {REPORT_SECTIONS.map((freshness) => groups[freshness].length > 0 && (
             <details key={freshness} open={freshness !== 'awaiting-first-report' || Boolean(query.trim())}>
               <summary className="min-h-[44px] cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
-                {FRESHNESS_SECTION_TITLES[freshness]} ({groups[freshness].length})
+                {freshnessSectionTitle(freshness, showingSavedCopy)} ({groups[freshness].length})
               </summary>
               <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           {groups[freshness].map((a) => {
@@ -224,14 +234,14 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
             const hasReading = a.latestWaitMinutes !== null && a.latestWaitMinutes !== undefined
             const age = formatAge(a.latestReportedAt)
             const observed = formatObservationTime(a.latestReportedAt)
-            const historical = freshness === 'historical'
+            const historical = freshness === 'historical' || (showingSavedCopy && freshness === 'live')
             return (
               <li key={a.airport} className="flex flex-col gap-2">
                 <button
                   type="button"
                   data-testid="dashboard-airport-card"
                   onClick={() => onSelectAirport(a)}
-                  aria-label={`${a.airport} ${a.airportName}: ${hasReading ? spec.label : a.sampleSize > 0 ? 'no wait reported' : 'no reports yet'}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${FRESHNESS_LABELS[freshness].toLowerCase()}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
+                  aria-label={`${a.airport} ${a.airportName}: ${hasReading ? spec.label : a.sampleSize > 0 ? 'no wait reported' : 'no reports yet'}, ${hasReading ? `latest wait ${formatMinutes(a.latestWaitMinutes)}` : 'no wait time reported'}, ${freshnessLabel(freshness, showingSavedCopy).toLowerCase()}, ${observed.replace(/^observed /, 'observed at ')}, ${age}, ${a.sampleSize} report${a.sampleSize === 1 ? '' : 's'}. View details.`}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-brand-500/50 hover:shadow focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <div className="min-w-0">
@@ -249,7 +259,11 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
                           {a.sampleSize > 0 ? 'No wait reported' : 'No reports yet'}
                         </span>
                       )}
-                      <FreshnessBadge state={freshness} testId="dashboard-freshness-badge" />
+                      <FreshnessBadge
+                        state={freshness}
+                        testId="dashboard-freshness-badge"
+                        label={freshnessLabel(freshness, showingSavedCopy)}
+                      />
                     </div>
                     <p className="mt-0.5 truncate text-xs text-slate-500">{a.airportName}</p>
                   </div>

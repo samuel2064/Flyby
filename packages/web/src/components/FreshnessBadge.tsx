@@ -16,16 +16,18 @@ const STYLES: Record<FreshnessState, string> = {
 export function FreshnessBadge({
   state,
   testId,
+  label,
 }: {
   state: FreshnessState
   testId?: string
+  label?: string
 }) {
   return (
     <span
       data-testid={testId}
       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STYLES[state]}`}
     >
-      {FRESHNESS_LABELS[state]}
+      {label ?? FRESHNESS_LABELS[state]}
     </span>
   )
 }
