@@ -9,7 +9,7 @@
 - [x] Tailwind CSS styling
 - [x] React Router navigation
 - [x] Real-time SSE updates (live wait time changes)
-- [x] Offline report queue (auto-sync when online)
+- [ ] Offline report queue (auto-sync when online) — NOT shipped: the queue helper exists, but the traveler report flow does not queue reports, so the app makes no offline promise (TIR-2145)
 - [x] Offline status indicators
 - [x] Error boundary (catch-all crash protection)
 - [x] Skeleton loading states (all pages)

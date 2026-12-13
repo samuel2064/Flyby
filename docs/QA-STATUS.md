@@ -85,7 +85,7 @@ Coverage areas: API endpoints, SSE streaming, seed logic, JWT auth, wait-time ca
 
 ## PWA Features Tested
 
-- Offline report queue (persist and sync)
+- Offline queue helper (persist and sync) - unit-tested, but not wired into the traveler report flow (TIR-2145)
 - Service worker registration
 - Error boundary (crash protection)
 - Loading states (skeleton screens)

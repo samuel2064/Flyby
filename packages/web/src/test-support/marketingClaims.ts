@@ -39,6 +39,7 @@ export const BANNED_MARKETING_CLAIMS: readonly string[] = [
   "queues offline",
   "sends when you reconnect",
   "queues on your device",
+  "offline report queue",
 
   // Freshness promises the app does not make
   "real-time wait times",

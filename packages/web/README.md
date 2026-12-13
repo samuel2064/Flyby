@@ -1,6 +1,6 @@
 # @flyby/web
 
-Flyby traveler PWA — live airport security checkpoint wait times, crowdsourced in real time. React 19 + Vite + Tailwind CSS (PostCSS pipeline), React Router 7, vite-plugin-pwa.
+Flyby traveler PWA — airport security checkpoint wait times reported by travelers, with the observation age shown on every reading. React 19 + Vite + Tailwind CSS (PostCSS pipeline), React Router 7, vite-plugin-pwa.
 
 ## Quick start
 
@@ -32,7 +32,7 @@ First-visit onboarding (`src/onboarding/`: tutorial carousel, location permissio
 ## Component map (src/components/)
 
 - **Core surfaces**: `PublicDashboard` (home), `AirportDetail`, `AirportSearch`, `DataVisualization`, `FilterBar`, `FeatureCard`/`FeatureHighlight`/`InfoSection`/`ActionButton` (marketing/landing atoms)
-- **Reporting flow**: `ReportSheet` (+ `contexts/ReportSheetContext.tsx`) and `ReportModal` — Standard / TSA PreCheck / CLEAR lane choice (`lib/lane.ts`), minute chips + custom input, offline-safe submission via `lib/reportCheckpoint.ts`
+- **Reporting flow**: `ReportSheet` (+ `contexts/ReportSheetContext.tsx`) and `ReportModal` — Standard / TSA PreCheck / CLEAR lane choice (`lib/lane.ts`), minute chips + custom input, submission via `lib/reportCheckpoint.ts` (a report is filed when the traveler is online; nothing is queued offline)
 - **States**: `LoadingState`, `ErrorState`, `EmptyState`, `OfflineStatus`, `Skeleton` (cold-start skeletons), and `components/states/` (offline, network error, API unavailable, rate limited with countdown, malformed response, no checkpoints, no reports, permission denied) — every screen fails honestly, no fabricated data
 - **Alert settings**: `NotificationPreferences` (the saved threshold/spike/cooldown sliders; push alerts are not deliverable in this release, so the UI says so)
 - **Crash protection**: `ErrorBoundary` (catch-all crash protection)
@@ -41,12 +41,12 @@ First-visit onboarding (`src/onboarding/`: tutorial carousel, location permissio
 
 - `api/client.ts` — shared fetch client; feature modules: `waitTimes`, `forecasts`, `history`, `summary`, `types`
 - Hooks: `useApi` (fetch with loading/error/abort), `useApiMutation` (POST/PUT/PATCH/DELETE), `useDebounce`, `useSse` (real-time updates), `useRefreshInterval`, `usePushNotification` (VAPID push), `useOfflineQueue`
-- Offline: `lib/offlineQueue.ts` + `hooks/useOfflineQueue.ts` queue reports in IndexedDB and replay when back online; `OfflineStatus` surfaces queue state
+- Offline: `lib/offlineQueue.ts` + `hooks/useOfflineQueue.ts` are not wired into the traveler report flow - reports are filed online only, so the app never promises offline reporting; `OfflineStatus` surfaces the connection state
 - Dashboard helpers: `lib/dashboard.ts` (staleness `isStale`/`formatAge`, severity thresholds green ≤15 / yellow ≤30 / red >30 min), `lib/latestPerCheckpoint.ts`, `lib/chartPoints.ts`
 
 ## PWA
 
-`vite.config.ts` configures `vite-plugin-pwa` (`generateSW`, autoUpdate): manifest, icons, install prompt (`App.tsx` `InstallPrompt`), offline precache of app shell, runtime caching of API GETs with network-first behavior. Tailwind compiles through PostCSS (`postcss.config.js`, restored in TIR-469 — do not reintroduce an esbuild CSS transformer).
+`vite.config.ts` configures `vite-plugin-pwa` (`generateSW`, autoUpdate): manifest, icons, install prompt (`App.tsx` `InstallPrompt`), offline precache of the app shell. Wait-time API responses are deliberately never cached - a traveler offline sees an honest offline state, not a stale wait. Tailwind compiles through PostCSS (`postcss.config.js`, restored in TIR-469 — do not reintroduce an esbuild CSS transformer).
 
 ## Testing
 
