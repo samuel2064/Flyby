@@ -1,12 +1,12 @@
-# Deployment Readiness Report
+# Deployment Readiness Report — Historical July Snapshot
 
 **Date:** 2026-07-18  
-**Status:** ✅ PRODUCTION READY  
-**MVP Completion:** 100% (53/53 features)
+**Status:** HISTORICAL SNAPSHOT — superseded by `docs/LAUNCH-CHECKLIST.md`
+**Current scope:** tracked in `docs/MVP-FEATURES.md`
 
 ## Executive Summary
 
-The Flyby MVP is **100% complete** and ready for production deployment. All core features have been implemented, tested, and verified. The codebase maintains a 100% test pass rate with comprehensive coverage across backend and frontend.
+This report records the July 2026 implementation estimate and is not a current release-readiness verdict. The current launch sequence, environment requirements, and release gates live in `docs/LAUNCH-CHECKLIST.md` and `docs/MVP-FEATURES.md`.
 
 ## Codebase Health
 
@@ -25,14 +25,12 @@ The Flyby MVP is **100% complete** and ready for production deployment. All core
 
 ## Feature Completion
 
-### Frontend PWA (100% Complete)
+### Frontend PWA (historical July scope)
 - ✅ Airport search page with geolocation
 - ✅ Airport detail page with checkpoints
-- ✅ Home dashboard with live wait times
-- ✅ Real-time SSE updates
-- ✅ Offline report queue with auto-sync
+- ✅ Home dashboard with traveler-reported wait times and observation age
+- ✅ SSE updates when a report changes a wait time
 - ✅ Offline status indicators
-- ✅ Push notification support
 - ✅ PWA install prompt
 - ✅ Authentication (login/signup)
 - ✅ React Router navigation
@@ -41,7 +39,7 @@ The Flyby MVP is **100% complete** and ready for production deployment. All core
 - ✅ 404 handling
 - ✅ Rate limit feedback
 
-### Backend API (100% Complete)
+### Backend API (historical July scope)
 - ✅ Airport search (text + geospatial)
 - ✅ Airport detail with checkpoints
 - ✅ Checkpoints listing
@@ -54,7 +52,7 @@ The Flyby MVP is **100% complete** and ready for production deployment. All core
 - ✅ Security headers (helmet + custom)
 - ✅ Error handling & middleware
 
-### DevEx (100% Complete)
+### DevEx (historical July scope)
 - ✅ npm workspaces monorepo
 - ✅ GitHub Actions CI/CD pipeline
 - ✅ Matrix builds (Node 20.x, 22.x)
@@ -190,7 +188,7 @@ The CI pipeline has placeholder deploy jobs that need actual deployment commands
 - API response time (p95 < 200ms)
 - SSE connection success rate
 - Database query performance
-- Offline queue sync rate
+- Report submission success rate
 - User daily active users (DAU)
 
 ## Security Checklist
@@ -249,6 +247,4 @@ If deployment fails:
 
 ---
 
-**Conclusion:** The Flyby MVP is production-ready. All features are implemented, tested, and working. The codebase is clean, well-documented, and maintainable. Deployment is straightforward with the provided checklist.
-
-**Ready to ship.** 🚀
+**Conclusion:** This file is a historical implementation snapshot, not a release approval. Use `docs/LAUNCH-CHECKLIST.md`, `docs/STAGING-VERIFY.md`, and the current `docs/MVP-FEATURES.md` checklist for release decisions.

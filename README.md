@@ -2,7 +2,7 @@
 
 Flyby — a crowdsourced airport security checkpoint wait-time tracker for travelers.
 
-The app shows live security wait times at every major airport checkpoint, updated every few minutes through crowdsourced traveler reports and pattern-matching algorithms.
+The app shows airport security checkpoint wait times reported by travelers and blended with historical patterns. Every reading shows when it was observed - it is not a live feed.
 
 ## Tech Stack
 
@@ -157,10 +157,9 @@ See [docs/API.md](docs/API.md) for complete API specification.
 
 - ✅ Airport search (by code, city, geospatial)
 - ✅ Airport detail pages with checkpoints
-- ✅ Checkpoint list with live wait times
+- ✅ Checkpoint list with the latest reported wait and its observation age
 - ✅ Report wait times (with rate limiting)
 - ✅ Real-time SSE updates
-- ✅ Offline report queue with auto-sync
 - ✅ Offline status indicators
 - ✅ Error boundary (catch-all crash protection)
 - ✅ Skeleton loading states
@@ -175,6 +174,8 @@ See [docs/API.md](docs/API.md) for complete API specification.
 - Push notifications - the evaluator and the preferences exist, the delivery
   path does not. The UI says so instead of promising an alert.
 - Personalized journey planning
+- Offline report queue - the queue helper exists, but the traveler report flow
+  does not queue reports yet, so the app makes no offline promise.
 
 ## Contributing
 

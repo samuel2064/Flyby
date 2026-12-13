@@ -25,11 +25,11 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
   },
   {
     key: 'airport-permission',
-    title: 'Find your nearest airport.',
+    title: 'Search airports near you.',
     // The old copy pointed at a Settings screen the app does not have. The
     // browser's site settings is where a traveler really can change the
     // location permission.
-    subhead: 'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.',
+    subhead: 'Allow location access for nearby airport searches when you need them. You can still pick your airport manually. You can change this anytime in your browser’s site settings.',
     primaryCta: 'Allow Location',
     secondaryCta: 'Not Now',
     skipAllowed: true,
@@ -37,15 +37,15 @@ export const ONBOARDING_STEPS: OnboardingStepConfig[] = [
   {
     key: 'checkpoint-selection',
     title: 'Pick your airport',
-    subhead: "We'll show wait times for your checkpoints and let you report in 10 seconds.",
+    subhead: "We'll show wait times for your checkpoints and let you report in a few taps.",
     primaryCta: 'Select Airport',
     secondaryCta: 'Skip',
     skipAllowed: true,
   },
   {
     key: 'reporting-tutorial',
-    title: 'Report a wait in 10 seconds.',
-    subhead: 'Tap Report, pick your wait time, submit. No typing, no signup.',
+    title: 'Report a wait in a few taps.',
+    subhead: 'Tap Report, pick your wait time, and submit. No typing, no signup.',
     primaryCta: 'Next',
     secondaryCta: 'Skip',
     skipAllowed: true,

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BANNED_DOCUMENTATION_CLAIMS,
   BANNED_MARKETING_CLAIMS,
+  findBannedDocumentationClaims,
   findBannedMarketingClaims,
 } from "../src/test-support/marketingClaims";
 import { collectSourceCopy } from "../src/test-support/copyCollector";
@@ -17,6 +20,32 @@ import { collectSourceCopy } from "../src/test-support/copyCollector";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(here, "..", "src");
+const repoRoot = path.resolve(here, "..", "..", "..");
+
+function readListing(file: string): string {
+  return fs.readFileSync(path.join(repoRoot, file), "utf8");
+}
+
+// The README lists what is planned as well as what ships, so the planned
+// section is cut before the scan - a claim under "not shipped" is not an
+// advertisement.
+function shippedReadme(): string {
+  const readme = readListing("README.md");
+  const plannedAt = readme.indexOf("### Planned (not shipped)");
+  return plannedAt === -1 ? readme : readme.slice(0, plannedAt);
+}
+
+function shippedDocumentation(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/\b(not shipped|not available|not wired|not supported|not advertised|no end-user|does not|do not|no longer|without end-user)\b/i.test(
+          line,
+        ),
+    )
+    .join("\n");
+}
 
 describe("marketing claims", () => {
   it("has no claim the product cannot deliver in the web source copy", () => {
@@ -58,5 +87,54 @@ describe("marketing claims", () => {
     expect(BANNED_MARKETING_CLAIMS).toContain("premium");
     expect(BANNED_MARKETING_CLAIMS).toContain("spike alert");
     expect(BANNED_MARKETING_CLAIMS).toContain("live map");
+    expect(BANNED_MARKETING_CLAIMS).toContain("find your nearest airport");
+  });
+});
+
+describe("marketing claims on the listing surfaces", () => {
+  it("keeps the install listing, the install page and the READMEs honest", () => {
+    const surfaces: Array<[string, string]> = [
+      ["packages/web/public/manifest.json", readListing("packages/web/public/manifest.json")],
+      ["packages/web/index.html", readListing("packages/web/index.html")],
+      ["packages/web/README.md", readListing("packages/web/README.md")],
+      ["README.md", shippedReadme()],
+    ];
+
+    const offenders: string[] = [];
+    for (const [file, text] of surfaces) {
+      for (const claim of findBannedMarketingClaims(text)) {
+        offenders.push(`${file} promises "${claim}"`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the tracked launch documentation honest", () => {
+    const files = [
+      "DEPLOYMENT.md",
+      "docs/MVP-FEATURES.md",
+      "docs/QA-STATUS.md",
+      "docs/DEPLOYMENT-READY.md",
+      "docs/PROJECT-COMPLETION-SUMMARY.md",
+      "docs/LAUNCH-CHECKLIST.md",
+      "docs/MANUAL-QA-CHECKLIST.md",
+      "docs/STAGING-VERIFY.md",
+    ];
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      const text = shippedDocumentation(readListing(file));
+      for (const claim of findBannedDocumentationClaims(text)) {
+        offenders.push(`${file} promises "${claim}"`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the documentation claim list meaningful", () => {
+    expect(BANNED_DOCUMENTATION_CLAIMS).toContain("offline report queue");
+    expect(BANNED_DOCUMENTATION_CLAIMS).toContain("production-ready");
   });
 });

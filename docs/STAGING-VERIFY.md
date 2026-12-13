@@ -93,7 +93,7 @@ contract predicate only — it is **not** the M3 byte-match gate. The full gate
 
 - [ ] Live Redis pub/sub: open `/api/events` in a browser tab, POST a report, watch the `wait-time-update` frame land within seconds
 - [ ] PWA installs ("Add to Home Screen") against the staging origin
-- [ ] Offline mode: disconnect, submit a report, reconnect -> queued report syncs
+- [ ] Offline mode: disconnect and submit a report -> the submission fails with an honest offline error; nothing is queued
 
 ## Tests
 

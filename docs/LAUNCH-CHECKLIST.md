@@ -43,7 +43,7 @@ Then the 32-probe corpus: `node scripts/contract-compare.mjs --candidate <stagin
 ### Manual staging spot-checks
 - [ ] Live Redis pub/sub: open `/api/events` in a browser tab, POST a report, watch the `wait-time-update` frame arrive within seconds
 - [ ] PWA installs ("Add to Home Screen") against the staging origin
-- [ ] Offline mode: disconnect, submit a report, reconnect -> queued report syncs
+- [ ] Offline mode: disconnect and submit a report -> the submission fails with an honest offline error; nothing is queued
 - [ ] **Rollback rehearsal x2** (M4 precondition): roll the staging API back one deploy in the dashboard, re-run staging-verify, roll forward
 
 ### QA gate
@@ -103,7 +103,7 @@ Then the 32-probe corpus: `node scripts/contract-compare.mjs --candidate <stagin
 ### Production Verification
 - [ ] `https://flyby-api.onrender.com/api/health` -> `{"status":"ok","services":{"database":"ok","redis":"ok"}}`
 - [ ] The 32-probe corpus against the NEW prod: `node scripts/contract-compare.mjs --candidate https://flyby-api.onrender.com --no-prod`
-- [ ] Real-time updates work (SSE), push notifications functional
+- [ ] SSE updates work; push notifications are not advertised as delivered in this release
 - [ ] Data parity: per-airport counts match the pre-cutover migration report
 
 ## Post-Launch

@@ -31,12 +31,12 @@ export default function PermissionPrompt({
   }, [])
 
   const illustration = LOCATION_ILLUSTRATION
-  const headline = 'Find your nearest airport.'
+  const headline = 'Search airports near you.'
   // The location promise used to point at a Settings screen the app does not
   // have. The browser's site settings is where a traveler really can change
   // it, so that is where the copy points.
   const subhead =
-    'Flyby uses your location to find nearby airports and their wait times. You can change this anytime in your browser’s site settings.'
+    'Allow location access for nearby airport searches when you need them. You can still pick your airport manually. You can change this anytime in your browser’s site settings.'
   const primaryLabel = 'Allow Location'
   const secondaryLabel = 'Not Now'
 

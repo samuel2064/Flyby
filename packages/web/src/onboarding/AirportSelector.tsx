@@ -135,7 +135,7 @@ export default function AirportSelector({
     <section className="w-full max-w-xl space-y-6">
       <div className="flex items-center justify-between w-full">
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          {preselected ? 'Use your nearest airport' : 'Pick your airport'}
+          {preselected ? 'Use the selected airport' : 'Pick your airport'}
         </h2>
         <button
           type="button"
@@ -159,7 +159,7 @@ export default function AirportSelector({
         </button>
       </div>
       <p className="text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-        We'll show wait times for your checkpoints and let you report in 10 seconds.
+        We'll show wait times for your checkpoints and let you report in a few taps.
       </p>
 
       <div className="flex flex-wrap gap-2 w-full justify-center">

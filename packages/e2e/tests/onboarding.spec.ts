@@ -61,7 +61,7 @@ test.describe("First-run onboarding", () => {
 
     await page.getByRole("button", { name: "Get Started" }).first().click();
     await expect(
-      page.getByRole("heading", { name: "Find your nearest airport." }),
+      page.getByRole("heading", { name: "Search airports near you." }),
     ).toBeVisible();
 
     // The copy points at the browser's site settings, which is where a

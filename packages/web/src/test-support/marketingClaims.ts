@@ -39,15 +39,43 @@ export const BANNED_MARKETING_CLAIMS: readonly string[] = [
   "queues offline",
   "sends when you reconnect",
   "queues on your device",
+  "offline report queue",
 
   // Freshness promises the app does not make
   "real-time wait times",
   "live wait times",
   "updated every few minutes",
   "latest crowdsourced",
+
+  // Capabilities the current build does not provide
+  "find your nearest airport",
+  "uses your location to find nearby airports",
+  "suggest your nearest airport",
+  "in 10 seconds",
+  "auto-sync",
+  "queued report syncs",
+  "reports are queued offline",
+  "pending report count",
+  "push notification support",
+];
+
+export const BANNED_DOCUMENTATION_CLAIMS: readonly string[] = [
+  ...BANNED_MARKETING_CLAIMS,
+  "push notifications functional",
+  "all features are implemented",
+  "all features are built and working",
+  "100% complete",
+  "53/53",
+  "production-ready",
+  "release readiness: ready",
 ];
 
 export function findBannedMarketingClaims(text: string): string[] {
   const haystack = text.toLowerCase();
   return BANNED_MARKETING_CLAIMS.filter((claim) => haystack.includes(claim.toLowerCase()));
+}
+
+export function findBannedDocumentationClaims(text: string): string[] {
+  const haystack = text.toLowerCase();
+  return BANNED_DOCUMENTATION_CLAIMS.filter((claim) => haystack.includes(claim.toLowerCase()));
 }

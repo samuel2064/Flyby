@@ -85,7 +85,7 @@ Coverage areas: API endpoints, SSE streaming, seed logic, JWT auth, wait-time ca
 
 ## PWA Features Tested
 
-- Offline report queue (persist and sync)
+- Offline queue helper (persist and sync) - unit-tested, but not wired into the traveler report flow (TIR-2145)
 - Service worker registration
 - Error boundary (crash protection)
 - Loading states (skeleton screens)
@@ -123,7 +123,7 @@ Coverage areas: API endpoints, SSE streaming, seed logic, JWT auth, wait-time ca
 | DB schema docs | Updated (`docs/DBSCHEMA.md`) |
 | API docs | Updated with auth endpoints (`docs/API.md`) |
 
-**Release Readiness:** Ready Ã¢â‚¬â€ post-launch. Live-API route 404 issue tracked separately (TIR-287, DevOps + board).
+**Historical release-readiness note (2026-10-30):** the live-API route 404 issue was tracked separately (TIR-287, DevOps + board). The current release gate is `docs/LAUNCH-CHECKLIST.md`.
 
 ---
 

@@ -86,7 +86,7 @@ describe("OnboardingFlow", () => {
   it("advances from welcome to airport permission when Get Started clicked", () => {
     render(<OnboardingFlow onComplete={vi.fn()} onSkip={vi.fn()} />);
     fireEvent.click(screen.getAllByRole("button", { name: "Get Started" })[0]);
-    expect(screen.getByText("Find your nearest airport.")).toBeTruthy();
+    expect(screen.getByText("Search airports near you.")).toBeTruthy();
   });
 
   it("skips to complete when Skip clicked on welcome", () => {
