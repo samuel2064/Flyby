@@ -257,7 +257,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build api service image
-        run: docker compose --env-file .env.docker build api
+        run: docker compose build api
 
   web-test-build:
     name: Web unit tests and production build

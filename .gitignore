@@ -10,10 +10,21 @@ override.tf.json
 terraform.rc
 
 # Docker local dev
-# .env.docker is safe to commit (dev defaults used by docker-compose.yml).
-# Ignore local-only overrides that may contain real secrets.
+# .env.docker contains real secrets (POSTGRES_PASSWORD, JWT_SECRET, DATABASE_URL).
+# Never commit environment files with credentials.
+.env.docker
 .env.docker.local
 .env.local
+apps/api/.env
+
+# SQLite database artifacts (generated, not source)
+*.db
+*.db-journal
+apps/api/prisma/dev.db
+apps/api/prisma/e2e.db
+apps/api/prisma/prisma/dev.db
+apps/api/prisma/prisma/prisma/dev.db
+apps/api/prisma/prisma/prisma/dev.db-journal
 
 # Node dependencies
 node_modules/
