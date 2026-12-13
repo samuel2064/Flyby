@@ -48,8 +48,8 @@ Run before every release. Check off each item.
 - [ ] Service worker registers (check DevTools > Application > Service Workers)
 - [ ] After first load, app shell loads offline (DevTools > Network > Offline)
 - [ ] Offline indicator bar appears when network is disconnected
-- [ ] Wait time reports are queued offline, submitted when back online
-- [ ] Pending report count shows on offline indicator
+- [ ] Submitting a wait-time report while offline shows an honest error; no report is queued
+- [ ] No pending-report count is shown because the traveler report flow does not queue reports
 
 ## Responsive / Mobile
 

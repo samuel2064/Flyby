@@ -5,7 +5,7 @@ import TutorialCarousel from "../src/onboarding/TutorialCarousel";
 describe("TutorialCarousel", () => {
   it("renders slide 1 with headline and body", () => {
     render(<TutorialCarousel onComplete={vi.fn()} onSkip={vi.fn()} />);
-    expect(screen.getByText("Report a wait in 10 seconds.")).toBeTruthy();
+    expect(screen.getByText("Report a wait in a few taps.")).toBeTruthy();
     expect(screen.getByText("Tap Report, pick your wait time, submit. No typing, no signup.")).toBeTruthy();
   });
 

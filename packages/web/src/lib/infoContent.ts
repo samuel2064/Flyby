@@ -118,7 +118,7 @@ const PRIVACY: InfoPage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'The app asks for your location only when you tap to find nearby airports or answer the onboarding prompt, and you can refuse. The coordinates are used to find nearby airports; they are not attached to your reports.',
+          text: 'Allowing location access during onboarding lets the airport search page use "Find nearby airports" later. When you use "Find nearby airports", the coordinates are used to find nearby airports; they are not attached to your reports.',
         },
       ],
     },
@@ -136,7 +136,7 @@ const PRIVACY: InfoPage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Your browser stores a few small preferences: that you finished the first-run tour, the airport you picked, which airports have notifications enabled, and - if you signed in - your sign-in token and display name. You can remove all of it by clearing site data for this site.',
+          text: 'Your browser stores a few small preferences: that you finished the first-run tour, the airport you picked, that you dismissed the install prompt, and - if you signed in - your sign-in token and display name. You can remove all of it by clearing site data for this site.',
         },
       ],
     },
@@ -149,7 +149,7 @@ const PRIVACY: InfoPage = {
             'No advertising, and no selling of data.',
             'No analytics or tracking scripts.',
             'No reports linked to you unless you are signed in.',
-            'No location access on its own - the app only asks when you ask it to.',
+            'No location access without your consent - Flyby asks for permission before using it.',
           ],
         },
       ],

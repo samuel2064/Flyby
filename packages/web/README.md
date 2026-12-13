@@ -19,7 +19,7 @@ The API base URL defaults to same-origin relative paths (Vite dev proxy → `loc
 | Route | Screen | Purpose |
 | --- | --- | --- |
 | `/` | `components/PublicDashboard.tsx` | Dashboard across all airports (stats-first surface, every reading shows its observation age) |
-| `/search` | `pages/Search.tsx` + `components/AirportSearch.tsx` | Airport search with text + geolocation ("near me"), debounced |
+| `/search` | `pages/Search.tsx` + `components/AirportSearch.tsx` | Airport search with text + geolocation ("Find nearby airports"), debounced |
 | `/airports/:code` | `components/AirportDetail.tsx` | Airport overview: checkpoints cards with latest wait, stats drill page (`/airport/:code` aliases here) |
 | `/checkpoint/:id` | `pages/Checkpoint.tsx` | Checkpoint detail: current wait, history, hourly forecast with confidence + best-time chips |
 | `/dashboard` | `pages/Dashboard.tsx` (protected) | Signed-in dashboard: SSE updates and the signed-in checkpoint list |

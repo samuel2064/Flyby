@@ -20,8 +20,8 @@
 
 ### Frontend Ready
 - [x] PWA configured (manifest, service worker)
-- [x] Real-time SSE integration working
-- [x] Offline queue functional (IndexedDB)
+- [x] SSE updates when a report changes a wait time
+- [x] Offline status indicator; reports are submitted online only (the queue helper is not wired)
 - [x] Responsive design (mobile-first)
 - [x] Error handling implemented
 
@@ -92,7 +92,7 @@ npm run build
 - [ ] SSE stream: `GET /api/checkpoints/stream` connects successfully
 - [ ] Report submission: `POST /api/checkpoints/:id/wait-times` works
 - [ ] Admin delete auth: `DELETE /api/reports/<any-id>` returns 401 without `X-Admin-Key` and 404 with a valid key (validates `ADMIN_API_KEY` is configured)
-- [ ] Offline mode: Reports queue when offline
+- [ ] Offline mode: disconnect and submit a report -> the submission fails with an honest offline error; nothing is queued
 
 ## Rollback Plan
 
@@ -108,7 +108,7 @@ If deployment fails:
 - [ ] Monitor error logs
 - [ ] Check SSE connection success rate
 - [ ] Verify database performance
-- [ ] Test offline queue sync
+- [ ] Verify an offline report submission fails with an honest error and queues nothing
 
 ### Week 1
 - [ ] Review user feedback

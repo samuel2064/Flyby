@@ -16,7 +16,7 @@ describe("PermissionPrompt", () => {
         onDeny={vi.fn()}
       />,
     );
-    expect(screen.getByText("Find your nearest airport.")).toBeTruthy();
+    expect(screen.getByText("Search airports near you.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Allow location access/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Not now, continue without location/ })).toBeTruthy();
   });

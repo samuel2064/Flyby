@@ -58,6 +58,8 @@ const COPY_FIELDS = [
   "content",
   "notificationTitle",
   "notificationBody",
+  "q",
+  "a",
 ];
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);

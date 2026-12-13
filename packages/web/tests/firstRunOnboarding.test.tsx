@@ -52,7 +52,7 @@ describe("first-run onboarding gate", () => {
     });
 
     fireEvent.click(screen.getAllByRole("button", { name: "Get Started" })[0]);
-    expect(screen.getByText("Find your nearest airport.")).toBeTruthy();
+    expect(screen.getByText("Search airports near you.")).toBeTruthy();
     expect(screen.queryByTestId("app-footer")).toBeNull();
   });
 

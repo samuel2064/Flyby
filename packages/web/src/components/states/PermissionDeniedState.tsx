@@ -14,7 +14,7 @@ export default function PermissionDeniedState({
 }: PermissionDeniedStateProps) {
   const headline = 'Location access denied.'
   const subhead =
-    "We can't suggest your nearest airport without location. Search for an airport manually instead."
+    'Search for an airport manually instead.'
   const primaryLabel = 'Search airports'
   const secondaryLabel = 'Try again'
 

@@ -1,24 +1,24 @@
-# Flyby MVP - Project Completion Summary
+# Flyby MVP — Historical July Completion Snapshot
 
 **Date:** 2026-07-18  
-**Status:** ✅ COMPLETE & PRODUCTION READY  
+**Status:** HISTORICAL SNAPSHOT — superseded by `docs/LAUNCH-CHECKLIST.md`
 **Prepared by:** Founding Engineer
 
 ## Executive Summary
 
-The Flyby MVP has been successfully built and is ready for production deployment. All 53 planned features have been implemented, tested, and verified. The codebase maintains a 100% test pass rate with comprehensive documentation for deployment and operations.
+This document records the July 2026 implementation inventory and is not a current release-readiness verdict. Current scope and delivery status are tracked in `docs/MVP-FEATURES.md`; the release sequence and gates are tracked in `docs/LAUNCH-CHECKLIST.md`.
 
 ## What Was Built
 
-### Core Product Features (53/53 Complete)
+### Core Product Features (historical July inventory)
 
 **Frontend PWA:**
 - Airport search with geolocation support
 - Airport detail pages showing all checkpoints
-- Home dashboard with live wait times
-- Real-time updates via Server-Sent Events (SSE)
-- Offline report queue with auto-sync
-- Push notification support
+- Home dashboard with traveler-reported wait times and observation age
+- SSE updates when a report changes a wait time
+- Offline report submission is not supported; the traveler report flow is online-only
+- Push notification subscription APIs, without end-user alert delivery in the current release
 - PWA install prompt and offline indicators
 - User authentication (login/signup)
 - Responsive design with Tailwind CSS
@@ -64,7 +64,7 @@ The Flyby MVP has been successfully built and is ready for production deployment
 1. **README.md** - Project overview, setup, and usage
 2. **docs/API.md** - Complete API specification
 3. **docs/DBSCHEMA.md** - Database schema design
-4. **docs/MVP-FEATURES.md** - Feature checklist (100% complete)
+4. **docs/MVP-FEATURES.md** - Current feature checklist
 5. **docs/ADR-001.md** - Architecture decisions
 6. **docs/DEPLOYMENT-READY.md** - Comprehensive deployment guide
 7. **docs/LAUNCH-CHECKLIST.md** - Step-by-step launch procedure
@@ -96,14 +96,14 @@ The Flyby MVP has been successfully built and is ready for production deployment
 
 ## Success Criteria Met
 
-✅ All MVP features implemented  
-✅ All tests passing (482/482)  
-✅ Production builds successful  
-✅ Comprehensive documentation  
-✅ CI/CD pipeline configured  
-✅ Security measures in place  
-✅ Performance optimized  
-✅ Error handling complete  
+✅ Historical implementation inventory recorded
+✅ All tests passing (482/482)
+✅ Production builds successful
+✅ Comprehensive documentation
+✅ CI/CD pipeline configured
+✅ Security measures in place
+✅ Performance optimized
+✅ Error handling complete
 
 ## Next Steps
 
@@ -126,7 +126,7 @@ The Flyby MVP has been successfully built and is ready for production deployment
 
 ### Low Risk
 - Code quality: Excellent (100% test pass rate)
-- Feature completeness: 100%
+- Feature completeness: not claimed; see the current feature checklist
 - Documentation: Comprehensive
 - Build stability: Verified
 
@@ -149,7 +149,7 @@ The Flyby MVP has been successfully built and is ready for production deployment
 - Configure platform-specific deployment in CI/CD pipeline
 
 ### For Product/CEO
-- All features are built and working
+- Current feature and release status is tracked in `docs/MVP-FEATURES.md` and `docs/LAUNCH-CHECKLIST.md`
 - Ready to launch once infrastructure is set up
 - Estimated time to production: 2-3 days
 - No engineering blockers
@@ -162,16 +162,13 @@ The Flyby MVP has been successfully built and is ready for production deployment
 
 ## Conclusion
 
-The Flyby MVP is **complete and production-ready**. All planned features have been implemented with high quality, comprehensive testing, and thorough documentation. The codebase is maintainable, scalable, and ready for deployment.
+This July snapshot does not establish current release readiness. Use `docs/LAUNCH-CHECKLIST.md`, `docs/STAGING-VERIFY.md`, and the current `docs/MVP-FEATURES.md` checklist for the live release gate.
 
-**Engineering work:** Complete  
-**Ready for deployment:** Yes  
-**Estimated time to launch:** 2-3 days (infrastructure setup)  
+**Historical engineering work:** recorded
+**Current readiness:** tracked by `docs/LAUNCH-CHECKLIST.md`
 
 ---
 
 **Questions?** Contact the Founding Engineer  
 **Documentation:** See `docs/` folder for all technical specifications  
 **Code:** All source code in `packages/api` and `packages/web`
-
-**Ready to ship.** 🚀

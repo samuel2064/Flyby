@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BANNED_DOCUMENTATION_CLAIMS,
   BANNED_MARKETING_CLAIMS,
+  findBannedDocumentationClaims,
   findBannedMarketingClaims,
 } from "../src/test-support/marketingClaims";
 import { collectSourceCopy } from "../src/test-support/copyCollector";
@@ -31,6 +33,18 @@ function shippedReadme(): string {
   const readme = readListing("README.md");
   const plannedAt = readme.indexOf("### Planned (not shipped)");
   return plannedAt === -1 ? readme : readme.slice(0, plannedAt);
+}
+
+function shippedDocumentation(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/\b(not shipped|not available|not wired|not supported|not advertised|no end-user|does not|do not|no longer|without end-user)\b/i.test(
+          line,
+        ),
+    )
+    .join("\n");
 }
 
 describe("marketing claims", () => {
@@ -73,6 +87,7 @@ describe("marketing claims", () => {
     expect(BANNED_MARKETING_CLAIMS).toContain("premium");
     expect(BANNED_MARKETING_CLAIMS).toContain("spike alert");
     expect(BANNED_MARKETING_CLAIMS).toContain("live map");
+    expect(BANNED_MARKETING_CLAIMS).toContain("find your nearest airport");
   });
 });
 
@@ -93,5 +108,33 @@ describe("marketing claims on the listing surfaces", () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it("keeps the tracked launch documentation honest", () => {
+    const files = [
+      "DEPLOYMENT.md",
+      "docs/MVP-FEATURES.md",
+      "docs/QA-STATUS.md",
+      "docs/DEPLOYMENT-READY.md",
+      "docs/PROJECT-COMPLETION-SUMMARY.md",
+      "docs/LAUNCH-CHECKLIST.md",
+      "docs/MANUAL-QA-CHECKLIST.md",
+      "docs/STAGING-VERIFY.md",
+    ];
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      const text = shippedDocumentation(readListing(file));
+      for (const claim of findBannedDocumentationClaims(text)) {
+        offenders.push(`${file} promises "${claim}"`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the documentation claim list meaningful", () => {
+    expect(BANNED_DOCUMENTATION_CLAIMS).toContain("offline report queue");
+    expect(BANNED_DOCUMENTATION_CLAIMS).toContain("production-ready");
   });
 });

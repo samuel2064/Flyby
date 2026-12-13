@@ -3,7 +3,7 @@ import type { TutorialCarouselProps } from './types'
 
 const SLIDES = [
   {
-    headline: 'Report a wait in 10 seconds.',
+    headline: 'Report a wait in a few taps.',
     body: 'Tap Report, pick your wait time, submit. No typing, no signup.',
     illustration: (
       <svg aria-hidden="true" className="h-32 w-auto mx-auto text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
