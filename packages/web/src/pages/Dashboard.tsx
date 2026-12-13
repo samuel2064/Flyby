@@ -19,6 +19,7 @@ import OfflineState from '../components/states/OfflineState'
 import NetworkErrorState from '../components/states/NetworkErrorState'
 import { useReportSheet } from '../contexts/ReportSheetContext'
 import {
+  buildCheckpointBars,
   formatAge,
   formatMinutes,
   formatObservationTime,
@@ -128,13 +129,8 @@ export default function Dashboard() {
 
   const { summary, accuracyHistory, checkpoints: allCheckpoints } = data;
 
-  const checkpointBars = allCheckpoints
-    .map((cp) => ({
-      name: `${cp.airportCode} ${cp.code}`,
-      accuracy: cp.accuracy,
-      waitTime: cp.estimatedWaitTimeMinutes ?? 0,
-    }))
-    .sort((a, b) => b.accuracy - a.accuracy);
+  const checkpointBars = buildCheckpointBars(allCheckpoints);
+  const checkpointsWithoutEstimate = allCheckpoints.length - checkpointBars.length;
 
   const handleReport = () => {
     openReportSheet(selectedAirport ?? '')
@@ -326,15 +322,28 @@ export default function Dashboard() {
       <div className="bg-white rounded-lg shadow p-4">
         <h3 className="text-lg font-semibold mb-4">Processing Time per Checkpoint</h3>
         {checkpointBars.length > 0 ? (
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={checkpointBars}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
-              <YAxis tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <>
+            <p className="sr-only">
+              Wait time per checkpoint:{' '}
+              {checkpointBars.map((b) => `${b.name} ${b.waitTime} minutes`).join(', ')}.
+            </p>
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={checkpointBars}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-20} textAnchor="end" height={60} />
+                <YAxis tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Bar dataKey="waitTime" fill="#0b72d9" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+            {checkpointsWithoutEstimate > 0 && (
+              <p className="mt-2 text-xs text-slate-600">
+                {checkpointsWithoutEstimate} checkpoint{checkpointsWithoutEstimate === 1 ? '' : 's'} without a
+                current estimate {checkpointsWithoutEstimate === 1 ? 'is' : 'are'} not shown. Report a wait time to
+                add one.
+              </p>
+            )}
+          </>
         ) : (
           <ChartEmptyState
             headline="No checkpoint processing data yet"

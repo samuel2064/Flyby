@@ -96,6 +96,35 @@ export function formatMinutes(minutes: number | null): string {
   return `${Math.round(minutes)} min`
 }
 
+export interface CheckpointBarSource {
+  airportCode: string
+  code: string
+  accuracy: number
+  estimatedWaitTimeMinutes: number | null
+}
+
+export interface CheckpointBarDatum {
+  name: string
+  accuracy: number
+  waitTime: number
+}
+
+export function buildCheckpointBars(checkpoints: CheckpointBarSource[]): CheckpointBarDatum[] {
+  return checkpoints
+    .flatMap((cp) =>
+      cp.estimatedWaitTimeMinutes === null || !Number.isFinite(cp.estimatedWaitTimeMinutes)
+        ? []
+        : [
+            {
+              name: `${cp.airportCode} ${cp.code}`,
+              accuracy: cp.accuracy,
+              waitTime: cp.estimatedWaitTimeMinutes,
+            },
+          ],
+    )
+    .sort((a, b) => b.accuracy - a.accuracy)
+}
+
 export function formatAverage(minutes: number | null): string {
   if (minutes === null || !Number.isFinite(minutes)) return '—'
   return `${Number(minutes.toFixed(1))} min`
