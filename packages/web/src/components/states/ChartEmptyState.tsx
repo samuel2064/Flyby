@@ -1,6 +1,7 @@
 interface ChartEmptyStateAction {
   label: string
-  onClick: () => void
+  onClick?: () => void
+  href?: string
 }
 
 interface ChartEmptyStateProps {
@@ -61,13 +62,22 @@ export default function ChartEmptyState({
         {description}
       </p>
       {action && (
-        <button
-          type="button"
-          onClick={action.onClick}
-          className="mt-1 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
-        >
-          {action.label}
-        </button>
+        action.href ? (
+          <a
+            href={action.href}
+            className="mt-1 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            {action.label}
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="mt-1 inline-flex min-h-11 items-center justify-center rounded-xl border border-brand-500 bg-white px-4 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            {action.label}
+          </button>
+        )
       )}
     </div>
   )

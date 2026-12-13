@@ -25,7 +25,7 @@ import {
 import { FreshnessBadge } from './FreshnessBadge'
 import { CheckpointHistory } from './CheckpointHistory'
 import { useRefreshInterval } from '../hooks/useRefreshInterval'
-import { useReportSheet } from '../contexts/ReportSheetContext'
+import { REPORT_ACTION_ID, useReportSheet } from '../contexts/ReportSheetContext'
 import NoCheckpointsState from './states/NoCheckpointsState'
 import NotFoundState from './states/NotFoundState'
 import ChartEmptyState from './states/ChartEmptyState'
@@ -214,10 +214,12 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
       {!notFound && (
         <button
           type="button"
+          id={REPORT_ACTION_ID}
+          data-testid={REPORT_ACTION_ID}
           onClick={() => openReportSheet(code)}
           className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 ml-2"
         >
-          Report wait time
+          Report a wait time
         </button>
       )}
 
@@ -295,7 +297,6 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
             }))}
             emptyHeadline="Need 5+ reports to show busiest hour pattern"
             emptyDescription="This chart compares average waits by hour of the day. It needs 5 reports for this airport before a pattern can appear."
-            onReport={() => openReportSheet(code)}
           />
           <BarChart
             title="By day of week"
@@ -306,7 +307,6 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
             }))}
             emptyHeadline="Need 5+ reports to show day-of-week trends"
             emptyDescription="This chart compares average waits by day of the week. It needs 5 reports for this airport before a pattern can appear."
-            onReport={() => openReportSheet(code)}
           />
         </>
       )}
@@ -448,7 +448,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                       there are no nested interactive elements. */}
                   <CheckpointHistory
                     checkpointId={cp.id}
-                    onReport={() => openReportSheet(code, cp.name)}
+                    reportActionHref={`#${REPORT_ACTION_ID}`}
                   />
                 </li>
               )
@@ -496,10 +496,9 @@ interface BarChartProps {
   buckets: BarDatum[]
   emptyHeadline: string
   emptyDescription: string
-  onReport?: () => void
 }
 
-function BarChart({ title, buckets, emptyHeadline, emptyDescription, onReport }: BarChartProps) {
+function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartProps) {
   const max = Math.max(1, ...buckets.map((b) => b.bucket.averageMinutes ?? 0))
   const AREA_PX = 128 // matches h-32
   const summaryText = buckets
@@ -551,7 +550,7 @@ function BarChart({ title, buckets, emptyHeadline, emptyDescription, onReport }:
           <ChartEmptyState
             headline={emptyHeadline}
             description={emptyDescription}
-            action={onReport ? { label: 'Report a wait time', onClick: onReport } : undefined}
+            action={{ label: 'Report a wait time', href: `#${REPORT_ACTION_ID}` }}
           />
         </div>
       )}

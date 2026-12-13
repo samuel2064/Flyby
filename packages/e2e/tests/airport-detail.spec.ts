@@ -66,7 +66,7 @@ test.describe("Airport detail stats page", () => {
     await expect(page.getByText(/isn't in Flyby yet, or the link may be wrong/)).toBeVisible();
     // No retry that can never succeed, and no action the API cannot complete.
     await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Report wait time" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Report a wait time" })).toHaveCount(0);
     // A way out.
     await expect(page.getByRole("button", { name: /Search airports/i })).toBeVisible();
   });

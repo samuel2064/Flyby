@@ -57,6 +57,6 @@ describe("airport detail report deep-link (TIR-1779)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("dialog")).toBeNull();
     // The manual report control is still available on the page.
-    expect(screen.getByRole("button", { name: "Report wait time" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Report a wait time" })).toBeDefined();
   });
 });

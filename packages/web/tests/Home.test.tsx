@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { TestBrowserRouter } from "./testRouter";
 import Home from "../src/pages/Home";
-import { ReportSheetProvider } from "../src/contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, ReportSheetProvider } from "../src/contexts/ReportSheetContext";
 
 let mockEventSource: any;
 let onlineHandler: Function | null = null;
@@ -242,7 +242,7 @@ describe("Home page", () => {
     }, { timeout: 3000 });
   });
 
-  it("opens report sheet when Report time is clicked", async () => {
+  it("opens the report sheet from the page's single report action", async () => {
     mockFetch([createMockCheckpoint()]);
 
     render(
@@ -260,8 +260,13 @@ describe("Home page", () => {
     fireEvent.click(screen.getByTestId("airport-header-JFK"));
     expect(screen.getByTestId("airport-checkpoints-JFK")).toBeDefined();
 
-    const reportButton = screen.getByText("Report time");
-    fireEvent.click(reportButton);
+    // The per-checkpoint entry points at the page's one report action.
+    expect(screen.getByText("Report time").getAttribute("href")).toBe(
+      `#${REPORT_ACTION_ID}`,
+    );
+    expect(screen.getAllByTestId(REPORT_ACTION_ID)).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
 
     expect(screen.getByText("Report wait time")).toBeDefined();
   });
@@ -291,7 +296,7 @@ describe("Home page", () => {
       expect(screen.getByTestId("airport-header-LGA")).toBeDefined();
     });
 
-    const reportButton = screen.getByText("Report a wait time");
+    const reportButton = screen.getByTestId(REPORT_ACTION_ID);
     fireEvent.click(reportButton);
 
     const sheet = await screen.findByRole("dialog", { name: "Report wait time" });

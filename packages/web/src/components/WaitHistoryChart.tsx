@@ -5,7 +5,7 @@ import ChartEmptyState from './states/ChartEmptyState'
 interface WaitHistoryChartProps {
   history: ChartPointInput[]
   title?: string
-  onReport?: () => void
+  reportActionHref?: string
 }
 
 const STROKE = '#0f766e' // Tailwind teal-700 (brand accent)
@@ -19,17 +19,17 @@ function formatTime(iso: string): string {
 // Lightweight SVG line chart for a checkpoint's rolling wait-time history.
 // No chart library on purpose: the MVP load-time target (< 2s on 4G) does not
 // have room for one. All geometry comes from lib/chartPoints (unit-tested).
-export function WaitHistoryChart({ history, title = 'Wait time history', onReport }: WaitHistoryChartProps) {
+export function WaitHistoryChart({ history, title = 'Wait time history', reportActionHref }: WaitHistoryChartProps) {
   if (!history || history.length === 0) {
     // TIR-2150: the empty history explained itself but offered no way out.
-    // The state keeps its test id and its copy, and now carries the report
-    // CTA that is the only way this chart ever fills.
+    // The state keeps its test id and its copy, and now links to the page's
+    // single report action - the only way this chart ever fills.
     return (
       <div data-testid="wait-history-empty">
         <ChartEmptyState
           headline="No observations in the last 4 hours yet"
           description="History builds as travelers report. Report the wait you saw to start this chart."
-          action={onReport ? { label: 'Report a wait time', onClick: onReport } : undefined}
+          action={reportActionHref ? { label: 'Report a wait time', href: reportActionHref } : undefined}
         />
       </div>
     )

@@ -65,16 +65,21 @@ describe("CheckpointHistory", () => {
     expect(screen.getByText(/3 reports in the last 4 hours/)).toBeInTheDocument();
   });
 
-  it("renders the empty state with a report CTA when there are no points", async () => {
-    const onReport = vi.fn();
+  it("renders the empty state with a link to the page's single report action", async () => {
     mockGet.mockResolvedValue({ ...sampleResponse, data: { ...sampleResponse.data, reportCount: 0, history: [] } });
-    render(<CheckpointHistory checkpointId="ck-jfk-main" onReport={onReport} />);
+    render(
+      <CheckpointHistory
+        checkpointId="ck-jfk-main"
+        reportActionHref="#report-wait-time-action"
+      />,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "4-hour history" }));
 
     await waitFor(() => expect(screen.getByTestId("wait-history-empty")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Report a wait time" }));
-    expect(onReport).toHaveBeenCalledTimes(1);
+    const cta = screen.getByRole("link", { name: "Report a wait time" });
+    expect(cta).toHaveAttribute("href", "#report-wait-time-action");
+    expect(screen.queryByRole("button", { name: "Report a wait time" })).not.toBeInTheDocument();
   });
 
   it("settles to the error state on failure and retries on demand", async () => {

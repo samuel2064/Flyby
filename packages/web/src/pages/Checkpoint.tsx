@@ -31,7 +31,7 @@ import {
 } from "../components/Skeleton";
 import NotFoundState from "../components/states/NotFoundState";
 import ChartEmptyState from "../components/states/ChartEmptyState";
-import { useReportSheet } from "../contexts/ReportSheetContext";
+import { REPORT_ACTION_ID, useReportSheet } from "../contexts/ReportSheetContext";
 
 interface WaitTimeEntry {
   id: string;
@@ -311,10 +311,12 @@ export default function Checkpoint() {
           )}
           <button
             type="button"
-            onClick={() => openReportSheet(data.airportCode)}
+            id={REPORT_ACTION_ID}
+            data-testid={REPORT_ACTION_ID}
+            onClick={() => openReportSheet(data.airportCode, data.name)}
             className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
           >
-            Report wait time
+            Report a wait time
           </button>
         </div>
       </div>
@@ -364,20 +366,20 @@ export default function Checkpoint() {
         {/* TIR-2145 (P0 Finding 5): push alerts are not deliverable in this
             release, so the alert CTA is gone - a promise the app cannot keep
             is worse than no CTA. The no-data variant still offers the real
-            action: report the first wait time. */}
+            action: report the first wait time, through the page's single
+            report button. */}
         <div className="mt-5 flex justify-center">
           {hasWait ? (
             <p className="text-sm text-slate-600 text-center" data-testid="alerts-unavailable-note">
               Push alerts are not available in this release.
             </p>
           ) : (
-            <button
-              type="button"
-onClick={() => openReportSheet(data.airportCode)}
+            <a
+              href={`#${REPORT_ACTION_ID}`}
               className="inline-flex h-12 min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brandDark focus:outline-none focus:ring-2 focus:ring-white"
             >
               Be the first to report
-            </button>
+            </a>
           )}
         </div>
 
@@ -428,7 +430,7 @@ onClick={() => openReportSheet(data.airportCode)}
             <ChartEmptyState
               headline={`No observations in the last ${historyHours} hours yet`}
               description="History builds as travelers report the wait they saw."
-              action={{ label: "Report a wait time", onClick: () => openReportSheet(data.airportCode) }}
+              action={{ label: "Report a wait time", href: `#${REPORT_ACTION_ID}` }}
             />
           </div>
         ) : (
@@ -496,7 +498,7 @@ onClick={() => openReportSheet(data.airportCode)}
             <ChartEmptyState
               headline="Not enough data to forecast yet"
               description="Reports from past weeks power predictions."
-              action={{ label: "Report a wait time", onClick: () => openReportSheet(data.airportCode) }}
+              action={{ label: "Report a wait time", href: `#${REPORT_ACTION_ID}` }}
             />
           </div>
         ) : (

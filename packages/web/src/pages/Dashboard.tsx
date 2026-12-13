@@ -17,7 +17,7 @@ import EmptyState from '../components/states/EmptyState'
 import ChartEmptyState from '../components/states/ChartEmptyState'
 import OfflineState from '../components/states/OfflineState'
 import NetworkErrorState from '../components/states/NetworkErrorState'
-import { useReportSheet } from '../contexts/ReportSheetContext'
+import { REPORT_ACTION_ID, useReportSheet } from '../contexts/ReportSheetContext'
 import {
   buildCheckpointBars,
   formatAge,
@@ -147,11 +147,13 @@ export default function Dashboard() {
         </div>
         <button
           type="button"
+          id={REPORT_ACTION_ID}
+          data-testid={REPORT_ACTION_ID}
           onClick={handleReport}
           aria-label="Report a wait time"
           className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-semibold min-h-[44px] hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2"
         >
-          Report wait time
+          Report a wait time
         </button>
       </div>
 
@@ -193,9 +195,6 @@ export default function Dashboard() {
                 <th className="p-3 font-semibold text-gray-600 text-right">Wait</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Reported</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Reports</th>
-                <th className="p-3 font-semibold text-gray-600 text-right sr-only">
-                  Action
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -246,18 +245,6 @@ export default function Dashboard() {
                       </span>
                     </td>
                   <td className="p-3 text-right text-slate-600">{cp.totalReports}</td>
-                  <td className="p-3 text-right">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        openReportSheet(cp.airportCode)
-                      }}
-                      className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500 hover:bg-slate-50"
-                    >
-                      Report
-                    </button>
-                  </td>
                 </tr>
                 )
               })}
@@ -313,7 +300,7 @@ export default function Dashboard() {
           <ChartEmptyState
             headline="No accuracy history yet"
             description="Accuracy scores appear here once the model has processed reports."
-            action={{ label: "Report a wait time", onClick: handleReport }}
+            action={{ label: "Report a wait time", href: `#${REPORT_ACTION_ID}` }}
           />
         )}
       </div>
@@ -348,7 +335,7 @@ export default function Dashboard() {
           <ChartEmptyState
             headline="No checkpoint processing data yet"
             description="Processing times appear here once checkpoints have reports to process."
-            action={{ label: "Report a wait time", onClick: handleReport }}
+            action={{ label: "Report a wait time", href: `#${REPORT_ACTION_ID}` }}
           />
         )}
       </div>

@@ -188,7 +188,7 @@ describe('AirportDetail API-failure gate (TIR-1663)', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     // A way out, and no action the API cannot complete.
     expect(screen.getByRole('button', { name: /Search airports/i })).toBeDefined()
-    expect(screen.queryByRole('button', { name: 'Report wait time' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Report a wait time' })).toBeNull()
   })
 
   it('keeps the success path unchanged when both requests succeed', async () => {    let calls = 0
