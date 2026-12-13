@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildCheckpointBars,
   filterAirports,
   formatAge,
   formatAverage,
@@ -224,5 +225,41 @@ describe('freshness (TIR-1962)', () => {
     expect(formatAge('2026-09-26T02:00:00Z', now)).toBe('10h ago')
     expect(formatAge('2026-09-24T00:00:00Z', now)).toBe('2d ago')
     expect(formatAge(null, now)).toBe('no recent report')
+  })
+})
+
+describe('buildCheckpointBars', () => {
+  it('drops checkpoints without a current estimate instead of plotting a zero', () => {
+    const bars = buildCheckpointBars([
+      { airportCode: 'JFK', code: 'T1-A', accuracy: 88, estimatedWaitTimeMinutes: 15 },
+      { airportCode: 'LGA', code: 'T2-B', accuracy: 72, estimatedWaitTimeMinutes: null },
+    ])
+    expect(bars).toHaveLength(1)
+    expect(bars[0]).toEqual({ name: 'JFK T1-A', accuracy: 88, waitTime: 15 })
+    expect(bars.some((b) => b.waitTime === 0)).toBe(false)
+  })
+
+  it('returns no bars when every checkpoint lacks an estimate', () => {
+    expect(
+      buildCheckpointBars([
+        { airportCode: 'JFK', code: 'T1-A', accuracy: 88, estimatedWaitTimeMinutes: null },
+        { airportCode: 'LGA', code: 'T2-B', accuracy: 72, estimatedWaitTimeMinutes: null },
+      ]),
+    ).toEqual([])
+  })
+
+  it('keeps a genuine zero-minute estimate, which is a real reading', () => {
+    const bars = buildCheckpointBars([
+      { airportCode: 'JFK', code: 'T1-A', accuracy: 88, estimatedWaitTimeMinutes: 0 },
+    ])
+    expect(bars).toEqual([{ name: 'JFK T1-A', accuracy: 88, waitTime: 0 }])
+  })
+
+  it('sorts bars by accuracy, highest first', () => {
+    const bars = buildCheckpointBars([
+      { airportCode: 'JFK', code: 'A', accuracy: 50, estimatedWaitTimeMinutes: 10 },
+      { airportCode: 'LAX', code: 'B', accuracy: 90, estimatedWaitTimeMinutes: 20 },
+    ])
+    expect(bars.map((b) => b.name)).toEqual(['LAX B', 'JFK A'])
   })
 })

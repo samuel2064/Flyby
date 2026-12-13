@@ -449,4 +449,87 @@ describe("Dashboard page", () => {
       expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     });
   });
+
+  it("never plots a zero-minute bar for a checkpoint without a current estimate", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockDashboardData),
+      })
+    );
+
+    render(
+      <TestBrowserRouter>
+        <Dashboard />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Processing Time per Checkpoint")).toBeDefined();
+    });
+
+    const summary = screen.getByText(/Wait time per checkpoint:/);
+    expect(summary.textContent).toContain("JFK T1-A 15 minutes");
+    expect(summary.textContent).not.toContain("LGA T2-B");
+    expect(summary.textContent).not.toContain("0 minutes");
+  });
+
+  it("explains how many checkpoints are missing an estimate instead of hiding them", async () => {
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(mockDashboardData),
+      })
+    );
+
+    render(
+      <TestBrowserRouter>
+        <Dashboard />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/1 checkpoint without a current estimate is not shown/),
+      ).toBeDefined();
+    });
+  });
+
+  it("explains the processing chart when no checkpoint has a current estimate", async () => {
+    const noEstimates = {
+      data: {
+        ...mockDashboardData.data,
+        checkpoints: mockDashboardData.data.checkpoints.map((cp: any) => ({
+          ...cp,
+          estimatedWaitTimeMinutes: null,
+        })),
+      },
+    };
+    vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        json: () => Promise.resolve(noEstimates),
+      })
+    );
+
+    render(
+      <TestBrowserRouter>
+        <Dashboard />
+      </TestBrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Processing Time per Checkpoint")).toBeDefined();
+    });
+    expect(screen.getByText("No checkpoint processing data yet")).toBeDefined();
+    expect(
+      screen.getByText("Processing times appear here once checkpoints have reports to process."),
+    ).toBeDefined();
+  });
 });
