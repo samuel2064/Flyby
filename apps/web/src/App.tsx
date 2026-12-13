@@ -365,6 +365,16 @@ function SearchReportView({
     () => buildConsensusByCheckpoint(forecasts),
     [forecasts],
   )
+  // P0 Finding 2 (TIR-2203): the header must never present the API fetch time
+  // as data freshness. `lastUpdated` is when the page last checked; the age of
+  // the freshest report comes from the reports' own updatedAt timestamps.
+  const latestReportAt = useMemo(() => {
+    let newest: string | null = null
+    for (const w of waitTimes) {
+      if (w.updatedAt && (!newest || w.updatedAt > newest)) newest = w.updatedAt
+    }
+    return newest
+  }, [waitTimes])
 
   const handleSelectAirport = useCallback(
     (a: Airport) => {
@@ -420,7 +430,9 @@ function SearchReportView({
               {live ? 'Live' : 'Polling'}
             </span>
             <p className="text-xs text-slate-500">
-              Updated {formatRelativeTime(lastUpdated)}
+              {lastUpdated
+                ? `Page checked ${new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · freshest report ${formatRelativeTime(latestReportAt)} · auto-refreshes`
+                : `Page checked ${formatRelativeTime(lastUpdated)} · auto-refreshes`}
               {lastUpdated && (
                 <>
                   {' · '}

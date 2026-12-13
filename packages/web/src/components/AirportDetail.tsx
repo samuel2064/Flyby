@@ -294,7 +294,7 @@ export function AirportDetail({ code, summary, onBack }: AirportDetailProps) {
                         >
                           {formatMinutes(cp.latestWaitTimeMinutes)}
                         </span>
-                        {cp.latestReportedAt ? ` · reported ${age}` : ''}
+                        {cp.latestReportedAt ? ` · ${formatObservationTime(cp.latestReportedAt)} · reported ${age}` : ''}
                       </span>
                     ) : (
                       <span className="mt-1 block text-xs text-slate-500">No reports yet</span>

@@ -8,6 +8,9 @@ export interface AirportCheckpointEntry {
   // Freshest report for this checkpoint, or null when nothing has been
   // reported for it yet. Never a fabricated wait.
   waitTime: WaitTime | null
+  // How many reports back this checkpoint (P0 Finding 3: no displayed wait
+  // without its sample size). 0 when waitTime is null.
+  reportCount: number
 }
 
 // Builds the checkpoint list for the airport drill view (TIR-2041).
@@ -26,10 +29,16 @@ export function buildAirportCheckpointEntries(
   rows: readonly WaitTime[],
 ): AirportCheckpointEntry[] {
   const latest = new Map<string, WaitTime>()
+  const counts = new Map<string, number>()
   for (const row of latestPerCheckpoint([...rows])) {
     const name = row.checkpoint.trim()
     if (name === '') continue
     latest.set(name.toLowerCase(), row)
+  }
+  for (const row of rows) {
+    const key = row.checkpoint.trim().toLowerCase()
+    if (key === '') continue
+    counts.set(key, (counts.get(key) ?? 0) + 1)
   }
 
   const entries: AirportCheckpointEntry[] = []
@@ -41,7 +50,7 @@ export function buildAirportCheckpointEntries(
     const key = name.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
-    entries.push({ name, waitTime: latest.get(key) ?? null })
+    entries.push({ name, waitTime: latest.get(key) ?? null, reportCount: counts.get(key) ?? 0 })
   }
 
   // Reported checkpoints the reference file does not know: appended, freshest
@@ -55,7 +64,7 @@ export function buildAirportCheckpointEntries(
     const key = name.toLowerCase()
     if (name === '' || seen.has(key)) continue
     seen.add(key)
-    entries.push({ name, waitTime: row })
+    entries.push({ name, waitTime: row, reportCount: counts.get(key) ?? 0 })
   }
 
   return entries
