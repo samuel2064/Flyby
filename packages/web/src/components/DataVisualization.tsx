@@ -61,12 +61,23 @@ export function DataVisualization({
           className="w-full h-full relative"
           style={{ width: typeof width === 'number' ? `${width}px` : width, height: typeof height === 'number' ? `${height}px` : height }}
         >
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="animate-pulse bg-gray-200 dark:bg-slate-600 rounded h-16 w-3/4" />
-          </div>
+          {/* TIR-2150: the placeholder used to pulse forever, even with data
+              in hand - a chart that looks like it is still loading and never
+              finishes. With data present the values are shown instead, so the
+              surface is never a permanent fake loading state. */}
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 text-center">
             {type} chart visualization
           </p>
+          <ul className="mx-auto mt-1 max-w-xs space-y-0.5 px-4 text-xs text-gray-700 dark:text-gray-300">
+            {data.map((row, i) => (
+              <li key={i} className="flex justify-between gap-2">
+                <span className="truncate">{String(row.label ?? row.name ?? i + 1)}</span>
+                <span className="font-semibold tabular-nums">
+                  {String(row.value ?? row.minutes ?? row.y ?? '')}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )
   }
