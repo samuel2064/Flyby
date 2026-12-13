@@ -62,6 +62,17 @@ export function sourceTag(measurement: string): "official-live" | "official-mode
   return measurement === "live" ? "official-live" : "official-modelled";
 }
 
+interface SwtAirportResponse {
+  airport: {
+    standard_minutes: number | null;
+    precheck_minutes: number | null;
+    measurement: string;
+    precheck_measurement: string;
+    updated_at: string | null;
+  };
+  generated_at: string | null;
+}
+
 export async function ingestOfficialWaitTimes(): Promise<IngestResult[]> {
   const now = Date.now();
   const results: IngestResult[] = [];
@@ -112,7 +123,7 @@ async function ingestSingleAirport(code: string): Promise<IngestResult[]> {
       return results;
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as SwtAirportResponse;
     const airport = data.airport;
     if (!airport) {
       results.push({
