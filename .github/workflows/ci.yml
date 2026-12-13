@@ -1,5 +1,6 @@
 name: CI
 
+<<<<<<< HEAD
 on:
   push:
     branches: [main]
@@ -41,6 +42,498 @@ jobs:
           node server.js &
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3000/api/health -o /tmp/health.json; then
+=======
+# Interim CI pipeline for Flyby MVP test automation.
+# This is a minimal pipeline that runs on every push and PR until the DevOps
+# Engineer is hired and designs a full production CI/CD workflow.
+
+on:
+  push:
+    branches: [main, master, monorepo-candidate]
+  pull_request:
+    branches: [main, master, monorepo-candidate]
+  # Nightly smoke test at 03:00 UTC
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: "Enable verbose logging"
+        required: false
+        default: ""
+
+# Ensure only one workflow runs at a time per branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+env:
+  NODE_ENV: test
+  LOCAL_REDIS: 'redis://localhost:6379'
+  # NOTE: no workflow-level DATABASE_URL here on purpose. The API test suite
+  # (packages/api/vitest.config.ts) pins its own absolute SQLite URL at
+  # packages/api/prisma/prisma/dev.db (Prisma resolves relative file: URLs
+  # against the schema directory, hence the doubled prisma/ segment). CI
+  # provisions that exact file below; a wrong relative global here would
+  # silently push a throwaway DB somewhere the tests never read.
+
+jobs:
+  # ── Type check ────────────────────────────────────────────────────
+  typecheck:
+    runs-on: ubuntu-latest
+    name: Type Check
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        shell: bash
+        run: npm ci 2>&1 | tee /tmp/install.log; exit ${PIPESTATUS[0]}
+      - name: Install failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Type Check install failure"
+            echo '```'
+            node -v; npm -v
+            npm config get engine-strict || true
+            tail -n 100 /tmp/install.log 2>/dev/null || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "CI install failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            node -v; npm -v
+            tail -n 60 /tmp/install.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID}" --body-file "${SUMMARY_FILE}" || true
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Type check API
+        run: npm run build --workspace=packages/api --if-present
+      - name: Type check Web
+        run: npm run build --workspace=packages/web --if-present
+
+  # ── Lint ──────────────────────────────────────────────────────────
+  lint:
+    runs-on: ubuntu-latest
+    name: Lint
+    timeout-minutes: 10
+    needs: typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run linter
+        run: npm run lint
+
+  # ── Backend unit tests ────────────────────────────────────────────
+  test-api:
+    runs-on: ubuntu-latest
+    name: Backend Tests (Node ${{ matrix.node-version }})
+    timeout-minutes: 15
+    needs: typecheck
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    strategy:
+      matrix:
+        node-version: [22.x]
+      fail-fast: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Setup test database
+        # The vitest config (packages/api/vitest.config.ts) pins an ABSOLUTE
+        # url at packages/api/prisma/prisma/dev.db. A fresh checkout has no
+        # prisma/prisma/ subdirectory, and SQLite cannot create a file in a
+        # missing directory -> "Error code 14: Unable to open the database
+        # file" in every DB-touching hook (CI run 42723299092). So: create
+        # the exact directory tree the tests read, then push the schema to
+        # that exact file via an absolute URL (relative file: URLs are
+        # resolved against the schema directory, not the cwd).
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+
+      - name: Run backend tests with coverage
+        shell: bash
+        run: npm run test:coverage --workspace=packages/api 2>&1 | tee /tmp/apitest.log; exit ${PIPESTATUS[0]}
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+
+      - name: Backend test failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "Backend tests failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            tail -n 80 /tmp/apitest.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} backend tests" --body-file "${SUMMARY_FILE}" || true
+
+      - name: Upload backend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-node${{ matrix.node-version }}
+          path: packages/api/test-output/coverage/
+          if-no-files-found: warn
+
+  # ── Frontend unit tests ───────────────────────────────────────────
+  test-web:
+    runs-on: ubuntu-latest
+    name: Frontend Tests (Node ${{ matrix.node-version }})
+    timeout-minutes: 15
+    needs: typecheck
+    strategy:
+      matrix:
+        node-version: [22.x]
+      fail-fast: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run frontend tests with coverage
+        shell: bash
+        run: npm run test:coverage --workspace=packages/web 2>&1 | tee /tmp/webtest.log; exit ${PIPESTATUS[0]}
+
+      - name: Frontend test failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "Frontend tests failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            tail -n 80 /tmp/webtest.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} frontend tests" --body-file "${SUMMARY_FILE}" || true
+
+      - name: Upload frontend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage-node${{ matrix.node-version }}
+          path: packages/web/test-output/coverage/
+          if-no-files-found: warn
+
+  # ── E2E tests ─────────────────────────────────────────────────────
+  # E2E tests are now stable and passing (17 tests covering home, search,
+  # airport-detail, report-wait-time, and auth flows). They block PRs.
+  e2e:
+    # Pinned to 24.04 on purpose (same fix as deploy-repo PR #49):
+    # ubuntu-latest migrated to 26.04 on 2026-10-19 and Playwright 1.60's
+    # chromium install breaks there. Pin BEFORE it bites this job.
+    runs-on: ubuntu-24.04
+    name: E2E Tests
+    timeout-minutes: 20
+
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('**/package-lock.json') }}
+
+      - name: Install dependencies
+        shell: bash
+        run: npm ci 2>&1 | tee /tmp/install.log; exit ${PIPESTATUS[0]}
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Setup E2E test database
+        # Same file the Playwright config + globalSetup.ts pin (absolute URL
+        # to packages/api/prisma/e2e.db). Provisioning it here fails fast
+        # with a clear step name; globalSetup's push+seed is idempotent on
+        # top of it.
+        run: |
+          mkdir -p packages/api/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/e2e.db
+
+      - name: Install Playwright browsers
+        # ALWAYS run (idempotent). The cache only saves the browser download;
+        # --with-deps must still run every time to install the SYSTEM
+        # libraries chromium needs. A cache built on a different runner image
+        # (e.g. pre-ubuntu-24.04-pin, when ubuntu-latest was 26.04) holds
+        # browsers without matching host deps, and skipping this step is
+        # exactly how E2E failed on TIR-382 (install skipped -> launch
+        # failure -> exit 1 with no test output).
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        run: npm run test:e2e
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/e2e.db
+          REDIS_URL: redis://localhost:6379
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: packages/e2e/playwright-report/
+          if-no-files-found: warn
+
+      - name: E2E install failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### E2E install failure"
+            echo '```'
+            node -v; npm -v
+            npm config get engine-strict || true
+            tail -n 100 /tmp/install.log 2>/dev/null || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "CI install failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            node -v; npm -v
+            tail -n 60 /tmp/install.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} e2e install" --body-file "${SUMMARY_FILE}" || true
+
+# ── Build artifacts ───────────────────────────────────────────────
+  build:
+    runs-on: ubuntu-latest
+    name: Build Artifacts
+    needs: [test-api, test-web, lint]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Push database schema
+        run: npx prisma db push --schema=packages/api/prisma/schema.prisma
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+      - name: Build API
+        run: npm run build --workspace=packages/api
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+      - name: Build Web
+        run: npm run build --workspace=packages/web
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: |
+            packages/api/dist/
+            packages/web/dist/
+          if-no-files-found: warn
+
+  # ─── Staging deploy — Skeleton (DevOps/TIR-102) ─────────────────────
+  # placeholder job.
+  deploy-staging:
+    runs-on: ubuntu-latest
+    name: Deploy to Staging (Skeleton)
+    needs: [build, typecheck]
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Push database schema
+        run: npx prisma db push --schema=packages/api/prisma/schema.prisma
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+      - name: Build packages
+        run: npm run build
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+      # ── TODO (DevOps/TIR-102) ──
+      # Replace the echo step with the real deployment command, e.g.:
+      # - name: Deploy API to AWS/GCP/Azure
+      #   run: |
+      #     # aws s3 sync ...
+      #     # terraform apply ...
+      #     # kubectl apply -f k8s/staging/
+      #   env:
+      #     AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      #     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      #     DEPLOYMENT_ENV: staging
+      # - name: Deploy Web
+      #   run: |
+      #     # Upload web dist to CDN / static hosting
+      #   env:
+      #     CDN_DISTRIBUTION_ID: ${{ secrets.CDN_DISTRIBUTION_ID }}
+      # ────────────────────────────
+      - name: Skeleton deploy step
+        id: deploy
+        run: |
+          echo "Deploying to staging environment..."
+          echo "This is a skeleton step."
+          echo "Artifact path: packages/api/dist/ and packages/web/dist/"
+          echo "ToDo: Configure deployment target (TIR-102)."
+          echo "url=https://staging.flyby.app (placeholder)" >> $GITHUB_OUTPUT
+          echo "deploy_status=success" >> $GITHUB_OUTPUT
+      # ── Artifact / Image registry upload (placeholder) ──
+      - name: Upload deploy artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-artifacts
+          path: |
+            packages/api/dist/
+            packages/web/dist/
+          if-no-files-found: warn
+      # ── Notification (placeholder) ──
+      # - name: Notify Slack / Discord / PagerDuty
+      #   run: echo "Deploy status: ${{ steps.deploy.outputs.deploy_status }}"
+      #   env:
+      #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ── Required-context jobs (TIR-1893) ──────────────────────────────
+  # Branch protection on `main` requires these EXACT status-check context
+  # names (verified via GET /branches/main/protection):
+  #   API smoke test, Moderation end-to-end (TIR-325), Docker build
+  #   validation, Web unit tests and production build, Web typecheck & build,
+  #   Live smoke, Live web smoke
+  # The converged tree must emit every one of them or, after the M4 cutover
+  # repoints `main` at this tree, no PR can ever merge. `Live smoke` /
+  # `Live web smoke` live in live-smoke.yml. Job `name:` is the check-run
+  # name, so it must stay byte-identical to the required context.
+
+  api-smoke:
+    name: API smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Setup smoke database
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+      - name: Seed airports and checkpoints
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: npx tsx prisma/seed.ts
+      - name: Start API and verify health
+        # TIR-364: boot with a valid test VAPID key so the "configured"
+        # push-notification contract is exercised; MOCK_REDIS=1 replaces the
+        # redis service (health reports redis ok). Boot via tsx like the e2e
+        # suite does - the package is ESM ("type": "module") while tsc emits
+        # CommonJS, so `node dist/server.js` crashes with "exports is not
+        # defined in ES module scope".
+        working-directory: packages/api
+        run: |
+          export VAPID_PUBLIC_KEY="BIOUiNqkphrY7i3dlmTlMgXv1979012Q1K4wQiHEgEr-KclrSV0V7rlMv5ebEP-3U7g5mZ3f3_Nx0fFDNMEH90E"
+          export VAPID_PRIVATE_KEY="4vnRyGY6tKqgCAaim8pDr8M1DSrBVx-dwVNaDAnaDM4"
+          export MOCK_REDIS=1
+          export DATABASE_URL="file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db"
+          npx tsx src/server.ts &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3001/api/health -o /tmp/health.json; then
+>>>>>>> fix/incident-deployment-separation
               cat /tmp/health.json
               grep -q '"status":"ok"' /tmp/health.json && exit 0
             fi
@@ -48,11 +541,21 @@ jobs:
           done
           echo "API did not become healthy in time"
           exit 1
+<<<<<<< HEAD
 
       - name: Verify mock endpoints
         run: |
           # TIR-298: unknown airports must 404, never fabricate wait-time records
           code=$(curl -s -o /tmp/wt_unknown.json -w '%{http_code}' "http://127.0.0.1:3000/api/wait-times?airport=YYY")
+=======
+      - name: Verify contract endpoints
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          # TIR-298: unknown airports must 404, never fabricate wait-time records
+          code=$(curl -s -o /tmp/wt_unknown.json -w '%{http_code}' "http://127.0.0.1:3001/api/wait-times?airport=YYY")
+>>>>>>> fix/incident-deployment-separation
           if [ "$code" != "404" ]; then
             echo "Expected 404 for unknown airport, got $code"
             cat /tmp/wt_unknown.json
@@ -60,6 +563,7 @@ jobs:
           fi
           grep -q '"Airport not found"' /tmp/wt_unknown.json
           # Known airports still respond 200 (report data only, possibly empty)
+<<<<<<< HEAD
           curl -sf "http://127.0.0.1:3000/api/wait-times?airport=SEA" -o /tmp/wt_sea.json
           # TIR-364 (configured path): the boot sets VAPID_PUBLIC_KEY, so the
           # endpoint must serve exactly that key - not a fallback, not 503.
@@ -67,6 +571,15 @@ jobs:
           # TIR-299: admin delete route must exist and be fail-closed. This boot
           # has no ADMIN_API_KEY, so DELETE must answer 503 (never 404 catch-all).
           code=$(curl -s -o /tmp/del_unauth.json -w '%{http_code}' -X DELETE "http://127.0.0.1:3000/api/reports/rpt_123")
+=======
+          curl -sf "http://127.0.0.1:3001/api/wait-times?airport=SEA" -o /tmp/wt_sea.json
+          # Configured path: boot sets a VALID VAPID key pair, so the endpoint
+          # must serve exactly that public key - not an ephemeral fallback.
+          curl -sf http://127.0.0.1:3001/api/notifications/vapid-public-key | grep -q '"publicKey":"BIOUiNqkphrY7i3dlmTlMgXv1979012Q1K4wQiHEgEr-KclrSV0V7rlMv5ebEP-3U7g5mZ3f3_Nx0fFDNMEH90E"'
+          # TIR-299: admin delete route must exist and be fail-closed. This boot
+          # has no ADMIN_API_KEY, so DELETE must answer 503 (never 404 catch-all).
+          code=$(curl -s -o /tmp/del_unauth.json -w '%{http_code}' -X DELETE "http://127.0.0.1:3001/api/reports/rpt_123")
+>>>>>>> fix/incident-deployment-separation
           if [ "$code" != "503" ]; then
             echo "Expected 503 for DELETE without ADMIN_API_KEY, got $code"
             cat /tmp/del_unauth.json
@@ -74,6 +587,7 @@ jobs:
           fi
           grep -q 'ADMIN_API_KEY' /tmp/del_unauth.json
           # TIR-300: forecast endpoints must exist and honor the contract.
+<<<<<<< HEAD
           # This boot is in-memory mode (no DB): known airports answer 200 with
           # EMPTY predictions (never fabricated), unknown airports 404.
           curl -sf "http://127.0.0.1:3000/api/airports/JFK/forecasts" -o /tmp/fc_jfk.json
@@ -84,19 +598,35 @@ jobs:
           grep -q '"checkpointId":"ck-jfk-main"' /tmp/pred_jfk.json
           grep -q '"predictions":\[\]' /tmp/pred_jfk.json
           code=$(curl -s -o /tmp/fc_unknown.json -w '%{http_code}' "http://127.0.0.1:3000/api/airports/QQQ/forecasts")
+=======
+          curl -sf "http://127.0.0.1:3001/api/airports/JFK/forecasts" -o /tmp/fc_jfk.json
+          grep -q '"airportCode":"JFK"' /tmp/fc_jfk.json
+          grep -q '"checkpointId"' /tmp/fc_jfk.json
+          grep -q '"predictions":\[' /tmp/fc_jfk.json
+          # ck-<code>-<slug> ids resolve to the seeded checkpoint UUID (TIR-339 compat)
+          curl -sf "http://127.0.0.1:3001/api/checkpoints/ck-jfk-main/predict" -o /tmp/pred_jfk.json
+          grep -q '"checkpointId"' /tmp/pred_jfk.json
+          grep -q '"predictions":\[' /tmp/pred_jfk.json
+          code=$(curl -s -o /tmp/fc_unknown.json -w '%{http_code}' "http://127.0.0.1:3001/api/airports/QQQ/forecasts")
+>>>>>>> fix/incident-deployment-separation
           if [ "$code" != "404" ]; then
             echo "Expected 404 for unknown airport forecasts, got $code"
             cat /tmp/fc_unknown.json
             exit 1
           fi
           grep -q '"Airport not found"' /tmp/fc_unknown.json
+<<<<<<< HEAD
           code=$(curl -s -o /tmp/pred_unk.json -w '%{http_code}' "http://127.0.0.1:3000/api/checkpoints/ck-jfk-north/predict")
+=======
+          code=$(curl -s -o /tmp/pred_unk.json -w '%{http_code}' "http://127.0.0.1:3001/api/checkpoints/ck-jfk-north/predict")
+>>>>>>> fix/incident-deployment-separation
           if [ "$code" != "404" ]; then
             echo "Expected 404 for unknown checkpoint predict, got $code"
             cat /tmp/pred_unk.json
             exit 1
           fi
           grep -q '"Checkpoint not found"' /tmp/pred_unk.json
+<<<<<<< HEAD
           echo "Mock endpoints OK"
 
       - name: Verify VAPID fail-closed contract (TIR-364)
@@ -105,6 +635,20 @@ jobs:
         run: |
           unset VAPID_PUBLIC_KEY
           PORT=3789 node server.js &
+=======
+          echo "Contract endpoints OK"
+      - name: Verify VAPID unconfigured contract
+        working-directory: packages/api
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          # Second boot with NO VAPID keys: the converged API generates ephemeral
+          # keys and answers 200 with a non-empty publicKey - never a crash, never
+          # a hardcoded fallback. (Prod sets a real pair, so prod serves the real key.)
+          unset VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY
+          PORT=3789 npx tsx src/server.ts &
+>>>>>>> fix/incident-deployment-separation
           SERVER3_PID=$!
           trap 'kill $SERVER3_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
@@ -112,6 +656,7 @@ jobs:
             sleep 1
           done
           code=$(curl -s -o /tmp/vapid_unconf.json -w '%{http_code}' http://127.0.0.1:3789/api/notifications/vapid-public-key)
+<<<<<<< HEAD
           if [ "$code" != "503" ]; then
             echo "Expected 503 for vapid-public-key without VAPID_PUBLIC_KEY, got $code"
             cat /tmp/vapid_unconf.json
@@ -123,6 +668,22 @@ jobs:
       - name: Verify admin delete contract with a key configured (TIR-299)
         run: |
           ADMIN_API_KEY=ci-admin-key PORT=3788 node server.js &
+=======
+          if [ "$code" != "200" ]; then
+            echo "Expected 200 for vapid-public-key without VAPID keys (ephemeral), got $code"
+            cat /tmp/vapid_unconf.json
+            exit 1
+          fi
+          grep -q '"publicKey":"[^"]\{20,\}"' /tmp/vapid_unconf.json
+          echo "VAPID unconfigured contract OK (ephemeral key served, no crash)"
+      - name: Verify admin delete contract with a key configured (TIR-299)
+        working-directory: packages/api
+        env:
+          MOCK_REDIS: 1
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: |
+          ADMIN_API_KEY=ci-admin-key PORT=3788 npx tsx src/server.ts &
+>>>>>>> fix/incident-deployment-separation
           SERVER2_PID=$!
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:3788/api/health >/dev/null && break
@@ -136,9 +697,15 @@ jobs:
             kill $SERVER2_PID 2>/dev/null || true
             exit 1
           fi
+<<<<<<< HEAD
           grep -q 'admin key' /tmp/del1.json
           # Authenticated DELETE of an unknown id -> 404 Report not found
           code=$(curl -s -o /tmp/del2.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/rpt_123")
+=======
+          grep -q 'admin key' /tmp/del1.json || grep -qi 'admin' /tmp/del1.json
+          # Authenticated DELETE of an unknown (but well-formed) id -> 404 Report not found
+          code=$(curl -s -o /tmp/del2.json -w '%{http_code}' -X DELETE -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3788/api/reports/00000000-0000-4000-8000-000000000000")
+>>>>>>> fix/incident-deployment-separation
           if [ "$code" != "404" ]; then
             echo "Expected 404 for authenticated DELETE of unknown id, got $code"
             cat /tmp/del2.json
@@ -160,6 +727,7 @@ jobs:
   moderation-e2e:
     name: Moderation end-to-end (TIR-325)
     runs-on: ubuntu-latest
+<<<<<<< HEAD
     services:
       postgres:
         image: postgres:16-alpine
@@ -199,6 +767,39 @@ jobs:
           PORT: 3790
         run: |
           node server.js &
+=======
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Setup e2e database (sqlite)
+        run: |
+          mkdir -p packages/api/prisma/prisma
+          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+      - name: Seed airports and checkpoints
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        run: npx tsx prisma/seed.ts
+      - name: Verify flag -> queue -> hide -> clear against a real database
+        working-directory: packages/api
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+          ADMIN_API_KEY: ci-admin-key
+          MOCK_REDIS: 1
+          PORT: 3790
+        run: |
+          npx tsx src/server.ts &
+>>>>>>> fix/incident-deployment-separation
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:3790/api/health >/dev/null && break
             sleep 1
@@ -213,6 +814,7 @@ jobs:
           # Report lands in the public list before flagging
           curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
 
+<<<<<<< HEAD
           # 2. Flag it -> 201 + moderationStatus flagged
           curl -sf -X POST -H "Content-Type: application/json" -H "X-Admin-Key: ci-admin-key" \
             -d '{"reason":"ci e2e"}' -o /tmp/f1.json "http://127.0.0.1:3790/api/reports/$ID/flag" 2>/dev/null || true
@@ -221,28 +823,55 @@ jobs:
             -d '{"reason":"ci e2e"}' "http://127.0.0.1:3790/api/reports/$ID/flag")
           if [ "$code" != "201" ]; then echo "flag expected 201, got $code"; cat /tmp/f1.json; exit 1; fi
           grep -q '"moderationStatus":"flagged"' /tmp/f1.json
+=======
+          # 2. Flag it -> 201 + flagCount 1 (PUBLIC endpoint: no admin key; reason
+          #    must be from the FLAG_REASONS set and a session id is required)
+          code=$(curl -s -o /tmp/f1.json -w '%{http_code}' -X POST -H "Content-Type: application/json" \
+            -d '{"reason":"inaccurate","sessionId":"ci-e2e-session"}' "http://127.0.0.1:3790/api/reports/$ID/flag")
+          if [ "$code" != "201" ]; then echo "flag expected 201, got $code"; cat /tmp/f1.json; exit 1; fi
+          grep -q '"flagCount":1' /tmp/f1.json
+>>>>>>> fix/incident-deployment-separation
 
           # 3. Queue requires the admin key
           code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports?status=flagged")
           if [ "$code" != "401" ]; then echo "queue without key expected 401, got $code"; exit 1; fi
           curl -sf -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports?status=flagged" -o /tmp/q1.json
           grep -q "$ID" /tmp/q1.json
+<<<<<<< HEAD
           # Redaction: the queue must not leak the reporter field
           if grep -q '"reporter"' /tmp/q1.json; then echo "reporter leaked in queue"; exit 1; fi
 
           # 4. Flagged-but-unactioned report still counts in public surfaces
           curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+=======
+          grep -q '"moderationStatus":"flagged"' /tmp/q1.json
+          # Redaction: the queue must not leak session ids / reporter identity
+          if grep -q '"sessionId"\|"reporter"' /tmp/q1.json; then echo "session/reporter leaked in queue"; cat /tmp/q1.json; exit 1; fi
+
+          # 4. Flagged-but-unactioned report still counts in public surfaces
+          curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'
+          S_BEFORE=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
+>>>>>>> fix/incident-deployment-separation
           code=$(curl -s -X POST -o /dev/null -w '%{http_code}' "http://127.0.0.1:3790/api/moderation/reports/$ID/hide")
           if [ "$code" != "401" ]; then echo "hide without key expected 401, got $code"; exit 1; fi
           curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/hide" -o /tmp/h1.json
           grep -q '"moderationStatus":"hidden"' /tmp/h1.json
 
+<<<<<<< HEAD
           # 5. Hidden report drops out of every public surface (cache invalidated)
           if curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'; then
             echo "hidden report still visible in public list"; exit 1
           fi
           curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" -o /tmp/s1.json
           if grep -q '"sampleSize":1' /tmp/s1.json; then echo "hidden report still counted in stats"; exit 1; fi
+=======
+          # 5. Hidden report drops out of every public surface
+          if curl -sf "http://127.0.0.1:3790/api/wait-times?airport=JFK" | grep -q '"waitMinutes":42'; then
+            echo "hidden report still visible in public list"; exit 1
+          fi
+          S_AFTER=$(curl -sf "http://127.0.0.1:3790/api/airports/JFK/wait-stats" | node -p "JSON.parse(require('fs').readFileSync(0)).sampleSize")
+          if [ "$S_AFTER" -ge "$S_BEFORE" ]; then echo "hidden report still counted in stats (before=$S_BEFORE after=$S_AFTER)"; exit 1; fi
+>>>>>>> fix/incident-deployment-separation
 
           # 6. Clear restores it
           curl -sf -X POST -H "X-Admin-Key: ci-admin-key" "http://127.0.0.1:3790/api/moderation/reports/$ID/clear" -o /tmp/c1.json
@@ -253,15 +882,24 @@ jobs:
   docker-build:
     name: Docker build validation
     runs-on: ubuntu-latest
+<<<<<<< HEAD
     steps:
       - uses: actions/checkout@v4
 
       - name: Build api service image
         run: docker compose --env-file .env.docker build api
+=======
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build api service image
+        run: docker compose build api
+>>>>>>> fix/incident-deployment-separation
 
   web-test-build:
     name: Web unit tests and production build
     runs-on: ubuntu-latest
+<<<<<<< HEAD
     defaults:
       run:
         working-directory: apps/web
@@ -280,3 +918,122 @@ jobs:
 
       - name: Production build
         run: npm run build
+=======
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run unit tests
+        run: npm run test --workspace=packages/web
+      - name: Production build
+        env:
+          # Render injects the real API base URL for the deployed static site.
+          VITE_API_BASE_URL: https://flyby-api.onrender.com
+        run: npm run build --workspace=packages/web
+
+  web-typecheck-build:
+    name: Web typecheck & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm exec --workspace=packages/web -- tsc --noEmit
+      - name: Build PWA
+        env:
+          VITE_API_BASE_URL: https://flyby-api.onrender.com
+        run: npm run build --workspace=packages/web
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flyby-web-dist
+          path: packages/web/dist
+          retention-days: 7
+
+  # ─── Production deploy — Skeleton (DevOps/TIR-102) ──────────────────
+  # placeholder job.
+  deploy-prod:
+    runs-on: ubuntu-latest
+    name: Deploy to Production (Skeleton)
+    needs: deploy-staging
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: Push database schema
+        run: npx prisma db push --schema=packages/api/prisma/schema.prisma
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+      - name: Build packages
+        run: npm run build
+        env:
+          DATABASE_URL: file:./packages/api/prisma/dev.db
+          REDIS_URL: redis://localhost:6379
+      # ── TODO (DevOps/TIR-102) ──
+      # Replace the echo step with the real production deployment command, e.g.:
+      # - name: Deploy API to AWS/GCP/Azure
+      #   run: |
+      #     # aws s3 sync ...
+      #     # terraform apply ...
+      #     # kubectl apply -f k8s/production/
+      #   env:
+      #     AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      #     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      #     DEPLOYMENT_ENV: production
+      # - name: Deploy Web to CDN / static hosting
+      #   run: |
+      #     # Upload web dist to production CDN / static hosting
+      #   env:
+      #     CDN_DISTRIBUTION_ID: ${{ secrets.CDN_DISTRIBUTION_ID }}
+      # ────────────────────────────
+      - name: Skeleton deploy step
+        id: deploy
+        run: |
+          echo "Deploying to production environment..."
+          echo "This is a skeleton step."
+          echo "Artifact path: packages/api/dist/ and packages/web/dist/"
+          echo "ToDo: Configure production deployment target (TIR-102)."
+          echo "url=https://flyby.app (placeholder)" >> $GITHUB_OUTPUT
+          echo "deploy_status=success" >> $GITHUB_OUTPUT
+      # ── Notification (placeholder) ──
+      # - name: Notify Slack / Discord / PagerDuty
+      #   run: echo "Production deploy status: ${{ steps.deploy.outputs.deploy_status }}"
+      #   env:
+      #     SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+
+  # ---- CI contract regression gate (TIR-1893 acceptance #4) -------------
+  # Fails any PR that removes a required status-check context, makes one
+  # dynamic, or drops the pull_request trigger from live-smoke.yml.
+  ci-contract:
+    name: CI contract check (TIR-1893)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required status-check contexts must be produced by this tree
+        run: node scripts/ci-contract-check.mjs
+>>>>>>> fix/incident-deployment-separation

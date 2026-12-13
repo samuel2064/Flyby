@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 .DS_Store
 *.tfstate
 *.tfstate.*
@@ -20,3 +21,40 @@ node_modules/
 
 # Build output
 dist/
+=======
+node_modules/
+dist/
+test-output/
+playwright-report/
+test-results/
+*.db
+*.db-journal
+.env
+.env.local
+coverage/
+.DS_Store
+*.log
+
+# Scratch/working files from local agent sessions (put scratch output in tmp/)
+/tmp/
+*.backup
+packages/*/tmp_*.txt
+# Root-level heartbeat scratch dumps
+/checkout*.json
+/comment*.json
+/comment*.txt
+/heartbeat_comment.json
+/status_update.json
+/migration_plan.json
+
+# Legacy standalone web directory (moved to packages/web)
+/web/
+
+# TypeScript incremental build artifacts
+*.tsbuildinfo
+*.db-wal
+*.db-shm
+
+# vite-plugin-pwa dev artifacts
+packages/web/dev-dist/
+>>>>>>> fix/incident-deployment-separation

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 name: Live API smoke check
 
 on:
@@ -16,11 +17,71 @@ on:
 
 env:
   BASE_URL: https://flyby-api.onrender.com
+=======
+name: Live Smoke
+
+# TIR-1893: `Live smoke` and `Live web smoke` are REQUIRED status checks on
+# `main` (green-build gate; GET /branches/main/protection). The converged tree
+# must report them per-PR, so this workflow needs push + pull_request triggers
+# (TIR-387 lesson: without a pull_request trigger a required check never
+# reports on PRs and the gate blocks every merge) and STABLE job names - the
+# check-run context is the job `name:`, so no dynamic `${{ }}` in names of
+# required contexts.
+#
+# Probes the LIVE deployed services (Render cold starts tolerated via retries).
+# Default targets are production; override with the `api_url` input or repo
+# var LIVE_SMOKE_API_URL (e.g. staging during the M4 watch window).
+#
+# Scheduled ticks (every 15 min) additionally run the write-path smoke
+# (scripts/live-smoke.mjs) when ENABLE_LIVE_SMOKE=true and ADMIN_API_KEY is set.
+
+on:
+  push:
+    branches: [main, master, monorepo-candidate]
+  pull_request:
+    branches: [main, master, monorepo-candidate]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "API base URL to smoke (e.g. https://flyby-api.onrender.com)"
+        required: false
+        default: ""
+      web_url:
+        description: "Web base URL to smoke (e.g. https://flyby-web.onrender.com)"
+        required: false
+        default: ""
+      max_post_ms:
+        description: "Report-submission latency budget in ms (write-path smoke only)"
+        required: false
+        default: "5000"
+      keep_reports:
+        description: "Keep the smoke report row (skip admin cleanup; write-path smoke only)"
+        type: boolean
+        required: false
+        default: false
+
+env:
+  BASE_URL: ${{ inputs.api_url || vars.LIVE_SMOKE_API_URL || 'https://flyby-api.onrender.com' }}
+  WEB_URL: ${{ inputs.web_url || vars.LIVE_SMOKE_WEB_URL || 'https://flyby-web.onrender.com' }}
+
+concurrency:
+  group: live-smoke
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+>>>>>>> fix/incident-deployment-separation
 
 jobs:
   live-smoke:
     name: Live smoke
     runs-on: ubuntu-latest
+<<<<<<< HEAD
+=======
+    timeout-minutes: 10
+>>>>>>> fix/incident-deployment-separation
     steps:
       - name: Probe /api/health and product routes (retries tolerate Render cold starts)
         run: |
@@ -77,8 +138,12 @@ jobs:
           probe "/api/checkpoints?airport=ATL" '"Domestic North Checkpoint A"'
 
           # TIR-309 live guard: subscription endpoints must never leak push
+<<<<<<< HEAD
           # credentials or PII. An "endpoint"/"userId" field in a public
           # response means the TIR-294 redaction lapsed again.
+=======
+          # credentials or PII.
+>>>>>>> fix/incident-deployment-separation
           code=$(curl -s -o /tmp/subs.json -w '%{http_code}' --max-time 90 "$BASE_URL/api/subscriptions" || echo 000)
           if [ "$code" != "200" ]; then
             echo "Response body:"
@@ -103,10 +168,14 @@ jobs:
           echo "OK    /api/wait-times?airport=YYY -> 404 (TIR-298 contract)"
 
           # TIR-299 live guard: the admin delete route must exist in prod and
+<<<<<<< HEAD
           # the ADMIN_API_KEY is provisioned (render.yaml c142ba7). 401 = key
           # required (correct). Anything else - 404 catch-all (route missing)
           # or 503 (key env lost in a future config regression) - must fail.
           # Tightened 2025: 503 used to be tolerated while the key was pending.
+=======
+          # the ADMIN_API_KEY is provisioned. 401 = key required (correct).
+>>>>>>> fix/incident-deployment-separation
           code=$(curl -s -o /tmp/del_probe.json -w '%{http_code}' --max-time 90 -X DELETE "$BASE_URL/api/reports/rpt_0" || echo 000)
           if [ "$code" != "401" ]; then
             echo "Response body:"
@@ -116,9 +185,13 @@ jobs:
           echo "OK    DELETE /api/reports/rpt_0 -> 401 (route present, admin key provisioned and enforced)"
 
           # Write-path guard (zero fabrication): a deliberately invalid report
+<<<<<<< HEAD
           # must be answered 400 with the {errors:[...]} contract. The write
           # surface (route, CORS, validation) is exercised end to end; nothing
           # is persisted because validation rejects before the store.
+=======
+          # must be answered 400 with the {errors:[...]} contract.
+>>>>>>> fix/incident-deployment-separation
           code=$(curl -s -o /tmp/wt_bad.json -w '%{http_code}' --max-time 90 -X POST -H 'Content-Type: application/json' -d '{}' "$BASE_URL/api/wait-times" || echo 000)
           if [ "$code" != "400" ] || ! grep -q '"errors"' /tmp/wt_bad.json; then
             echo "Response body:"
@@ -142,12 +215,19 @@ jobs:
 
   live-web-smoke:
     name: Live web smoke
+<<<<<<< HEAD
     env:
       LIVE_WEB_REQUIRE_DEPLOYED_CONTRACT: ${{ github.event_name == 'schedule' }}
     # Pin a Playwright-supported OS. `ubuntu-latest` now resolves to 26.04,
     # where Playwright 1.60.0 cannot install chromium dependencies:
     # "ERROR: Playwright does not support chromium on ubuntu26.04-x64" (TIR-379).
     runs-on: ubuntu-24.04
+=======
+    # Pin a Playwright-supported OS. `ubuntu-latest` now resolves to 26.04,
+    # where Playwright cannot install chromium dependencies (TIR-379).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+>>>>>>> fix/incident-deployment-separation
     steps:
       - uses: actions/checkout@v4
       - name: Probe the deployed PWA (retries tolerate Render cold starts)
@@ -159,7 +239,11 @@ jobs:
             local path="$1" grep_pattern="$2"
             local attempt=1 code=000
             while [ $attempt -le 3 ]; do
+<<<<<<< HEAD
               code=$(curl -sSL --compressed -o /tmp/web.html -w '%{http_code}' --max-time 120 "https://flyby-web.onrender.com$path" || echo 000)
+=======
+              code=$(curl -sSL --compressed -o /tmp/web.html -w '%{http_code}' --max-time 120 "$WEB_URL$path" || echo 000)
+>>>>>>> fix/incident-deployment-separation
               if [ "$code" = "200" ] && grep -q "$grep_pattern" /tmp/web.html; then
                 echo "OK    $path -> 200 (attempt $attempt)"
                 return 0
@@ -176,6 +260,7 @@ jobs:
           probe "/" 'id="root"'
           # SPA rewrite: deep links must serve the app shell (200), not a 404
           probe "/airports/JFK" 'id="root"'
+<<<<<<< HEAD
 
           echo "All live web smoke checks passed"
 
@@ -249,3 +334,64 @@ jobs:
               ].join('\n'),
               labels: ['auto-incident', 'ci'],
             });
+=======
+          probe "/airport/JFK" 'id="root"'
+
+          echo "All live web smoke checks passed"
+
+      # Browser-level DOM smoke (TIR-323) once the script is ported into the
+      # converged tree (packages/web/scripts/live-web-smoke.mjs; owned by the
+      # Frontend Engineer under TIR-1893/TIR-1796). The job name stays stable
+      # either way, so the required context always reports.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Live DOM smoke
+        run: |
+          if [ -f packages/web/scripts/live-web-smoke.mjs ]; then
+            npm ci
+            npx playwright install --with-deps chromium
+            node packages/web/scripts/live-web-smoke.mjs
+          else
+            echo "packages/web/scripts/live-web-smoke.mjs not present yet - skipping DOM smoke (HTTP probes above still ran)"
+          fi
+        env:
+          LIVE_WEB_URL: ${{ env.WEB_URL }}
+
+  # Write-path smoke against the live origin (submit a crowd report, see it
+  # in the wait-times list, check submission latency, clean up with the admin
+  # key). Scheduled/dispatch only - NOT a required context; keeps the required
+  # `Live smoke` job a read-only prod canary on PRs (same semantics as main).
+  live-smoke-write:
+    name: Live smoke (write path)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: (github.event_name == 'schedule' && vars.ENABLE_LIVE_SMOKE == 'true') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      # No npm ci needed: the harness is dependency-free plain ESM.
+      - name: Run live smoke (write path)
+        shell: bash
+        run: |
+          if [ -z "${{ secrets.ADMIN_API_KEY }}" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "ADMIN_API_KEY not set - skipping scheduled write-path smoke"
+            exit 0
+          fi
+          ARGS=(--api "$BASE_URL" --report tmp/live-smoke.json --timeout-ms 100000)
+          if [ -n "${{ inputs.max_post_ms }}" ]; then ARGS+=(--max-post-ms "${{ inputs.max_post_ms }}"); fi
+          if [ "${{ inputs.keep_reports }}" = "true" ]; then ARGS+=(--keep-reports); fi
+          node scripts/live-smoke.mjs "${ARGS[@]}"
+        env:
+          FLYBY_ADMIN_KEY: ${{ secrets.ADMIN_API_KEY }}
+      - name: Upload smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-smoke-report
+          path: tmp/live-smoke.json
+          if-no-files-found: ignore
+>>>>>>> fix/incident-deployment-separation
