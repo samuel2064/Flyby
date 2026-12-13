@@ -614,6 +614,9 @@ describe("Checkpoint page", () => {
       const skeleton = document.querySelector(".animate-pulse");
       expect(skeleton).toBeDefined();
     });
+    // TIR-2150: the loading state names what it is loading, so a skeleton is
+    // never mistaken for a chart that will never arrive.
+    expect(screen.getByText("Loading history…")).toBeDefined();
   });
 
   it("shows history error state", async () => {
@@ -955,6 +958,8 @@ describe("Checkpoint page — Forecast section", () => {
       const section = getForecastSection();
       expect(section.querySelector(".animate-pulse")).not.toBeNull();
     });
+    // TIR-2150: the forecast is a chart surface; its loading state says so.
+    expect(screen.getByText("Loading forecast…")).toBeDefined();
   });
 
   it("shows empty forecast when the predict response is malformed", async () => {
