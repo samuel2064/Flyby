@@ -58,9 +58,11 @@ Re-verify this section at the release SHA before the cutover window: it is the e
 The board imports one Blueprint:
 
 - Repository: `samuel2064/Flyby`
-- Branch: `monorepo-candidate`
+- Branch: `release/monorepo-cutover-v2` - a branch pinned at the release SHA
 - Blueprint: `render.staging-v2.yaml`
 - Release SHA to deploy: `758212a8e2a043c09d5e2a651bbd56f494f246d6`
+
+**Use the pinned branch, not `monorepo-candidate`.** The candidate branch receives merges while the board works, and a Blueprint import deploys the branch head at import time. The pinned branch `release/monorepo-cutover-v2` was cut at `758212a` and never moves, so "the deployed commit is the approved SHA" holds by construction instead of by luck. If the import already happened from `monorepo-candidate`, compare the deployed commit with the release SHA and roll forward from the pinned branch if they differ.
 
 Do not import `render.yaml`; it declares the existing legacy staging service names and fails on duplicates. Do not add a `flyby-db-staging` database block; a second Postgres violates the $0/month constraint.
 
@@ -100,6 +102,18 @@ node scripts/contract-compare.mjs --full \
 ```
 
 The first command has 10 checks. The second command is the 32-probe M3 corpus; do not confuse the two gate counts. Exit 0 from both commands is required.
+
+The second command loads `scripts/approved-divergences.json` by default, so the approved monorepo/deploy-era differences are reported as known divergences instead of failures. Pass `--approved-file none` to see the raw comparison.
+
+**If every check fails with `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`, the operator's machine is at fault, not the service.** Node's CA set is empty when `NODE_OPTIONS` carries `--use-openssl-ca` and the OpenSSL CA paths do not exist on that machine; every HTTPS call then fails before it reaches the service. Drop the flag and re-run:
+
+```bash
+NODE_OPTIONS="--max-old-space-size=16384" npm run verify:staging -- \
+  --api https://flyby-api-staging-v2.onrender.com \
+  --web https://flyby-web-staging-v2.onrender.com \
+  --expect-env production \
+  --report tmp/staging-verify-v2.json
+```
 
 QA then runs the deployed-contract browser harness, manifest, accessibility, airport-state, freshness, and claims checks tracked in [TIR-2129](/TIR/issues/TIR-2129), [TIR-2131](/TIR/issues/TIR-2131), [TIR-2133](/TIR/issues/TIR-2133), [TIR-2123](/TIR/issues/TIR-2123), [TIR-2173](/TIR/issues/TIR-2173), [TIR-2145](/TIR/issues/TIR-2145), and [TIR-2163](/TIR/issues/TIR-2163).
 
