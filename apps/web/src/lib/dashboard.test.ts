@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  airportFreshness,
   filterAirports,
   formatAge,
   formatAverage,
@@ -185,6 +186,62 @@ describe('freshness (TIR-1962)', () => {
         summary({ latestReportedAt: 'not-a-date' }),
       ]),
     ).toBe(null)
+  })
+})
+
+describe('airportFreshness (TIR-2123)', () => {
+  // The summary row is a snapshot from when the app mounted. A report from
+  // another traveler leaves it stale, so the badge must follow the page's own
+  // wait-stats payload instead of claiming "waiting for first report" next to
+  // the statistics the page just rendered.
+  it('keeps the summary snapshot while the wait-stats payload has not loaded', () => {
+    const freshness = airportFreshness({ summaryReportedAt: null })
+    expect(freshness.latestReportedAt).toBe(null)
+    expect(freshness.hasReports).toBe(false)
+    expect(freshness.state).toBe('awaiting-first-report')
+  })
+
+  it('prefers the wait-stats timestamp over a stale summary row', () => {
+    const freshness = airportFreshness({
+      summaryReportedAt: null,
+      statsReportedAt: '2026-12-14T01:00:00.000Z',
+      sampleSize: 1,
+    })
+    expect(freshness.latestReportedAt).toBe('2026-12-14T01:00:00.000Z')
+    expect(freshness.hasReports).toBe(true)
+    expect(freshness.state).not.toBe('awaiting-first-report')
+  })
+
+  it('reports a historical badge once the loaded stats age past the freshness window', () => {
+    const freshness = airportFreshness({
+      summaryReportedAt: '2026-12-14T01:00:00.000Z',
+      statsReportedAt: '2026-12-13T01:00:00.000Z',
+      sampleSize: 4,
+    })
+    expect(freshness.latestReportedAt).toBe('2026-12-13T01:00:00.000Z')
+    expect(freshness.hasReports).toBe(true)
+    expect(freshness.state).toBe('historical')
+  })
+
+  it('treats loaded stats with reports but no timestamp as historical, never as awaiting', () => {
+    const freshness = airportFreshness({
+      summaryReportedAt: null,
+      statsReportedAt: null,
+      sampleSize: 3,
+    })
+    expect(freshness.hasReports).toBe(true)
+    expect(freshness.state).toBe('historical')
+  })
+
+  it('treats loaded stats with no reports at all as awaiting the first report', () => {
+    const freshness = airportFreshness({
+      summaryReportedAt: '2026-12-14T01:00:00.000Z',
+      statsReportedAt: null,
+      sampleSize: 0,
+    })
+    expect(freshness.latestReportedAt).toBe(null)
+    expect(freshness.hasReports).toBe(false)
+    expect(freshness.state).toBe('awaiting-first-report')
   })
 })
 

@@ -10,11 +10,11 @@ import { checkpointOptions } from '../data/airports'
 import { buildAirportCheckpointEntries } from '../lib/airportCheckpoints'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
+  airportFreshness,
   formatAge,
   formatAverage,
   formatMinutes,
   formatObservationTime,
-  freshnessState,
   MIN_REPORTS_FOR_STATS,
 } from '../lib/dashboard'
 import { AirportCheckpoints } from './AirportCheckpoints'
@@ -26,8 +26,9 @@ import { buildBestByCheckpoint } from '../lib/forecastChip'
 import { buildConsensusByCheckpoint } from '../lib/crowdConsensus'
 
 interface AirportDetailProps {
-  // Summary row carries latestReportedAt (stats endpoint does not) - needed
-  // for the staleness indicator (TIR-343).
+  // Summary row carries the mount-time snapshot (latestReportedAt, sample
+  // size) for the staleness indicator (TIR-343). Once the wait-stats payload
+  // has loaded, the page uses its own timestamps instead (TIR-2123).
   summary: AirportSummary
   onBack: () => void
   // Optional checkpoint: a per-checkpoint report (TIR-2041) preselects that
@@ -87,6 +88,21 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
     [forecasts],
   )
   const online = useOnlineStatus()
+
+  // TIR-2123: the badge must agree with the data this page renders. The
+  // summary row is a snapshot from when the app mounted, so a report from
+  // another traveler leaves it stale - the badge would claim "waiting for
+  // first report" next to the statistics the page just fetched. The page's
+  // own wait-stats payload wins once it has loaded.
+  const freshness = useMemo(
+    () =>
+      airportFreshness({
+        summaryReportedAt: summary.latestReportedAt,
+        statsReportedAt: stats?.latestReportedAt,
+        sampleSize: stats?.sampleSize,
+      }),
+    [summary.latestReportedAt, stats?.latestReportedAt, stats?.sampleSize],
+  )
 
   // Initial load: retry with backoff on network-level failures (cold start),
   // showing the "waking up" state instead of an error. A device without a
@@ -190,12 +206,12 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
         {summary.airport} · {summary.airportName}
       </h1>
       <p className="mt-1 text-xs text-slate-500">
-        {summary.latestReportedAt
-          ? `${formatObservationTime(summary.latestReportedAt)} · ${formatAge(summary.latestReportedAt)}.`
+        {freshness.latestReportedAt
+          ? `${formatObservationTime(freshness.latestReportedAt)} · ${formatAge(freshness.latestReportedAt)}.`
           : 'No traveler reports for this airport yet.'}
         <span className="ml-2 inline-flex align-middle">
           <FreshnessBadge
-            state={freshnessState(summary.latestReportedAt, summary.latestReportedAt !== null)}
+            state={freshness.state}
             testId="airport-stats-freshness-badge"
           />
         </span>
