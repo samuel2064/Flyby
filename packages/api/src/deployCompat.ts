@@ -1157,11 +1157,13 @@ export const compatTriggerNotification = (req: Request, res: Response) => {
 // --- admin moderation ---------------------------------------------------------
 // Admin gate mirrors the deploy repo's contract (TIR-299-style): X-Admin-Key or
 // Authorization: Bearer with ADMIN_API_KEY; 503 fail-closed when unset.
-const ADMIN_KEY = process.env.ADMIN_API_KEY;
-
 function requireCompatAdmin(req: Request, res: Response): boolean {
-  if (!ADMIN_KEY) {
-    res.status(503).json({ error: "Moderation is disabled: ADMIN_API_KEY not configured" });
+  // Read per request, like the deployed tree and this tree's native report
+  // delete route: a key provisioned after boot (or rotated) must take effect
+  // without waiting for a redeploy.
+  const adminKey = process.env.ADMIN_API_KEY;
+  if (!adminKey) {
+    res.status(503).json({ error: "Moderation is disabled: ADMIN_API_KEY is not configured" });
     return false;
   }
   const offered = req.get("X-Admin-Key") ?? (req.get("Authorization") ?? "").replace(/^Bearer /, "");
@@ -1170,7 +1172,7 @@ function requireCompatAdmin(req: Request, res: Response): boolean {
     return false;
   }
   const a = crypto.createHash("sha256").update(offered).digest();
-  const b = crypto.createHash("sha256").update(ADMIN_KEY).digest();
+  const b = crypto.createHash("sha256").update(adminKey).digest();
   if (!crypto.timingSafeEqual(a, b)) {
     res.status(401).json({ error: "Invalid or missing admin key" });
     return false;
