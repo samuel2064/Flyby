@@ -133,6 +133,7 @@ export function AirportCheckpoints({
                 best={bestByCheckpoint.bestFor(entry.waitTime.checkpoint)}
                 bestLoading={forecastsLoading}
                 consensus={consensusByCheckpoint.consensusFor(entry.waitTime.checkpoint)}
+                reportCount={entry.reportCount}
               />
             ) : (
               <EmptyCheckpointCard

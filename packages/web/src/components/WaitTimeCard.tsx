@@ -67,7 +67,7 @@ export function WaitTimeCard({
             <span className={`font-medium ${trendConfig.color}`}>{trendConfig.label}</span>
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            Updated {new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            Reported {new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
         {hasActions && (
