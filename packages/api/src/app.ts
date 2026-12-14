@@ -43,6 +43,7 @@ import {
   compatModerationQueue,
   compatModerationHide,
   compatModerationClear,
+  disablePreferenceRouteInProduction,
 } from "./deployCompat";
 import { getVapidPublicKey, subscribe, unsubscribe, unsubscribeByEndpoint, getSubscriptions, sendNotifications, getPreferences, updatePreferences, requireAuth } from "./notifications";
 import usersRouter from "./usersRouter";
@@ -262,12 +263,17 @@ app.get("/api/subscriptions", compatListSubscriptions);
 app.delete("/api/notifications/subscriptions/:id", compatDeleteSubscription);
 app.delete("/api/push/subscriptions/:id", compatDeleteSubscription);
 app.delete("/api/subscriptions/:id", compatDeleteSubscription);
-app.patch("/api/notifications/preferences/:userId", compatPatchUserPrefs);
-app.get("/api/notifications/preferences/:userId", compatGetUserPrefs);
+// The compat preference routes are the deploy tree's unauthenticated
+// preference surface. Production must not expose cross-user preference reads
+// or any preference mutation (deploy-tree TIR-1690) - the guard answers 404
+// there, exactly like the deployed tree does. The native JWT-authenticated
+// preference routes above stay available in production.
+app.patch("/api/notifications/preferences/:userId", disablePreferenceRouteInProduction, compatPatchUserPrefs);
+app.get("/api/notifications/preferences/:userId", disablePreferenceRouteInProduction, compatGetUserPrefs);
 app.get("/api/preferences", compatGetPrefs);
-app.put("/api/preferences", compatPutPrefs);
+app.put("/api/preferences", disablePreferenceRouteInProduction, compatPutPrefs);
 app.get("/api/notifications/prefs", compatGetPrefs);
-app.put("/api/notifications/prefs", compatPutPrefs);
+app.put("/api/notifications/prefs", disablePreferenceRouteInProduction, compatPutPrefs);
 app.get("/api/notifications/:userId", compatListUserSubscriptions);
 app.post("/api/notifications/trigger", compatTriggerNotification);
 app.post("/api/push/trigger", compatTriggerNotification);

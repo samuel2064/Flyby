@@ -748,6 +748,13 @@ export const compatSubscribe = async (req: Request, res: Response) => {
         },
       });
     }
+    // The registering browser's push auth secret is also its deletion
+    // capability (deploy-tree TIR-391 / TIR-1758): the caller supplied it, so
+    // handing it back in a header discloses nothing to anyone else, and the
+    // browser can persist the exact value DELETE requires. The body never
+    // echoes push keys - only the caller that supplied the secret learns it.
+    res.set("X-Subscription-Auth", String(auth));
+    res.set("Cache-Control", "no-store");
     res.status(existing ? 200 : 201).json({
       id: record.id,
       endpoint: record.endpoint,
@@ -817,12 +824,57 @@ export const compatListUserSubscriptions = async (req: Request, res: Response) =
   }
 };
 
+// Constant-time compare over sha256 digests so the compared lengths cannot
+// leak through timingSafeEqual's throw-on-length-mismatch behavior (shared
+// with the admin-key check in the native routes).
+function sha256Matches(provided: string, expected: string): boolean {
+  const providedHash = crypto.createHash("sha256").update(provided).digest();
+  const expectedHash = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(providedHash, expectedHash);
+}
+
+// The deletion capability is the push auth secret the registering browser
+// supplied at subscribe time (deploy-tree TIR-391). The header is the deploy
+// contract; a JSON body `auth` field is accepted for callers that cannot set
+// headers.
+function extractSubscriptionCapability(req: Request): string | null {
+  const header = req.get("X-Subscription-Auth");
+  if (typeof header === "string" && header.length > 0) return header;
+  const body = req.body as { auth?: unknown } | undefined;
+  if (body && typeof body.auth === "string" && body.auth.length > 0) return body.auth;
+  return null;
+}
+
+function storedSubscriptionCapability(keys: string): string | null {
+  try {
+    const parsed = JSON.parse(keys) as { auth?: unknown };
+    return typeof parsed.auth === "string" && parsed.auth.length > 0 ? parsed.auth : null;
+  } catch {
+    return null;
+  }
+}
+
+// DELETE /api/subscriptions/:id (and the /api/push alias) - deletion requires
+// the capability issued at subscribe time, not a client-asserted identity.
+// The previous X-User-Id-only check was not authentication: omitting the
+// header skipped it entirely and knowing the victim's user id forged it, so
+// any anonymous caller could delete another traveler's push subscription (and
+// with it their notifications). X-User-Id is kept as defense-in-depth only.
+// Ladder (deploy-tree parity): 404 unknown id | 401 missing or wrong
+// capability | 403 valid capability but X-User-Id mismatch | 200 deleted.
 export const compatDeleteSubscription = async (req: Request, res: Response) => {
   const id = req.params.id as string;
   if (typeof id !== "string" || id.trim() === "") {
     res.status(404).json({ error: "not_found", id });
     return;
   }
+  const requester = req.get("X-User-Id");
+  const capability = extractSubscriptionCapability(req);
+  const unauthorized = () =>
+    res.status(401).json({
+      error: "unauthorized",
+      message: "Subscription deletion requires the X-Subscription-Auth capability issued at subscribe time",
+    });
   try {
     const record =
       (await prisma.notificationSubscription.findUnique({ where: { id } })) ??
@@ -831,12 +883,17 @@ export const compatDeleteSubscription = async (req: Request, res: Response) => {
       res.status(404).json({ error: "not_found", id });
       return;
     }
-    const requester = req.get("X-User-Id");
-    const forbidden =
+    const expected = storedSubscriptionCapability(record.keys);
+    if (!expected || !capability || !sha256Matches(capability, expected)) {
+      unauthorized();
+      return;
+    }
+    if (
       requester !== undefined &&
       record.userId &&
-      (await compatUserLabelToIds(requester)).indexOf(record.userId) === -1;
-    if (forbidden) {
+      record.userId !== "anonymous" &&
+      (await compatUserLabelToIds(requester)).indexOf(record.userId) === -1
+    ) {
       res.status(403).json({ error: "forbidden", message: "Cannot delete another user's subscription" });
       return;
     }
@@ -844,9 +901,26 @@ export const compatDeleteSubscription = async (req: Request, res: Response) => {
     res.json({ success: true, id: record.id });
   } catch (err) {
     console.error("compatDeleteSubscription error:", err);
+    errorTotal.labels("compatDeleteSubscription").inc();
     res.status(500).json({ error: "Database unavailable" });
   }
 };
+
+// Preferences are not authenticated in the deploy candidate. Until a verified
+// user/capability model exists, production must not expose cross-user reads or
+// any preference mutations (deploy-tree TIR-1690). Non-production QA contracts
+// stay intact.
+export function disablePreferenceRouteInProduction(
+  req: Request,
+  res: Response,
+  next: () => void,
+): void {
+  if (process.env.NODE_ENV === "production") {
+    res.status(404).json({ error: "not_found", path: req.originalUrl });
+    return;
+  }
+  next();
+}
 
 // --- preferences (singleton globals + per-user, shape-parity) ----------------
 // Deploy-era global object stays process-local by design (QA relies on that
