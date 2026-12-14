@@ -133,6 +133,83 @@ describe("compat subscribe surface", () => {
     expect(missing.status).toBe(404);
     expect(missing.body.errors[0].field).toBe("airportId");
   });
+
+  it("rejects plaintext and oversized push endpoints and keys (deploy-tree TIR-1675)", async () => {
+    const plaintext = await request(app).post("/api/subscriptions").send({
+      endpoint: "http://insecure.example.com/push",
+      p256dh: "BK_cp_secret",
+      auth: "auth_cp_secret",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(plaintext.status).toBe(400);
+    expect(plaintext.body.errors[0].field).toBe("endpoint");
+    expect(plaintext.body.errors[0].message).toContain("HTTPS");
+
+    const nonHttpScheme = await request(app).post("/api/subscriptions").send({
+      endpoint: "file:///etc/passwd",
+      p256dh: "BK_cp_secret",
+      auth: "auth_cp_secret",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(nonHttpScheme.status).toBe(400);
+    expect(nonHttpScheme.body.errors[0].field).toBe("endpoint");
+
+    const longEndpoint = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/" + "x".repeat(3000),
+      p256dh: "BK_cp_secret",
+      auth: "auth_cp_secret",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(longEndpoint.status).toBe(400);
+    expect(longEndpoint.body.errors[0].field).toBe("endpoint");
+    expect(longEndpoint.body.errors[0].message).toContain("2048");
+
+    const longKey = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/qa-long-key",
+      p256dh: "B".repeat(600),
+      auth: "auth_cp_secret",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(longKey.status).toBe(400);
+    expect(longKey.body.errors[0].field).toBe("p256dh");
+
+    const longAuth = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/qa-long-auth",
+      p256dh: "BK_cp_secret",
+      auth: "a".repeat(600),
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(longAuth.status).toBe(400);
+    expect(longAuth.body.errors[0].field).toBe("auth");
+
+    const nonAsciiAuth = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/qa-non-ascii-auth",
+      p256dh: "BK_cp_secret",
+      auth: "auth\ninjected",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+    });
+    expect(nonAsciiAuth.status).toBe(400);
+    expect(nonAsciiAuth.body.errors[0].field).toBe("auth");
+
+    const longUser = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/qa-long-user",
+      p256dh: "BK_cp_secret",
+      auth: "auth_cp_secret",
+      airportId: `apt-${QA_PREFIX.toLowerCase()}`,
+      userId: "u".repeat(200),
+    });
+    expect(longUser.status).toBe(400);
+    expect(longUser.body.errors[0].field).toBe("userId");
+
+    const longAirport = await request(app).post("/api/subscriptions").send({
+      endpoint: "https://push.example.com/qa-long-airport",
+      p256dh: "BK_cp_secret",
+      auth: "auth_cp_secret",
+      airportId: "a".repeat(200),
+    });
+    expect(longAirport.status).toBe(400);
+    expect(longAirport.body.errors[0].field).toBe("airportId");
+  });
 });
 
 describe("compat subscription listing (TIR-309 redaction contract)", () => {

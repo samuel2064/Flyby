@@ -129,6 +129,40 @@ describe("POST /api/notifications/subscribe", () => {
     expect(res.status).toBe(404);
   });
 
+  it("rejects plaintext and oversized push endpoints and keys (TIR-1675)", async () => {
+    const plaintext = await request(app).post("/api/notifications/subscribe").send({
+      endpoint: "http://insecure.example.com/push",
+      keys: { p256dh: "abc", auth: "def" },
+      airportId,
+    });
+    expect(plaintext.status).toBe(400);
+    expect(plaintext.body.error).toContain("HTTPS");
+
+    const longEndpoint = await request(app).post("/api/notifications/subscribe").send({
+      endpoint: "https://example.com/push/" + "x".repeat(3000),
+      keys: { p256dh: "abc", auth: "def" },
+      airportId,
+    });
+    expect(longEndpoint.status).toBe(400);
+    expect(longEndpoint.body.error).toContain("2048");
+
+    const longKey = await request(app).post("/api/notifications/subscribe").send({
+      endpoint: "https://example.com/push/long-key",
+      keys: { p256dh: "b".repeat(600), auth: "def" },
+      airportId,
+    });
+    expect(longKey.status).toBe(400);
+    expect(longKey.body.error).toContain("512");
+
+    const nonAsciiAuth = await request(app).post("/api/notifications/subscribe").send({
+      endpoint: "https://example.com/push/non-ascii",
+      keys: { p256dh: "abc", auth: "de\nf" },
+      airportId,
+    });
+    expect(nonAsciiAuth.status).toBe(400);
+    expect(nonAsciiAuth.body.error).toContain("ASCII");
+  });
+
   it("creates a subscription for valid airport (anonymous)", async () => {
     const res = await request(app).post("/api/notifications/subscribe").send({
       endpoint: "https://example.com/push/test-anon",

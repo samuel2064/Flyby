@@ -86,6 +86,21 @@ export interface AlertDecision {
 const VAPID_PUBLIC_KEY_BYTES = 65;
 const VAPID_PRIVATE_KEY_BYTES = 32;
 
+// Push-subscription input bounds (TIR-1675). A web-push endpoint is a bearer
+// credential for the browser's push channel: it must travel over HTTPS and it
+// must be bounded, so oversized or non-string junk can neither be persisted
+// nor reach the database layer.
+const MAX_PUSH_ENDPOINT_LENGTH = 2048;
+const MAX_PUSH_KEY_LENGTH = 512;
+
+function isHttpsPushEndpoint(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function isValidVapidKeyPair(publicKey: string, privateKey: string): boolean {
   try {
     return (
@@ -484,6 +499,29 @@ export async function subscribe(req: Request, res: Response) {
   const keyObj = keys as Record<string, unknown>;
   if (typeof keyObj.p256dh !== "string" || keyObj.p256dh === "" || typeof keyObj.auth !== "string" || keyObj.auth === "") {
     res.status(400).json({ error: "keys must include p256dh and auth" });
+    return;
+  }
+
+  // TIR-1675 (ported from the TIR-1389 security review, and already enforced
+  // in the deploy tree): a web-push endpoint is a bearer credential for the
+  // browser's push channel; sending it over plain HTTP would leak it in
+  // transit. Only HTTPS endpoints are accepted, and every field is
+  // type-checked and length-bounded so oversized or non-string junk can
+  // neither be persisted nor reach the database layer.
+  if (endpoint.length > MAX_PUSH_ENDPOINT_LENGTH) {
+    res.status(400).json({ error: `endpoint must be a string of at most ${MAX_PUSH_ENDPOINT_LENGTH} characters` });
+    return;
+  }
+  if (keyObj.p256dh.length > MAX_PUSH_KEY_LENGTH) {
+    res.status(400).json({ error: `p256dh must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` });
+    return;
+  }
+  if (keyObj.auth.length > MAX_PUSH_KEY_LENGTH || /[^!-~]/.test(keyObj.auth)) {
+    res.status(400).json({ error: `auth must be a string of at most ${MAX_PUSH_KEY_LENGTH} visible ASCII characters` });
+    return;
+  }
+  if (!isHttpsPushEndpoint(endpoint)) {
+    res.status(400).json({ error: "Invalid endpoint URL; push endpoints must use HTTPS" });
     return;
   }
 

@@ -690,6 +690,25 @@ async function compatUserLabelToIds(label: string): Promise<string[]> {
   return byEmail ? [byEmail.id] : [];
 }
 
+// TIR-1675 (ported from the TIR-1389 security review, and already enforced in
+// the deploy tree): a web-push endpoint is a bearer credential for the
+// browser's push channel; sending it over plain HTTP would leak it in
+// transit. Only HTTPS endpoints are accepted, and every subscription field is
+// type-checked and length-bounded so oversized or non-string junk can neither
+// be persisted nor reach the database layer.
+const MAX_ENDPOINT_LENGTH = 2048;
+const MAX_PUSH_KEY_LENGTH = 512;
+const MAX_SUB_USER_ID_LENGTH = 128;
+
+function isValidPushEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export const compatSubscribe = async (req: Request, res: Response) => {
   const body = (req.body && typeof req.body === "object" && req.body.subscription ? req.body.subscription : req.body) as Record<string, unknown>;
   const { endpoint, p256dh, auth, userId } = body as Record<string, unknown>;
@@ -704,10 +723,32 @@ export const compatSubscribe = async (req: Request, res: Response) => {
     res.status(400).json({ errors });
     return;
   }
-  try {
-    if (typeof endpoint === "string") new URL(endpoint);
-  } catch {
-    res.status(400).json({ errors: [{ field: "endpoint", message: "Invalid endpoint URL" }] });
+  // Type and length bounds before any persistence or DB access.
+  if (typeof endpoint !== "string" || endpoint.length > MAX_ENDPOINT_LENGTH) {
+    res.status(400).json({ errors: [{ field: "endpoint", message: `endpoint must be a string of at most ${MAX_ENDPOINT_LENGTH} characters` }] });
+    return;
+  }
+  if (typeof p256dh !== "string" || p256dh.length > MAX_PUSH_KEY_LENGTH) {
+    res.status(400).json({ errors: [{ field: "p256dh", message: `p256dh must be a string of at most ${MAX_PUSH_KEY_LENGTH} characters` }] });
+    return;
+  }
+  if (typeof auth !== "string" || auth.length > MAX_PUSH_KEY_LENGTH || /[^!-~]/.test(auth)) {
+    res.status(400).json({ errors: [{ field: "auth", message: `auth must be a string of at most ${MAX_PUSH_KEY_LENGTH} visible ASCII characters` }] });
+    return;
+  }
+  if (typeof airportIdRef !== "string" || airportIdRef.length > MAX_SUB_USER_ID_LENGTH) {
+    res.status(400).json({ errors: [{ field: "airportId", message: `airportId must be a string of at most ${MAX_SUB_USER_ID_LENGTH} characters` }] });
+    return;
+  }
+  if (
+    userId !== undefined &&
+    (typeof userId !== "string" || userId.trim() === "" || userId.length > MAX_SUB_USER_ID_LENGTH)
+  ) {
+    res.status(400).json({ errors: [{ field: "userId", message: `userId must be a non-empty string of at most ${MAX_SUB_USER_ID_LENGTH} characters` }] });
+    return;
+  }
+  if (!isValidPushEndpoint(endpoint)) {
+    res.status(400).json({ errors: [{ field: "endpoint", message: "Invalid endpoint URL; push endpoints must use HTTPS" }] });
     return;
   }
 
