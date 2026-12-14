@@ -4,7 +4,7 @@
 **Owner:** Founding Engineer for engineering gates; board for Render service settings and production approval.
 **Provenance:** prepared by the CTO; section 2.1 (schema-lineage audit) was added by the Founding Engineer for [TIR-339](/TIR/issues/TIR-339).
 **Release source:** the approved release SHA on `monorepo-candidate`. This document was written against `758212a8e2a043c09d5e2a651bbd56f494f246d6`, and the candidate branch has moved on since - deploy the SHA recorded in the M3 approval, never `main`, and re-run the gate if the branch moved after the approval.
-**Legacy source:** `main` at `255a59b70acbf3b82add7364d35b4bca72c8466d`.
+**Legacy source:** `main` at `255a59b70acbf3b82add7364d35b4bca72c8466d` when this document was written. `main` has moved since (`97e1700d37f04bcfa55cf57f52d1aa8e93bbe8d8`, then `4c416fac2f87e89a19c4745574cb7262b08496a9`), and the legacy service exposes no commit fingerprint (`/api/commit` is absent on the legacy API), so the commit production actually runs can only be read from Render's deploy list. Pin `--base` to that commit for the rehearsal and the cutover, and record it in the evidence.
 **Related tickets:** [TIR-339](/TIR/issues/TIR-339), [TIR-2194](/TIR/issues/TIR-2194), [TIR-2110](/TIR/issues/TIR-2110), [TIR-2129](/TIR/issues/TIR-2129), [TIR-2131](/TIR/issues/TIR-2131), [TIR-2133](/TIR/issues/TIR-2133).
 
 ## 1. Non-negotiable constraints
@@ -189,7 +189,20 @@ Prepare a disposable rehearsal branch from the legacy `main` tree that contains 
 - The approved candidate `packages/api`, `packages/web`, `scripts`, and required build files for the candidate profile.
 - No production service or production database is changed by this preparation.
 
-Create the dual-tree rehearsal commit in a dedicated clean worktree. `RELEASE_SHA` is the SHA the M3 gate approved - never `origin/monorepo-candidate`, because that branch moves and a green gate for one SHA never approves another SHA implicitly:
+Create the dual-tree rehearsal commit with the preparation script. `RELEASE_SHA` is the SHA the M3 gate approved - never `origin/monorepo-candidate`, because that branch moves and a green gate for one SHA never approves another SHA implicitly:
+
+```bash
+RELEASE_SHA="<paste the SHA the M3 gate approved>"
+LEGACY_SHA="<paste the commit production runs, from Render's deploy list>"
+git fetch origin
+npm run prepare:cutover-rehearsal -- --sha "$RELEASE_SHA" --base "$LEGACY_SHA" --push
+```
+
+The script (`scripts/prepare-cutover-tree.mjs`) builds the tree in a disposable worktree, copies the candidate tree from `RELEASE_SHA`, carries `apps/`, `infra/` and `ci-cd/` forward from the legacy base, proves both profiles are present and byte-identical to their sources, pushes the rehearsal branch and writes the evidence file `docs/evidence/tir-339/cutover-rehearsal-tree.json`. It changes no deployed service and no database. It refuses a SHA that is neither the frozen branch head (`release/monorepo-cutover-v2`) nor the candidate head; pass `--allow-unpinned` only when rehearsing an older commit on purpose, and `--dry-run` to print the plan without writing anything. It warns when the legacy base differs from the plan's pinned legacy tree, because the rollback profile has to match the commit production actually runs.
+
+`infra/` and `ci-cd/` are carried forward for the same reason as `apps/`: `infra/` is the Terraform that describes the live Render services (API, web, Postgres) and `ci-cd/` is the older AWS pipeline stack. Dropping them would leave the running services without a source of truth in the repository.
+
+The script prints the verification result, the two Render profiles and the rehearsal sequence. If it cannot run on the operator machine, the equivalent manual sequence is:
 
 ```bash
 RELEASE_SHA="<paste the SHA the M3 gate approved>"
@@ -201,8 +214,6 @@ git checkout origin/main -- apps infra ci-cd
 git add -A
 git commit -m "Prepare dual-tree cutover rehearsal"
 ```
-
-`infra/` and `ci-cd/` are carried forward for the same reason as `apps/`: `infra/` is the Terraform that describes the live Render services (API, web, Postgres) and `ci-cd/` is the older AWS pipeline stack. Dropping them would leave the running services without a source of truth in the repository.
 
 Before deploying the rehearsal commit, verify both profiles exist:
 
@@ -271,6 +282,17 @@ Run it after every merge to the candidate, before the board is pointed at the fr
 ### 8.1 Tree-replacement commit
 
 On `main`, replace the tree with the approved candidate snapshot while retaining `apps/` for the rollback window. Use a dedicated clean worktree and preserve `apps/` exactly from the pre-cutover `main` commit. `RELEASE_SHA` is the SHA the M3 gate approved - a moving branch is not an approval:
+
+```bash
+RELEASE_SHA="<paste the SHA the M3 gate approved>"
+LEGACY_SHA="<paste the commit production runs, from Render's deploy list>"
+git fetch origin
+npm run prepare:cutover-rehearsal -- --sha "$RELEASE_SHA" --base "$LEGACY_SHA" \
+  --branch release/monorepo-cutover \
+  --message "Replace deploy tree with converged monorepo" --push
+```
+
+The script proves that the result is the approved candidate tree plus the legacy `apps/`, `infra/` and `ci-cd/` from `LEGACY_SHA`, and writes the evidence file. If it cannot run on the operator machine, the equivalent manual sequence is:
 
 ```bash
 RELEASE_SHA="<paste the SHA the M3 gate approved>"

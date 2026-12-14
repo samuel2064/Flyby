@@ -1,0 +1,67 @@
+{
+  "generatedAt": "2026-12-14T08:21:48.253Z",
+  "releaseSha": "abf228ab5d9a022baafba8cd4664728a5b585817",
+  "legacyBase": "4c416fac2f87e89a19c4745574cb7262b08496a9",
+  "branch": "release/monorepo-cutover-rehearsal",
+  "commit": "98cc973b3e71596044ebf4e28caacfeddca77c66",
+  "parent": "4c416fac2f87e89a19c4745574cb7262b08496a9",
+  "carriedDirs": [
+    "apps",
+    "infra",
+    "ci-cd"
+  ],
+  "pushed": false,
+  "requiredPaths": {
+    "candidate": [
+      "packages/api/package.json",
+      "packages/web/package.json",
+      "packages/api/write-dist-cjs-package.cjs",
+      "packages/api/prisma/deploy/schema.postgres.prisma",
+      "scripts/verify-deploy-parity.mjs"
+    ],
+    "legacy": [
+      "apps/api/package.json",
+      "apps/web/package.json"
+    ]
+  },
+  "checks": [
+    {
+      "name": "the release SHA resolves to a commit",
+      "ok": true,
+      "detail": "abf228ab5d9a022baafba8cd4664728a5b585817"
+    },
+    {
+      "name": "the legacy base resolves to a commit",
+      "ok": true,
+      "detail": "4c416fac2f87e89a19c4745574cb7262b08496a9"
+    },
+    {
+      "name": "the candidate tree is byte-identical to the approved SHA",
+      "ok": true,
+      "detail": "abf228ab5d9a022baafba8cd4664728a5b585817"
+    },
+    {
+      "name": "the carried legacy directories are byte-identical to the base",
+      "ok": true,
+      "detail": "apps, infra, ci-cd from 4c416fac2f87e89a19c4745574cb7262b08496a9"
+    },
+    {
+      "name": "the candidate profile files are present",
+      "ok": true,
+      "detail": "5 paths"
+    },
+    {
+      "name": "the legacy profile files are present",
+      "ok": true,
+      "detail": "2 paths"
+    },
+    {
+      "name": "the rehearsal commit sits on the legacy base",
+      "ok": true,
+      "detail": "4c416fac2f87e89a19c4745574cb7262b08496a9"
+    }
+  ],
+  "notes": [
+    "the legacy base 4c416fac2f87e89a19c4745574cb7262b08496a9 is not the plan's pinned legacy tree 97e1700d37f04bcfa55cf57f52d1aa8e93bbe8d8; confirm that production runs the resolved base (board action: the Render deploy list) before the rehearsal"
+  ]
+}
