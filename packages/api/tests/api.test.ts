@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "./helpers/travelerRequest";
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";

@@ -18,6 +18,10 @@ export default defineConfig({
       // packages/api/.env (CI checkouts have none). Not a secret: the same
       // value is asserted literally inside tests/deploy-compat-qa.test.ts.
       ADMIN_API_KEY: "dev-admin-key-local-only",
+      // The suite posts from one address, so the per-IP report ceiling would
+      // throttle unrelated tests. The ceiling itself is covered by
+      // tests/report-abuse-ceiling.test.ts, which lowers it per test.
+      REPORT_IP_RATE_LIMIT: "100000",
     },
     coverage: {
       provider: "v8",
