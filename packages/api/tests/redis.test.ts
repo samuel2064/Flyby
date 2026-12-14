@@ -238,7 +238,9 @@ describe('redis module with real Redis (MOCK_REDIS not set)', () => {
     mockRedisInstances.length = 0
     process.env = { ...originalEnv }
     delete process.env.MOCK_REDIS
-    delete process.env.REDIS_URL
+    // REDIS_URL is now required to get a broker: without it the service
+    // stays in single instance mode instead of dialling localhost (TIR-339).
+    process.env.REDIS_URL = 'redis://127.0.0.1:6379'
   })
 
   afterEach(() => {
@@ -369,5 +371,61 @@ describe('redis module with real Redis (MOCK_REDIS not set)', () => {
     
     consoleSpy.mockRestore()
     unsubscribe()
+  })
+})
+
+describe('redis module without REDIS_URL (single instance mode)', () => {
+  const originalEnv = process.env
+
+  beforeEach(() => {
+    vi.resetModules()
+    mockRedisInstances.length = 0
+    process.env = { ...originalEnv }
+    delete process.env.MOCK_REDIS
+    delete process.env.REDIS_URL
+  })
+
+  afterEach(() => {
+    process.env = originalEnv
+  })
+
+  it('creates no broker and reports the in-memory mode', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const { redisClient, redisPub, redisSub, redisMode } = await import('../src/redis')
+
+    expect(redisClient).toBeNull()
+    expect(redisPub).toBeNull()
+    expect(redisSub).toBeNull()
+    expect(redisMode).toBe('in-memory')
+    // No broker was dialled: the old default pointed at localhost:6379, which
+    // answers nothing in a deployed environment.
+    expect(mockRedisInstances).toHaveLength(0)
+    expect(warnSpy).toHaveBeenCalled()
+
+    warnSpy.mockRestore()
+  })
+
+  it('still delivers wait-time updates to local subscribers', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const { publishWaitTime, subscribeCheckpoint } = await import('../src/redis')
+
+    const received: any[] = []
+    const unsubscribe = await subscribeCheckpoint('ck-jfk-main', (data) => received.push(data))
+
+    await publishWaitTime({
+      checkpointId: 'ck-jfk-main',
+      minutes: 11,
+      source: 'crowd',
+      reportType: 'standard',
+      reportedAt: new Date('2024-01-01T12:00:00Z'),
+    })
+
+    expect(received).toHaveLength(1)
+    expect(received[0].minutes).toBe(11)
+
+    unsubscribe()
+    warnSpy.mockRestore()
   })
 })

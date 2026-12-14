@@ -15,6 +15,7 @@ vi.mock("../src/redis", () => ({
   publishWaitTime: vi.fn().mockResolvedValue(undefined),
   subscribeCheckpoint: vi.fn().mockResolvedValue(() => {}),
   waitTimeChannel: "wait_time_updates",
+  redisMode: "redis",
 }));
 
 // Setup DB before tests and clean up after

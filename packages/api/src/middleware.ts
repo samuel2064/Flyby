@@ -1,7 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { redisClient } from "./redis";
+import * as redisModule from "./redis";
+import { resolveRedisMode } from "./redisMode";
 
 interface CacheRequest extends Request {
   cacheDuration?: string | number;
@@ -82,6 +83,13 @@ interface HealthStatus {
     database: "ok" | "error";
     redis: "ok" | "error";
   };
+  /**
+   * How wait-time updates travel right now: `redis` (broker configured and
+   * reachable), `in-memory` (no REDIS_URL, single instance mode) or `mock`.
+   * The operator needs this to tell "healthy because Redis answered" apart
+   * from "healthy because updates stay in-process".
+   */
+  redis_mode: "redis" | "in-memory" | "mock";
 }
 
 export async function healthHandler(_req: Request, res: Response): Promise<void> {
@@ -95,6 +103,10 @@ export async function healthHandler(_req: Request, res: Response): Promise<void>
       database: "error",
       redis: "error",
     },
+    // Resolved from the client itself instead of read off the redis module:
+    // tests replace that module with a test double, and the health endpoint
+    // must never fail because of it.
+    redis_mode: resolveRedisMode(Boolean(redisModule.redisClient)),
   };
 
   // Check database
@@ -108,20 +120,21 @@ export async function healthHandler(_req: Request, res: Response): Promise<void>
   }
 
   // Check Redis
-  try {
-    if (redisClient) {
+  const redisClient = redisModule.redisClient;
+  if (redisClient) {
+    try {
       await redisClient.ping();
-    } else if (process.env.MOCK_REDIS === "1") {
-      // Mock Redis is enabled - in-memory fallback is working
       result.services.redis = "ok";
+    } catch (err) {
+      console.error("Health check: redis connection failed", err);
+      result.services.redis = "error";
+      result.status = "unhealthy";
     }
-    if (result.services.redis !== "ok") {
-      result.services.redis = "ok";
-    }
-  } catch (err) {
-    console.error("Health check: redis connection failed", err);
-    result.services.redis = "error";
-    result.status = "unhealthy";
+  } else {
+    // No broker configured (REDIS_URL unset, or the mock broker): the
+    // wait-time path runs in-process and is healthy. Reporting an error here
+    // would mark a working single instance deployment unhealthy.
+    result.services.redis = "ok";
   }
 
   // If any service failed, mark degraded (not fully unhealthy unless all down)

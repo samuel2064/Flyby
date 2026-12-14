@@ -1,10 +1,27 @@
 import "dotenv/config";
 import Redis from 'ioredis'
 import { EventEmitter } from 'events'
+import { resolveRedisMode, type RedisMode } from './redisMode'
 
+/**
+ * Redis is optional. When REDIS_URL is unset the service runs in single
+ * instance mode: wait-time updates are emitted in-process, exactly like the
+ * legacy deploy tree did in production (legacy render.yaml: "Redis is
+ * intentionally omitted for the MVP; SSE pub/sub uses an in-memory Map
+ * inside the API process").
+ *
+ * The previous default (`redis://localhost:6379`) was a trap in a deployed
+ * environment: the service dialled a loopback address that answers nothing,
+ * the health check ping failed, and the API answered 503 on /api/health,
+ * which Render reports as an unhealthy deploy. Production has no REDIS_URL
+ * today, so the M4 cutover would have hit exactly that.
+ */
 function createRedisClient(_label: string) {
-  const url = process.env.REDIS_URL || 'redis://localhost:6379'
+  const url = process.env.REDIS_URL
   if (process.env.MOCK_REDIS === '1' || url === 'redis://mock') {
+    return null
+  }
+  if (!url) {
     return null
   }
   return new Redis(url, { retryStrategy: () => null, showFriendlyErrorStack: true })
@@ -13,6 +30,19 @@ function createRedisClient(_label: string) {
 const redisClient = createRedisClient('client')
 const redisPub = createRedisClient('pub')
 const redisSub = createRedisClient('sub')
+
+/**
+ * How wait-time updates travel right now. `redis` means the broker is
+ * configured and reachable, `in-memory` means the service is in single
+ * instance mode (no REDIS_URL), `mock` means the mock broker is on.
+ */
+export const redisMode: RedisMode = resolveRedisMode(Boolean(redisClient))
+
+if (redisMode === 'in-memory') {
+  console.warn(
+    '[redis] REDIS_URL is not set: wait-time updates stay in-process (single instance mode). Set REDIS_URL to share updates across instances.',
+  )
+}
 
 class MockRedis extends EventEmitter {
   publish(): Promise<number> { return Promise.resolve(0) }

@@ -23,7 +23,8 @@
  * runChecks() is unit-testable with fixtures and no live server (see
  * packages/e2e/staging-verify.test.ts).
  */
-import { writeFileSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const DEFAULT_API = process.env.STAGING_API_URL || "http://127.0.0.1:3197";
@@ -322,6 +323,9 @@ async function main() {
   const { verdict, passed, failed, skipped } = summarize(rows);
   console.log(`passed=${passed} failed=${failed} skipped=${skipped} -> ${verdict}`);
   if (config.report) {
+    // A fresh checkout has no tmp/ directory: without this the report write
+    // throws ENOENT and turns a passing gate into a non-zero exit.
+    mkdirSync(dirname(resolve(config.report)), { recursive: true });
     writeFileSync(config.report, JSON.stringify({ verdict, passed, failed, skipped, checks: rows }, null, 2));
   }
   // Set the exit code and let the event loop drain rather than calling

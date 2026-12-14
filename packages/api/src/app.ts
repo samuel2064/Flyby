@@ -103,13 +103,27 @@ app.use(securityHeaders);
 // Request timeout (30s default for non-SSE routes)
 app.use(requestTimeout(30000));
 
-// CORS: allow any origin in development; restrict in production
+// CORS: allow any origin in development; restrict in production.
+//
+// The production allowlist is read from ALLOWED_ORIGINS, and CORS_ORIGINS is
+// accepted as the legacy name so the M4 cutover keeps the allowlist the
+// production service already has instead of silently switching to
+// "allow any origin" (the legacy deploy tree used CORS_ORIGINS). In
+// production an empty allowlist denies cross-origin browser calls instead of
+// opening them: a missing variable must never widen the policy.
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+const isProduction = process.env.NODE_ENV === "production";
+if (isProduction && allowedOrigins.length === 0) {
+  console.error(
+    "[cors] Neither ALLOWED_ORIGINS nor CORS_ORIGINS is set: cross-origin browser requests are denied. Set ALLOWED_ORIGINS to the web origin, e.g. https://flyby-web.onrender.com",
+  );
+}
 const corsOptions = {
   credentials: true,
-  origin:
-    process.env.NODE_ENV === "production" && process.env.ALLOWED_ORIGINS
-      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
-      : true,
+  origin: isProduction ? allowedOrigins : true,
 };
 app.use(cors(corsOptions));
 app.use(cookieParser());
@@ -138,7 +152,10 @@ app.get("/api/version", (_req, res) => {
 
 // Commit hash endpoint for CI debugging
 app.get("/api/commit", (_req, res) => {
-  res.json({ commit: process.env.GIT_COMMIT || "unknown" });
+  // RENDER_GIT_COMMIT is injected by Render for every deploy, so the release
+  // fingerprint is available without a dashboard change; GIT_COMMIT wins when
+  // an operator sets it explicitly.
+  res.json({ commit: process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || "unknown" });
 });
 
 // Prometheus metrics endpoint
