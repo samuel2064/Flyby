@@ -15,6 +15,7 @@
  *    (45s apart), matching the existing probe cushioning.
  */
 import { chromium } from 'playwright'
+import { classifyAirportFreshnessBadge } from './airportFreshnessBadge.mjs'
 
 const BASE = process.env.LIVE_WEB_URL || 'https://flyby-web.onrender.com'
 const REQUIRE_DEPLOYED_CONTRACT = process.env.LIVE_WEB_REQUIRE_DEPLOYED_CONTRACT === 'true'
@@ -372,6 +373,32 @@ async function attempt(n) {
     // never the airport summary it is not showing.
     if (REQUIRE_DEPLOYED_CONTRACT) {
       await assertDrillPollingCycle(page, apiRequests, apiResponses, drillMountedAt)
+    }
+
+    // TIR-2123: the freshness badge must agree with the report count the page
+    // prints. QA found the detail page claiming "Waiting for first report"
+    // next to live stats. Deployed-contract check: it holds only once the
+    // bundle that carries the fix is live, so it runs on the scheduled smoke
+    // (REQUIRE_DEPLOYED_CONTRACT), not on pull requests that probe the
+    // currently deployed bundle (same rule as the TIR-2041/TIR-377 checks).
+    if (REQUIRE_DEPLOYED_CONTRACT) {
+      const statsLine = page.getByText(/Based on \d+ crowd report/i)
+      await statsLine
+        .first()
+        .waitFor({ state: 'visible', timeout: 60_000 })
+        .catch(() => {})
+      const badge = page.locator('[data-testid="airport-stats-freshness-badge"]')
+      const badgeText = (await badge.count()) > 0 ? ((await badge.first().innerText()) || '').trim() : ''
+      const statsBody = (await statsLine.count()) > 0 ? ((await statsLine.first().innerText()) || '') : ''
+      const reportMatch = statsBody.match(/Based on (\d+) crowd report/i)
+      const freshness = classifyAirportFreshnessBadge({
+        badgeText,
+        reportCount: reportMatch ? Number(reportMatch[1]) : null,
+      })
+      if (!freshness.resolved) {
+        fail(`SEA drill freshness badge contradicts the page: ${freshness.detail}`)
+      }
+      console.log(`  SEA freshness badge: ${freshness.detail}`)
     }
 
     // TIR-2041: the per-checkpoint cards - and the 4-hour history behind them

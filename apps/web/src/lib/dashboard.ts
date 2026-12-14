@@ -145,6 +145,45 @@ export function freshnessState(
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
+// TIR-2123 (prod twin of the candidate fix, PR #167): the airport badge must
+// agree with the data the page renders. The summary row is a snapshot taken
+// when the app mounted, so a report from another traveler leaves it stale -
+// the badge would claim "waiting for first report" next to the statistics the
+// page just fetched. The wait-stats payload carries its own latestReportedAt
+// and sample size, so once it has loaded the page's own data is authoritative;
+// the summary row is only used until then.
+export interface AirportFreshnessInput {
+  summaryReportedAt: string | null
+  // undefined = the wait-stats payload has not loaded yet.
+  statsReportedAt?: string | null
+  sampleSize?: number
+}
+
+export interface AirportFreshness {
+  latestReportedAt: string | null
+  hasReports: boolean
+  state: FreshnessState
+}
+
+export function airportFreshness(input: AirportFreshnessInput): AirportFreshness {
+  if (input.statsReportedAt !== undefined) {
+    const latestReportedAt = input.statsReportedAt
+    const hasReports = latestReportedAt !== null || (input.sampleSize ?? 0) > 0
+    return {
+      latestReportedAt,
+      hasReports,
+      state: freshnessState(latestReportedAt, hasReports),
+    }
+  }
+  const latestReportedAt = input.summaryReportedAt
+  const hasReports = latestReportedAt !== null
+  return {
+    latestReportedAt,
+    hasReports,
+    state: freshnessState(latestReportedAt, hasReports),
+  }
+}
+
 // TIR-2029: the dashboard used to render every tracked airport as one flat
 // card list, so an airport with no report at all looked exactly like an
 // airport with a fresh reading. The airport is now bucketed by freshness, and
