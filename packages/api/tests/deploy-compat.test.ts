@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
-import { _rateLimitStateForTests } from "../src/deployCompat";
+import { clearReportRateLimitState } from "../src/middleware";
 
 const prisma = new PrismaClient();
 
@@ -107,7 +107,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  _rateLimitStateForTests.clear();
+  clearReportRateLimitState();
   // Full isolation between tests: wipe anything belonging to our checkpoints.
   await prisma.reportFlag.deleteMany({ where: { report: { checkpointId: { in: [compCpId, fullCpId, seedCpId] } } } });
   await prisma.waitTime.deleteMany({ where: { checkpointId: { in: [compCpId, fullCpId, seedCpId] } } });
@@ -247,6 +247,31 @@ describe("POST /api/wait-times (deploy-compat)", () => {
       waitMinutes: 9,
     });
     expect(third.status).toBe(201);
+  });
+
+  it("enforces the per-IP ceiling even when the identity rotates (deploy-contract parity)", async () => {
+    const previous = process.env.REPORT_IP_RATE_LIMIT;
+    process.env.REPORT_IP_RATE_LIMIT = "1";
+    try {
+      const first = await request(app).post("/api/wait-times").set({ "X-User-Id": "cmp-ip-1" }).send({
+        airport: COMP_CODE,
+        checkpoint: "Main",
+        waitMinutes: 9,
+      });
+      expect(first.status).toBe(201);
+
+      const second = await request(app).post("/api/wait-times").set({ "X-User-Id": "cmp-ip-2" }).send({
+        airport: COMP_CODE,
+        checkpoint: "Main",
+        waitMinutes: 9,
+      });
+      expect(second.status).toBe(429);
+      expect(second.headers["retry-after"]).toBeDefined();
+      expect(second.body.errors?.[0]?.message).toContain("Too many reports from this network");
+    } finally {
+      if (previous === undefined) delete process.env.REPORT_IP_RATE_LIMIT;
+      else process.env.REPORT_IP_RATE_LIMIT = previous;
+    }
   });
 
   it("exposes the report through the compat listing with the same identity fields", async () => {

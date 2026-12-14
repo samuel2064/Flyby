@@ -121,12 +121,12 @@ describe("DELETE /api/reports/:id — authentication", () => {
 });
 
 describe("DELETE /api/reports/:id — validation and lookup", () => {
-  it("returns 400 for an invalid id format (with valid admin key)", async () => {
+  it("returns 400 for an id outside the deploy report-id charset (with valid admin key)", async () => {
     const res = await request(app)
-      .delete("/api/reports/not-a-valid-id")
+      .delete("/api/reports/not a valid id")
       .set("X-Admin-Key", ADMIN_KEY);
     expect(res.status).toBe(400);
-    expect(res.body.error).toContain("Invalid ID format");
+    expect(res.body.error).toContain("Invalid report id");
   });
 
   it("returns 404 for a well-formed id that does not exist", async () => {

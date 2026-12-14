@@ -19,6 +19,7 @@ vi.mock("../src/redis", () => ({
 let checkpointId = "";
 let airportCode = "";
 let airportId = "";
+const ADMIN_KEY = "test-admin-key-official-source";
 let testUserEmail = "test-user-wait-time@flyby.test";
 let testUserToken = "";
 let testUserId = "";
@@ -195,12 +196,26 @@ describe("POST /api/reports — comprehensive validation", () => {
     expect(res.body.data.source).toBe("crowd");
   });
 
-  it("accepts official source", async () => {
+  it("rejects source: 'official' without an admin key", async () => {
     const res = await request(app)
       .post("/api/reports")
       .send({ checkpointId: cpId, minutes: 15, source: "official", reportedAt: new Date().toISOString() });
-    expect(res.status).toBe(201);
-    expect(res.body.data.source).toBe("official");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("admin key");
+  });
+
+  it("accepts source: 'official' with a valid admin key", async () => {
+    process.env.ADMIN_API_KEY = ADMIN_KEY;
+    try {
+      const res = await request(app)
+        .post("/api/reports")
+        .set("X-Admin-Key", ADMIN_KEY)
+        .send({ checkpointId: cpId, minutes: 15, source: "official", reportedAt: new Date().toISOString() });
+      expect(res.status).toBe(201);
+      expect(res.body.data.source).toBe("official");
+    } finally {
+      delete process.env.ADMIN_API_KEY;
+    }
   });
 
 it("rejects invalid source with 400 on checkpoints endpoint", async () => {
@@ -977,13 +992,19 @@ describe("Database integration — Prisma backend", () => {
   });
 
   it("stores source correctly (official vs crowd)", async () => {
-    const resOfficial = await request(app)
-      .post("/api/reports")
-      .send({ checkpointId: cpId, minutes: 15, source: "official", reportedAt: new Date().toISOString() });
-    expect(resOfficial.status).toBe(201);
+    process.env.ADMIN_API_KEY = ADMIN_KEY;
+    try {
+      const resOfficial = await request(app)
+        .post("/api/reports")
+        .set("X-Admin-Key", ADMIN_KEY)
+        .send({ checkpointId: cpId, minutes: 15, source: "official", reportedAt: new Date().toISOString() });
+      expect(resOfficial.status).toBe(201);
 
-    const dbOfficial = await prisma.waitTime.findUnique({ where: { id: resOfficial.body.data.id } });
-    expect(dbOfficial!.source).toBe("official");
+      const dbOfficial = await prisma.waitTime.findUnique({ where: { id: resOfficial.body.data.id } });
+      expect(dbOfficial!.source).toBe("official");
+    } finally {
+      delete process.env.ADMIN_API_KEY;
+    }
 
     const resCrowd = await request(app)
       .post("/api/reports")
@@ -1062,6 +1083,22 @@ describe("Edge cases and error handling", () => {
     expect([201, 400]).toContain(res.status);
   });
 
+  it("rejects request bodies over the 32 KB cap with 413 (deploy-contract parity)", async () => {
+    const oversizedPayload = {
+      checkpointId: cpId,
+      minutes: 15,
+      reportedAt: new Date().toISOString(),
+      extraField1: "x".repeat(40000),
+    };
+
+    const res = await request(app).post("/api/reports").send(oversizedPayload);
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({
+      error: "payload_too_large",
+      message: "Request body exceeds the 32 KB limit",
+    });
+  });
+
   it("handles empty request body", async () => {
     const res = await request(app).post("/api/reports").send({});
     expect(res.status).toBe(400);
@@ -1095,7 +1132,8 @@ describe("Edge cases and error handling", () => {
       .post("/api/reports")
       .set("Content-Type", "application/json")
       .send("not valid json");
-    expect([400, 422, 500]).toContain(res.status);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "bad_request", message: "Malformed JSON body" });
   });
 
   it("handles missing Content-Type header", async () => {

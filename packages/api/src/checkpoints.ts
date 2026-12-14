@@ -11,32 +11,8 @@ import { canonicalAirportCompare } from "./airportCanonicalOrder";
 import { MIN_REPORTS_FOR_STATS } from "./waitStats";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 import { validateUUID, validateReportedAt, validateMinutes, validateLineType, validateReportType, validateSource } from "./validation";
-
-// Rate limiting for reports
-export const reportRateLimits = new Map<string, { count: number; lastReportTime: number }>();
-
-function checkRateLimit(sessionId: string): { allowed: boolean; retryAfter?: number } {
-  const now = Date.now();
-  const limitWindow = 30 * 1000; // 30 seconds
-  const record = reportRateLimits.get(sessionId);
-
-  // A new window has opened or no previous record
-  if (!record || now - record.lastReportTime > limitWindow) {
-    reportRateLimits.set(sessionId, { count: 1, lastReportTime: now });
-    return { allowed: true };
-  }
-
-  // In current window: limit is 1 per window
-  if (record.count >= 1) {
-    const retryAfter = Math.ceil((limitWindow - (now - record.lastReportTime)) / 1000);
-    return { allowed: false, retryAfter };
-  }
-
-  // Should not reach here under current config
-  record.count += 1;
-  record.lastReportTime = now;
-  return { allowed: true };
-}
+import { releaseReportLimit, reserveReportLimit } from "./middleware";
+import { adminKeyMatches, configuredAdminKey, extractAdminKey } from "./reports";
 
 interface CheckpointView {
   id: string;
@@ -998,6 +974,15 @@ export const reportWaitTime = async (req: Request, res: Response) => {
   }
   // If none provided, reportType remains "standard" and source defaults to "crowd" below
 
+  if (source === "official") {
+    const adminKey = configuredAdminKey();
+    const providedKey = extractAdminKey(req);
+    if (!adminKey || !providedKey || !adminKeyMatches(providedKey, adminKey)) {
+      res.status(403).json({ error: "Official source reports require a valid admin key" });
+      return;
+    }
+  }
+
   // Validate reportedAt
   const reportedAtValidation = validateReportedAt(reportedAtValue);
   if (!reportedAtValidation.valid) {
@@ -1006,15 +991,21 @@ export const reportWaitTime = async (req: Request, res: Response) => {
   }
 
   // Rate limiting
-  const sessionId = getSessionId(req);
-  const rateLimit = checkRateLimit(sessionId);
-  if (!rateLimit.allowed) {
-    res.status(429).json({
-      error: "Rate limit exceeded. You can only submit one report every 30 seconds.",
-      retryAfter: rateLimit.retryAfter,
-    });
+  const limit = reserveReportLimit(req, req.body ?? {}, {
+    useSessionHeader: true,
+    fallbackIdentity: getSessionId(req),
+  });
+  if (!limit.allowed) {
+    res
+      .status(429)
+      .set("Retry-After", String(limit.retryAfter))
+      .json({
+        error: "Rate limit exceeded. You can only submit one report every 30 seconds.",
+        retryAfter: limit.retryAfter,
+      });
     return;
   }
+  const reservation = limit.reservation;
 
   try {
     const checkpoint = await prisma.checkpoint.findUnique({
@@ -1023,6 +1014,7 @@ export const reportWaitTime = async (req: Request, res: Response) => {
     });
 
     if (!checkpoint) {
+      releaseReportLimit(reservation);
       res.status(404).json({ error: "Checkpoint not found" });
       return;
     }
@@ -1091,6 +1083,7 @@ export const reportWaitTime = async (req: Request, res: Response) => {
 
     res.status(201).json({ data: waitTime });
   } catch (err) {
+    releaseReportLimit(reservation);
     console.error("reportWaitTime error:", err);
     errorTotal.labels("reportWaitTime").inc();
     res.status(500).json({ error: "Database unavailable" });
@@ -1209,7 +1202,6 @@ export const streamCheckpointWaitTimes = async (req: Request, res: Response) => 
 };
 
 export { computeAccuracy, computeConsensus } from "./waitTimeUtils";
-export { checkRateLimit };
 
 // Stream all checkpoint updates via SSE (global endpoint for Home page)
 export const streamAllCheckpoints = async (req: Request, res: Response) => {

@@ -6,8 +6,10 @@ import { errorTotal } from "./metrics";
 import { publishWaitTime, subscribeCheckpoint } from "./redis";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
 import { deployNameCandidates, deploySlugify } from "./deployNames";
-import { validateReportType } from "./validation";
+import { validateReportType, validateReportId } from "./validation";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
+import { releaseReportLimit, REPORT_RATE_LIMIT_MAX_ENTRIES, clearReportRateLimitState, reserveReportLimit, type ReportLimitReservation } from "./middleware";
+import { adminKeyMatches, configuredAdminKey, extractAdminKey } from "./reports";
 
 export { deploySlugify };
 
@@ -148,6 +150,7 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
     return;
   }
   const airportCode = String(body.airport).trim().toUpperCase();
+  let reservation: ReportLimitReservation | null = null;
   try {
     const airport = await prisma.airport.findUnique({
       where: { code: airportCode },
@@ -195,15 +198,21 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       }
     }
 
-    // Same rate rule as the rest of the surface: one report per identity / 30s.
-    const limitKey = `compat:${req.get("X-User-Id") || req.ip || "anonymous"}`;
-    if (!reportWindowOk(limitKey)) {
+    // Same rate rule as the rest of the surface: one report per identity / 30s,
+    // plus the per-IP abuse ceiling.
+    const limit = reserveReportLimit(req, body);
+    if (!limit.allowed) {
+      const message =
+        limit.scope === "ip"
+          ? `Too many reports from this network; retry in ${limit.retryAfter}s`
+          : `Too many reports; retry in ${limit.retryAfter}s`;
       res
         .status(429)
-        .set("Retry-After", String(retryAfterSeconds(limitKey)))
-        .json({ errors: [{ field: "rateLimit", message: `Too many reports; retry in ${retryAfterSeconds(limitKey)}s` }] });
+        .set("Retry-After", String(limit.retryAfter))
+        .json({ errors: [{ field: "rateLimit", message }] });
       return;
     }
+    reservation = limit.reservation;
 
     const receivedAt = new Date();
     // TIR-378: explicit transaction (parity with the deploy-repo persistence
@@ -232,6 +241,7 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
             where: { id: winner.checkpointId },
             select: { name: true },
           });
+          if (reservation) releaseReportLimit(reservation);
           res.status(200).json({
             id: winner.id,
             airport: airportCode,
@@ -269,36 +279,12 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       ...(clientReportId ? { clientReportId } : {}),
     });
   } catch (err) {
+    if (reservation) releaseReportLimit(reservation);
     console.error("postWaitTimeCompat error:", err);
     errorTotal.labels("postWaitTimeCompat").inc();
     res.status(500).json({ error: "Database unavailable" });
   }
 };
-
-// --- In-process identity throttle (per-identity, 30s window) ----------------
-// Should align with the report limiter the main route uses; kept independent
-// here to make the deploy contract testable on its own.
-const compatRateLimitWindows = new Map<string, number>();
-const COMPAT_WINDOW_MS = 30_000;
-const COMPAT_MAX_WINDOWS = 1000;
-
-function reportWindowOk(key: string): boolean {
-  const now = Date.now();
-  if (compatRateLimitWindows.size > COMPAT_MAX_WINDOWS) {
-    for (const [k, ts] of compatRateLimitWindows) {
-      if (now - ts >= COMPAT_WINDOW_MS) compatRateLimitWindows.delete(k);
-    }
-  }
-  const last = compatRateLimitWindows.get(key) ?? 0;
-  if (now - last < COMPAT_WINDOW_MS) return false;
-  compatRateLimitWindows.set(key, now);
-  return true;
-}
-
-function retryAfterSeconds(key: string): number {
-  const last = compatRateLimitWindows.get(key) ?? 0;
-  return Math.max(1, Math.round((COMPAT_WINDOW_MS - (Date.now() - last)) / 1000));
-}
 
 // --- GET /api/events (+ /api/wait-times/stream, /api/sse aliases) -----------
 // Deploy-shaped SSE: connected frame first, then per report
@@ -390,8 +376,8 @@ export async function resolveCompatCheckpointId(
     return { kind: "resolved", id: checkpoint.id };
   }
 
-export { COMPAT_MAX_WINDOWS as _rateWindowCapForTests };
-export { compatRateLimitWindows as _rateLimitStateForTests };
+export { REPORT_RATE_LIMIT_MAX_ENTRIES as _rateWindowCapForTests };
+export { clearReportRateLimitState as _clearRateLimitStateForTests };
 
 // Bare /api/airports in the deploy contract is the FULL list (51 rows, flat
 // shape {id:'apt-...'}). The monorepo's /api/airports has always been a
@@ -1148,28 +1134,20 @@ export const compatTriggerNotification = (req: Request, res: Response) => {
 // --- admin moderation ---------------------------------------------------------
 // Admin gate mirrors the deploy repo's contract (TIR-299-style): X-Admin-Key or
 // Authorization: Bearer with ADMIN_API_KEY; 503 fail-closed when unset.
-const ADMIN_KEY = process.env.ADMIN_API_KEY;
-
 function requireCompatAdmin(req: Request, res: Response): boolean {
-  if (!ADMIN_KEY) {
+  const adminKey = configuredAdminKey();
+  if (!adminKey) {
     res.status(503).json({ error: "Moderation is disabled: ADMIN_API_KEY not configured" });
     return false;
   }
-  const offered = req.get("X-Admin-Key") ?? (req.get("Authorization") ?? "").replace(/^Bearer /, "");
-  if (!offered) {
-    res.status(401).json({ error: "Invalid or missing admin key" });
-    return false;
-  }
-  const a = crypto.createHash("sha256").update(offered).digest();
-  const b = crypto.createHash("sha256").update(ADMIN_KEY).digest();
-  if (!crypto.timingSafeEqual(a, b)) {
+  const providedKey = extractAdminKey(req);
+  if (!providedKey || !adminKeyMatches(providedKey, adminKey)) {
     res.status(401).json({ error: "Invalid or missing admin key" });
     return false;
   }
   return true;
 }
 
-const COMPAT_REPORT_ID_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|rpt_\w+)$/i;
 const COMPAT_MOD_STATUSES = new Set(["flagged", "hidden", "none"]);
 
 export const compatModerationQueue = async (req: Request, res: Response) => {
@@ -1222,27 +1200,28 @@ export const compatModerationQueue = async (req: Request, res: Response) => {
 export const compatModerationAction = async (req: Request, res: Response, newStatus: "hidden" | "none") => {
   if (!requireCompatAdmin(req, res)) return;
   const id = req.params.id as string;
-  if (typeof id !== "string" || !COMPAT_REPORT_ID_RE.test(id)) {
+  const idValidation = validateReportId(id);
+  if (!idValidation.valid) {
     res.status(400).json({ error: "Invalid report id" });
     return;
   }
   try {
-    const row = await prisma.waitTime.findUnique({ where: { id }, include: { checkpoint: { select: { name: true, airport: { select: { code: true } } } } } });
+    const row = await prisma.waitTime.findUnique({ where: { id: idValidation.id }, include: { checkpoint: { select: { name: true, airport: { select: { code: true } } } } } });
     if (!row) {
       res.status(404).json({ error: "Report not found" });
       return;
     }
     if (newStatus === "hidden") {
-      await prisma.waitTime.update({ where: { id }, data: { flagCount: 3 } });
+      await prisma.waitTime.update({ where: { id: idValidation.id }, data: { flagCount: 3 } });
       invalidateWaitStatsCaches();
     } else {
       await prisma.$transaction([
-        prisma.reportFlag.deleteMany({ where: { reportId: id } }),
-        prisma.waitTime.update({ where: { id }, data: { flagCount: 0 } }),
+        prisma.reportFlag.deleteMany({ where: { reportId: idValidation.id } }),
+        prisma.waitTime.update({ where: { id: idValidation.id }, data: { flagCount: 0 } }),
       ]);
       invalidateWaitStatsCaches();
     }
-    const refreshed = await prisma.waitTime.findUnique({ where: { id }, include: { checkpoint: { select: { name: true, airport: { select: { code: true } } } }, flags: true } });
+    const refreshed = await prisma.waitTime.findUnique({ where: { id: idValidation.id }, include: { checkpoint: { select: { name: true, airport: { select: { code: true } } } }, flags: true } });
     res.json({
       id: refreshed!.id,
       airport: refreshed!.checkpoint.airport.code,

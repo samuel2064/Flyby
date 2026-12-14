@@ -1,8 +1,9 @@
 import request from "supertest";
-import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
+import { clearReportRateLimitState } from "../src/middleware";
 
 const prisma = new PrismaClient();
 
@@ -26,6 +27,10 @@ describe("POST /api/reports — rate limits", () => {
 
   afterAll(async () => {
     await prisma.$disconnect();
+  });
+
+  beforeEach(() => {
+    clearReportRateLimitState();
   });
 
   it("allows a first report without a session ID", async () => {
@@ -95,5 +100,50 @@ describe("POST /api/reports — rate limits", () => {
       .set("X-Session-Id", sessionId)
       .send({ checkpointId: cpId, minutes: 10, source: "crowd", reportedAt: new Date().toISOString() });
     expect(res2.status).toBe(429);
+  });
+
+  it("keeps the per-IP ceiling even when the identity rotates", async () => {
+    const previous = process.env.REPORT_IP_RATE_LIMIT;
+    process.env.REPORT_IP_RATE_LIMIT = "1";
+    try {
+      const checkpoints = await request(app).get("/api/checkpoints");
+      const cpId = checkpoints.body.data[0].id;
+
+      const first = await request(app)
+        .post("/api/reports")
+        .set("X-Session-Id", "ip-ceiling-a-" + Date.now())
+        .send({ checkpointId: cpId, minutes: 10, source: "crowd", reportedAt: new Date().toISOString() });
+      expect(first.status).toBe(201);
+
+      const second = await request(app)
+        .post("/api/reports")
+        .set("X-Session-Id", "ip-ceiling-b-" + Date.now())
+        .send({ checkpointId: cpId, minutes: 11, source: "crowd", reportedAt: new Date().toISOString() });
+      expect(second.status).toBe(429);
+      expect(second.headers["retry-after"]).toBeDefined();
+      expect(typeof second.body.retryAfter).toBe("number");
+    } finally {
+      if (previous === undefined) delete process.env.REPORT_IP_RATE_LIMIT;
+      else process.env.REPORT_IP_RATE_LIMIT = previous;
+    }
+  });
+
+  it("shares one report window across the native and deploy-compat write routes", async () => {
+    const checkpoints = await request(app).get("/api/checkpoints");
+    const cpId = checkpoints.body.data[0].id;
+    const airportCode = checkpoints.body.data[0].airportCode;
+    const identity = "shared-window-" + Date.now();
+
+    const compat = await request(app)
+      .post("/api/wait-times")
+      .set("X-User-Id", identity)
+      .send({ airport: airportCode, checkpoint: checkpoints.body.data[0].name, waitMinutes: 12 });
+    expect(compat.status).toBe(201);
+
+    const native = await request(app)
+      .post("/api/reports")
+      .set("X-User-Id", identity)
+      .send({ checkpointId: cpId, minutes: 12, source: "crowd", reportedAt: new Date().toISOString() });
+    expect(native.status).toBe(429);
   });
 });

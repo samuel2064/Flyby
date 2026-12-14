@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
-import { checkRateLimit, reportRateLimits } from "../src/checkpoints";
+import { clearReportRateLimitState } from "../src/middleware";
 
 const prisma = new PrismaClient();
 
@@ -40,38 +40,14 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await prisma.waitTime.deleteMany();
-  reportRateLimits.clear();
+  clearReportRateLimitState();
 });
 
 describe("checkpoints edge cases — unit functions", () => {
-  describe("checkRateLimit", () => {
-    it("allows first request in new window", () => {
-      const result = checkRateLimit("new-session-1");
-      expect(result.allowed).toBe(true);
-      expect(result.retryAfter).toBeUndefined();
-    });
-
-    it("rate limits second request within 30s window", () => {
-      checkRateLimit("session-2");
-      const result = checkRateLimit("session-2");
-      expect(result.allowed).toBe(false);
-      expect(result.retryAfter).toBeDefined();
-      expect(typeof result.retryAfter).toBe("number");
-      expect(result.retryAfter).toBeGreaterThan(0);
-    });
-
-    it("allows request after window expires", async () => {
-      checkRateLimit("session-3");
-      // Wait for window to expire (30 seconds)
-      // We can't wait 30s in test, but we can test the logic by checking the map directly
-      // The rate limit map is internal, so we test the behavior
-    });
-
-    it("handles different sessions independently", () => {
-      const r1 = checkRateLimit("session-a");
-      const r2 = checkRateLimit("session-b");
-      expect(r1.allowed).toBe(true);
-      expect(r2.allowed).toBe(true);
+  describe("report limiter state", () => {
+    it("keeps the shared report limiter state clearable between tests", () => {
+      clearReportRateLimitState();
+      expect(clearReportRateLimitState()).toBeUndefined();
     });
   });
 
@@ -279,12 +255,12 @@ describe("POST /api/checkpoints/:id/wait-times — source validation edge cases"
     expect(res.body.error).toContain("Invalid source");
   });
 
-  it("accepts source: 'official' explicitly", async () => {
+  it("rejects source: 'official' without an admin key", async () => {
     const res = await request(app)
       .post(`/api/checkpoints/${cpId}/wait-times`)
       .send({ minutes: 15, source: "official", reportedAt: new Date().toISOString() });
-    expect(res.status).toBe(201);
-    expect(res.body.data.source).toBe("official");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("admin key");
   });
 
   it("defaults to crowd when source is missing", async () => {

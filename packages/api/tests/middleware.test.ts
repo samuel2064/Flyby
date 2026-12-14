@@ -109,6 +109,20 @@ describe("requestLogger", () => {
     expect(logEntry.session_id).toBe("[REDACTED]");
   });
 
+  it("redacts the user-id and admin-key headers", () => {
+    process.env.NODE_ENV = "development";
+    req.headers!["x-user-id"] = "traveler-123";
+    req.headers!["x-admin-key"] = "admin-secret";
+    requestLogger(req as Request, res as Response, next);
+    res.emit("finish");
+
+    const logEntry = JSON.parse(consoleSpy.mock.calls[0][0]);
+    expect(logEntry.headers["x-user-id"]).toBe("[REDACTED]");
+    expect(logEntry.headers["x-admin-key"]).toBe("[REDACTED]");
+    expect(JSON.stringify(logEntry)).not.toContain("traveler-123");
+    expect(JSON.stringify(logEntry)).not.toContain("admin-secret");
+  });
+
   it("skips /health requests", () => {
     req.path = "/health";
     requestLogger(req as Request, res as Response, next);
@@ -230,6 +244,25 @@ describe("errorHandler", () => {
     expect(body.error.message).toBe("Internal server error");
     expect(body.error.path).toBe("/api/test");
     expect(body.error).toHaveProperty("timestamp");
+  });
+
+  it("returns the deploy-contract 400 for a malformed JSON body", () => {
+    const err = Object.assign(new SyntaxError("Unexpected token"), { type: "entity.parse.failed" });
+    errorHandler(err, req as Request, res as Response, next);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0]).toEqual({ error: "bad_request", message: "Malformed JSON body" });
+  });
+
+  it("returns the deploy-contract 413 for a body over the 32 KB cap", () => {
+    const err = Object.assign(new Error("request entity too large"), { type: "entity.too.large" });
+    errorHandler(err, req as Request, res as Response, next);
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json.mock.calls[0][0]).toEqual({
+      error: "payload_too_large",
+      message: "Request body exceeds the 32 KB limit",
+    });
   });
 
   it("returns 400 for ValidationError", () => {

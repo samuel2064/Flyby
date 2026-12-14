@@ -12,10 +12,11 @@
  * predicate only (used when prod is unreachable). It is NOT the M3 byte-match
  * gate; the report verdict says so explicitly.
  */
-import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 
 const args = process.argv.slice(2);
 const arg = (flag, dflt) => {
@@ -77,6 +78,22 @@ const CORPUS = [
   { label: "moderation hide/clear need keys", method: "POST", path: "/api/moderation/reports/rpt_contract/hide", expectStatus: [400, 401, 503] },
   { label: "report flagging canonical contract", method: "POST", path: "/api/reports/not-a-real-row/flag", body: { reason: "inaccurate" }, expectStatus: [400, 404, 503] },
   { label: "admin delete no key behavior", method: "DELETE", path: "/api/reports/rpt_contract-probe", expectStatus: [401, 503] },
+  {
+    label: "oversized request body -> 413 payload_too_large",
+    method: "POST",
+    path: "/api/wait-times/report",
+    body: { airport: "JFK", checkpoint: "Main", waitMinutes: 10, padding: "x".repeat(40000) },
+    expectStatus: 413,
+    contract: (j) => j?.error === "payload_too_large",
+  },
+  {
+    label: "malformed JSON body -> 400 bad_request",
+    method: "POST",
+    path: "/api/wait-times/report",
+    rawBody: '{"airport": "JFK", "waitMinutes":',
+    expectStatus: 400,
+    contract: (j) => j?.error === "bad_request",
+  },
   // --- M3-plan additions: alias surface + SSE connect frame (all read-only) ---
   { label: "vapid public key shape", method: "GET", path: "/api/vapid-public-key", expectStatus: 200, contract: (j) => typeof j?.publicKey === "string" && j.publicKey.length > 0 },
   { label: "prefs singleton get", method: "GET", path: "/api/preferences", expectStatus: 200, contract: (j) => j !== null && typeof j === "object" && !Array.isArray(j) },
@@ -115,6 +132,20 @@ function normalize(value) {
 }
 
 function fetchOne(base, probe) {
+  const payload = probe.body !== undefined ? JSON.stringify(probe.body) : probe.rawBody;
+  // Windows caps a process command line at 32 KB, and the body-size probe is
+  // deliberately bigger than that: send it from a temp file instead of argv.
+  let payloadArgs = [];
+  let tempFile = "";
+  if (payload !== undefined) {
+    if (payload.length > 8000) {
+      tempFile = join(tmpdir(), `contract-compare-body-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+      writeFileSync(tempFile, payload);
+      payloadArgs = ["-H", "Content-Type: application/json", "--data-binary", `@${tempFile}`];
+    } else {
+      payloadArgs = ["-H", "Content-Type: application/json", "-d", payload];
+    }
+  }
   const args = [
     "-s",
     "-o",
@@ -125,20 +156,25 @@ function fetchOne(base, probe) {
     "60",
     "-X",
     probe.method,
-    ...(probe.body !== undefined ? ["-H", "Content-Type: application/json", "-d", JSON.stringify(probe.body)] : []),
+    ...payloadArgs,
+    ...(probe.headers ?? []).flatMap(([name, value]) => ["-H", `${name}: ${value}`]),
     new URL(probe.path, base).toString(),
   ];
-  const stdout = execFileSync("curl.exe", args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
-  const m = stdout.match(/\n(\d{3})$/);
-  const status = m ? parseInt(m[1], 10) : 0;
-  const text = m ? stdout.slice(0, m.index) : stdout;
-  let json = null;
   try {
-    json = JSON.parse(text);
-  } catch {
-    json = null;
+    const stdout = execFileSync("curl.exe", args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+    const m = stdout.match(/\n(\d{3})$/);
+    const status = m ? parseInt(m[1], 10) : 0;
+    const text = m ? stdout.slice(0, m.index) : stdout;
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    return { status, json, text };
+  } finally {
+    if (tempFile) rmSync(tempFile, { force: true });
   }
-  return { status, json, text };
 }
 
 // SSE probes can't use plain fetch-and-parse: the connection stays open, and

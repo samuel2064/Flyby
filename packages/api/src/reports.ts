@@ -8,14 +8,14 @@ import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 
 // Admin key for the report-delete endpoint. Read per request (not at module
 // load) so tests and runtime config changes can toggle it without a restart.
-function configuredAdminKey(): string | null {
+export function configuredAdminKey(): string | null {
   const key = process.env.ADMIN_API_KEY;
   return typeof key === "string" && key.length > 0 ? key : null;
 }
 
 // Constant-time comparison over sha256 digests so key length does not leak
 // through timingSafeEqual's throw-on-length-mismatch behavior.
-function adminKeyMatches(provided: string, expected: string): boolean {
+export function adminKeyMatches(provided: string, expected: string): boolean {
   const providedHash = crypto.createHash("sha256").update(provided).digest();
   const expectedHash = crypto.createHash("sha256").update(expected).digest();
   return crypto.timingSafeEqual(providedHash, expectedHash);
@@ -23,7 +23,7 @@ function adminKeyMatches(provided: string, expected: string): boolean {
 
 // Extract the admin key from either the canonical X-Admin-Key header or an
 // Authorization: Bearer <key> header (so plain curl and API clients both work).
-function extractAdminKey(req: Request): string | null {
+export function extractAdminKey(req: Request): string | null {
   const xAdminKey = req.headers["x-admin-key"];
   if (typeof xAdminKey === "string" && xAdminKey.length > 0) {
     return xAdminKey;

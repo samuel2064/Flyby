@@ -17,6 +17,8 @@ const SENSITIVE_HEADERS = new Set([
   "authorization",
   "cookie",
   "x-session-id",
+  "x-user-id",
+  "x-admin-key",
   "set-cookie",
 ]);
 
@@ -152,6 +154,16 @@ export async function healthHandler(_req: Request, res: Response): Promise<void>
 
 /** Express error handler that normalizes error responses */
 export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
+  const bodyParserError = err as Error & { type?: string };
+  if (bodyParserError.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    res.status(400).json({ error: "bad_request", message: "Malformed JSON body" });
+    return;
+  }
+  if (bodyParserError.type === "entity.too.large") {
+    res.status(413).json({ error: "payload_too_large", message: "Request body exceeds the 32 KB limit" });
+    return;
+  }
+
   // Log error details in development
   if (process.env.NODE_ENV !== "production") {
     console.error("Unhandled error:", err);
@@ -243,6 +255,113 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
       path: req.path,
     },
   });
+}
+
+export const REPORT_RATE_LIMIT_MS = 30_000;
+export const REPORT_RATE_LIMIT_MAX_ENTRIES = 1000;
+export const DEFAULT_REPORT_IP_RATE_LIMIT = 100;
+
+export const reportRateLimitWindows = new Map<string, number>();
+export const reportIpCounts = new Map<string, { count: number; windowStart: number }>();
+
+export interface ReportLimitReservation {
+  limitKey: string;
+  ipKey: string;
+  acceptedAt: number;
+  ipWindowStart: number;
+}
+
+export type ReportLimitDecision =
+  | { allowed: true; reservation: ReportLimitReservation }
+  | { allowed: false; retryAfter: number; scope: "identity" | "ip" };
+
+export interface ReportLimitOptions {
+  useSessionHeader?: boolean;
+  fallbackIdentity?: string | null;
+}
+
+export function configuredReportIpLimit(): number {
+  const configured = Number(process.env.REPORT_IP_RATE_LIMIT);
+  if (Number.isFinite(configured) && configured > 0) return Math.floor(configured);
+  if (process.env.NODE_ENV === "test") return 10_000;
+  return DEFAULT_REPORT_IP_RATE_LIMIT;
+}
+
+export function reportLimitKey(
+  req: Request,
+  body: Record<string, unknown>,
+  options: ReportLimitOptions = {},
+): string {
+  const bodyUserId = typeof body.userId === "string" && body.userId.length > 0 ? body.userId : "";
+  const bodyReporter = typeof body.reporter === "string" && body.reporter.length > 0 ? body.reporter : "";
+  const sessionHeader = options.useSessionHeader ? req.get("X-Session-Id") || "" : "";
+  const identity =
+    req.get("X-User-Id") ||
+    bodyUserId ||
+    bodyReporter ||
+    sessionHeader ||
+    (options.fallbackIdentity ?? null);
+  const ip = req.ip || "unknown";
+  return identity ? `ip:${ip}|user:${identity}` : `ip:${ip}`;
+}
+
+export function reserveReportLimit(
+  req: Request,
+  body: Record<string, unknown>,
+  options: ReportLimitOptions = {},
+): ReportLimitDecision {
+  const now = Date.now();
+  if (reportRateLimitWindows.size > REPORT_RATE_LIMIT_MAX_ENTRIES) {
+    for (const [key, ts] of reportRateLimitWindows) {
+      if (now - ts >= REPORT_RATE_LIMIT_MS) reportRateLimitWindows.delete(key);
+    }
+  }
+  if (reportIpCounts.size > REPORT_RATE_LIMIT_MAX_ENTRIES) {
+    for (const [key, entry] of reportIpCounts) {
+      if (now - entry.windowStart >= REPORT_RATE_LIMIT_MS) reportIpCounts.delete(key);
+    }
+  }
+
+  const limitKey = reportLimitKey(req, body, options);
+  const lastAcceptedAt = reportRateLimitWindows.get(limitKey) ?? 0;
+  if (now - lastAcceptedAt < REPORT_RATE_LIMIT_MS) {
+    const retryAfter = Math.max(1, Math.ceil((lastAcceptedAt + REPORT_RATE_LIMIT_MS - now) / 1000));
+    return { allowed: false, retryAfter, scope: "identity" };
+  }
+
+  const ipKey = req.ip || "unknown";
+  let ipEntry = reportIpCounts.get(ipKey);
+  if (!ipEntry || now - ipEntry.windowStart >= REPORT_RATE_LIMIT_MS) {
+    ipEntry = { count: 0, windowStart: now };
+    reportIpCounts.set(ipKey, ipEntry);
+  }
+  ipEntry.count += 1;
+  if (ipEntry.count > configuredReportIpLimit()) {
+    const retryAfter = Math.max(1, Math.ceil((ipEntry.windowStart + REPORT_RATE_LIMIT_MS - now) / 1000));
+    return { allowed: false, retryAfter, scope: "ip" };
+  }
+
+  reportRateLimitWindows.set(limitKey, now);
+  return {
+    allowed: true,
+    reservation: { limitKey, ipKey, acceptedAt: now, ipWindowStart: ipEntry.windowStart },
+  };
+}
+
+export function releaseReportLimit(reservation: ReportLimitReservation): void {
+  const lastAcceptedAt = reportRateLimitWindows.get(reservation.limitKey);
+  if (lastAcceptedAt === reservation.acceptedAt) {
+    reportRateLimitWindows.delete(reservation.limitKey);
+  }
+  const ipEntry = reportIpCounts.get(reservation.ipKey);
+  if (ipEntry && ipEntry.windowStart === reservation.ipWindowStart && ipEntry.count > 0) {
+    ipEntry.count -= 1;
+  }
+}
+
+export function clearReportRateLimitState(): void {
+  reportRateLimitWindows.clear();
+  reportIpCounts.clear();
 }
 
 /* ------------------------------------------------------------------ */

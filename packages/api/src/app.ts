@@ -85,6 +85,8 @@ function sessionMiddleware(req: Request, _res: Response, next: NextFunction) {
 
 const app = express();
 
+app.set("trust proxy", true);
+
 // Every handler registered from here on (native, compat, late mounts) is
 // promise-safe: sync throws and rejected promises reach errorHandler instead
 // of hanging the request (Express 4 does not do this natively).
@@ -128,7 +130,7 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.use(cookieParser());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '32kb' }));
 app.use(sessionMiddleware);
 
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false });

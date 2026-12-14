@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
-import { _rateLimitStateForTests } from "../src/deployCompat";
+import { clearReportRateLimitState } from "../src/middleware";
 
 const prisma = new PrismaClient();
 
@@ -69,7 +69,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  _rateLimitStateForTests.clear();
+  clearReportRateLimitState();
 });
 
 describe("compat VAPID aliases", () => {

@@ -18,15 +18,15 @@ function validateUUID(value: unknown): { valid: true; id: string } | { valid: fa
 // verbatim into wait_times.id. The deploy id space is what the deploy server
 // accepts (REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/), so the flag/delete
 // routes accept it too; everything else stays invalid.
-const REPORT_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|c[a-z0-9]{24}|rpt_\w+)$/i;
+const REPORT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function validateReportId(value: unknown): { valid: true; id: string } | { valid: false; error: string } {
   if (typeof value !== "string" || value.trim().length === 0) {
-    return { valid: false, error: "Invalid or missing ID" };
+    return { valid: false, error: "Invalid report id" };
   }
   const v = value.trim();
   if (!REPORT_ID_RE.test(v)) {
-    return { valid: false, error: "Invalid ID format" };
+    return { valid: false, error: "Invalid report id" };
   }
   return { valid: true, id: v };
 }
