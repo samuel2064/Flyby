@@ -25,7 +25,13 @@
 #
 # HOW TO USE (board / DevOps lane)
 #   1. Render -> New -> Blueprint -> repository `samuel2064/Flyby`, branch
+#      `release/monorepo-cutover-v2` - the FROZEN release branch, not
 #      `monorepo-candidate`.
+#      A Blueprint import deploys the branch head at import time, and
+#      `monorepo-candidate` keeps receiving merges while the board works, so
+#      importing it would deploy a tree nobody gated. The frozen branch is
+#      pinned to the approved release SHA recorded in the plan document on
+#      TIR-339; verify the deployed commit against that SHA before QA starts.
 #   2. Use this file: `render.staging-v2.yaml`.
 #   3. Render creates the two services. Fill the `sync: false` values in the
 #      dashboard - copy `DATABASE_URL` and `REDIS_URL` from the live
@@ -39,8 +45,9 @@
 #        deployed staging build still answers `{"data":[]}` (pre-PR-174
 #        case-sensitive search), so this is the proof that the new build is
 #        live.
-#      - GET /manifest.json -> the four-icon `#0f3a66` contract, not the old
-#        two-SVG-icon `#0ea5e9` one.
+#      - GET /manifest.webmanifest (the PWA-generated file; /manifest.json
+#        carries the same contract) -> the four-icon `#0f3a66` contract, not
+#        the old two-SVG-icon `#0ea5e9` one.
 #
 # Production (`flyby-api`, `flyby-web`) is deliberately NOT in this file. The
 # M4 cutover flips the production services only after the QA harness, the
@@ -58,7 +65,8 @@ services:
     rootDir: packages/api
     region: oregon # same region as the existing staging Postgres
     # No per-service `branch:` - the service deploys from the branch the
-    # Blueprint was imported from (`monorepo-candidate`).
+    # Blueprint was imported from (`release/monorepo-cutover-v2`, the frozen
+    # release branch - see the HOW TO USE block above).
     # --include=dev: NODE_ENV=production would otherwise make npm skip
     # devDependencies, which carry prisma/tsx/tsc needed by these commands.
     # `npm run build` (not a bare `npx tsc`): the package is ESM while tsc
