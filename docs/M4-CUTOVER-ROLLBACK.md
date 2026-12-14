@@ -189,17 +189,20 @@ Prepare a disposable rehearsal branch from the legacy `main` tree that contains 
 - The approved candidate `packages/api`, `packages/web`, `scripts`, and required build files for the candidate profile.
 - No production service or production database is changed by this preparation.
 
-Create the dual-tree rehearsal commit in a dedicated clean worktree:
+Create the dual-tree rehearsal commit in a dedicated clean worktree. `RELEASE_SHA` is the SHA the M3 gate approved - never `origin/monorepo-candidate`, because that branch moves and a green gate for one SHA never approves another SHA implicitly:
 
 ```bash
+RELEASE_SHA="<paste the SHA the M3 gate approved>"
 git fetch origin
 git switch -c release/monorepo-cutover-rehearsal origin/main
 git rm -rf .
-git archive origin/monorepo-candidate | tar -x
-git checkout origin/main -- apps
+git archive "$RELEASE_SHA" | tar -x
+git checkout origin/main -- apps infra ci-cd
 git add -A
 git commit -m "Prepare dual-tree cutover rehearsal"
 ```
+
+`infra/` and `ci-cd/` are carried forward for the same reason as `apps/`: `infra/` is the Terraform that describes the live Render services (API, web, Postgres) and `ci-cd/` is the older AWS pipeline stack. Dropping them would leave the running services without a source of truth in the repository.
 
 Before deploying the rehearsal commit, verify both profiles exist:
 
@@ -255,14 +258,15 @@ Any newer candidate SHA requires a fresh verification pass and a new approval. A
 
 ### 8.1 Tree-replacement commit
 
-On `main`, replace the tree with the approved candidate snapshot while retaining `apps/` for the rollback window. Use a dedicated clean worktree and preserve `apps/` exactly from the pre-cutover `main` commit:
+On `main`, replace the tree with the approved candidate snapshot while retaining `apps/` for the rollback window. Use a dedicated clean worktree and preserve `apps/` exactly from the pre-cutover `main` commit. `RELEASE_SHA` is the SHA the M3 gate approved - a moving branch is not an approval:
 
 ```bash
+RELEASE_SHA="<paste the SHA the M3 gate approved>"
 git fetch origin
 git switch -c release/monorepo-cutover origin/main
 git rm -rf .
-git archive 758212a8e2a043c09d5e2a651bbd56f494f246d6 | tar -x
-git checkout origin/main -- apps
+git archive "$RELEASE_SHA" | tar -x
+git checkout origin/main -- apps infra ci-cd
 git add -A
 git commit -m "Replace deploy tree with converged monorepo"
 ```
@@ -278,6 +282,9 @@ test -f packages/web/package.json
 test -f packages/api/write-dist-cjs-package.cjs
 test -f packages/api/src/migration/runVerifyDeployParity.ts
 test -f scripts/verify-deploy-parity.mjs
+test -f infra/main.tf
+test -f infra/env/production.tfvars
+test -f ci-cd/main.tf
 npm ci
 npm run lint
 npm run build
@@ -285,6 +292,8 @@ npm test
 ```
 
 The `packages/` content must come from the approved candidate SHA, not from an older `main` copy.
+
+The `infra/` Terraform still describes the legacy topology (`apps/api`, `apps/web`, root directory `apps/`). The cutover commit carries it forward unchanged so the live services keep a source of truth, and it is updated to the monorepo paths (`packages/api`, `packages/web`) in a follow-up commit. Do not change infrastructure definitions in the same commit as the tree swap.
 
 ### 8.2 Final data delta
 
@@ -406,3 +415,23 @@ Keep `apps/` and the legacy release for 48 hours after a successful cutover. Aft
 - [ ] Production final-delta and row-level parity reports show zero differences.
 - [ ] 30-minute production watch attached.
 - [ ] `apps/` removal deferred until the 48-hour window closes.
+
+## 11. Rehearsal record - tree replacement and revert (2026-12-14)
+
+The git mechanics of the cutover and of the rollback were rehearsed locally, in a throwaway worktree, against legacy `main` `255a59b` and the approved candidate SHA. No service, dashboard or database was touched.
+
+Forward (tree replacement):
+
+- `git rm -rf .` + `git archive "$RELEASE_SHA" | tar -x` + `git checkout origin/main -- apps infra ci-cd` + commit: **1 second**, 429 files changed, 75,461 insertions, 4,952 deletions.
+- `git diff --summary` reported **0 mode changes**, so `git archive` preserves the executable bits and the extracted tree matches the approved SHA.
+- The verification list in section 8.1 passes, including `infra/main.tf`, `infra/env/production.tfvars` and `ci-cd/main.tf`.
+- Entries the replacement drops from `main`: `.devcontainer`, `.gitattributes`, `DEVELOPMENT.md`, `DEVOPS_STATUS_UPDATE.md`, `RENDER_DEPLOY.md`, `TASK_UPDATE.md`, `data/`, `devops_task_complete.txt`, `placeholder_repo/`, `write-endpoint-fallback.md`. All of them are documentation, developer conveniences, or the legacy hand-maintained airport catalog (`data/airports.json`) that the seeded catalog replaced - none of them is a live service definition.
+
+Backward (rollback):
+
+- `git revert --no-edit <cutover commit>`: **under 1 second**.
+- `git diff --exit-code origin/main..HEAD` is clean afterwards: the revert restores the legacy tree byte-for-byte, including `apps/`, `infra/` and `ci-cd/`.
+
+An earlier rehearsal of the same procedure without `infra ci-cd` dropped `infra/` and `ci-cd/` from the repository while the services they describe stayed live. The commands above were corrected for that reason.
+
+What this rehearsal does not cover: the part that needs the Render dashboard - switching the service root directory, build, pre-deploy, start and publish commands between the candidate and legacy profiles, and the cold-start time of a free-tier redeploy. That is Phase 4's timed rehearsal with the board, and it is still open.
