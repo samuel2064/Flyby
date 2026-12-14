@@ -20,6 +20,7 @@ export default defineConfig({
       "render-blueprint-v2.test.ts",
       "staging-verify.test.ts",
       "live-web-smoke.test.ts",
+      "cutover-rehearsal-tree.test.ts",
     ],
   },
 });
