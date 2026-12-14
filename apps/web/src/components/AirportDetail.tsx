@@ -208,7 +208,9 @@ export function AirportDetail({ summary, onBack, onReportWaitTime }: AirportDeta
       <p className="mt-1 text-xs text-slate-500">
         {freshness.latestReportedAt
           ? `${formatObservationTime(freshness.latestReportedAt)} · ${formatAge(freshness.latestReportedAt)}.`
-          : 'No traveler reports for this airport yet.'}
+          : freshness.hasReports
+            ? 'Report times unavailable.'
+            : 'No traveler reports for this airport yet.'}
         <span className="ml-2 inline-flex align-middle">
           <FreshnessBadge
             state={freshness.state}
