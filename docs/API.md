@@ -215,10 +215,16 @@ Get aggregated wait-time statistics for a checkpoint over a time window.
   - `checkpointId`, `airportCode`, `airportName`, `code`, `name`, `terminal`
   - `windowHours`: the look-back window used
   - `count`: number of reports in the window (0 if none)
-  - `min`, `max`, `avg`, `median`, `p90`: wait-time stats (null when count is 0)
-  - `byReportType`: array of `{ reportType, count, avg }` sorted by count desc
-  - `byHourOfDay`: array of `{ hour, count, avg }` (local airport timezone) sorted by hour asc
-  - `trend`: `{ firstHalfAvg, secondHalfAvg, delta }` or null when fewer than 2 reports
+  - `min`, `max`: the raw observations (always present when there are reports)
+  - `avg`, `median`, `p90`: wait-time statistics, null below the 5-report minimum
+  - `byReportType`: array of `{ reportType, count, avg }` sorted by count desc; `avg` is null for a type with fewer than 5 reports
+  - `byHourOfDay`: array of `{ hour, count, avg }` (local airport timezone) sorted by hour asc; `avg` is null for an hour with fewer than 5 reports
+  - `trend`: `{ firstHalfAvg, secondHalfAvg, delta }` or null below the 5-report minimum
+
+  The 5-report minimum (`MIN_REPORTS_FOR_STATS`) applies to every statistic
+  this endpoint publishes: a p90 or an hourly average built from one or two
+  observations is a fabricated-looking number, so it is null instead. Counts,
+  min and max are observations and stay.
 - `400 Bad Request` — Invalid id or `hours` out of range
 - `404 Not Found` — Checkpoint not found
 
@@ -269,6 +275,8 @@ Cross-airport overview for the dashboard landing view: every supported airport w
 
 ### GET /api/airports/:code/wait-stats
 Per-airport wait-time aggregates. Buckets with no reports return null stats (truthful zero data, not zeros).
+
+Every published statistic is backed by at least 5 reports (`MIN_REPORTS_FOR_STATS`). The airport total, each hour bucket and each day-of-week bucket are judged separately: an airport with 12 reports spread over 12 different hours reports its overall percentiles but no hour or day pattern, because every one of those buckets holds a single observation. Suppressed buckets keep their `sampleSize`, so the UI can explain what is missing.
 
 **Path Parameters**
 | Param | Type | Description |
