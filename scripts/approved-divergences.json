@@ -31,7 +31,7 @@
     },
     {
       "routePattern": "^/api/notifications/preferences/[^/]+$",
-      "note": "Behavioural difference (measured 2026-12-11): prod answers 404 {\"error\":\"not_found\"} for an unknown user id, the candidate answers 200 with the default preference set (superset behaviour, no data loss). The QA corpus accepts both status codes; the candidate behaviour is a deliberate product improvement, not a regression."
+      "note": "Re-measured 2026-12-14 (PR #228): in production both sides now answer 404 {\"error\":\"not_found\"} - the candidate carries the deploy tree's production guard (TIR-1690), so the cutover cannot expose cross-user preference reads or mutations. Outside production the candidate still answers 200 with the default preference set for an unknown user id (QA-only convenience); the QA corpus accepts both status codes."
     },
     {
       "routePattern": "^/api/wait-times/summary$",
