@@ -128,7 +128,30 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.use(cookieParser());
-app.use(express.json({ limit: '10mb' }));
+// TIR-339 deploy contract: the deployed tree caps a JSON request body at
+// 32 KB and answers 413 {"error":"payload_too_large",...} above it. The
+// candidate parsed up to 10 MB, so the same request got a 400 from route
+// validation where production answers 413 - a status divergence on every
+// JSON POST route (the M3 contract gate caught it).
+const JSON_BODY_LIMIT_KB = 32;
+app.use(express.json({ limit: `${JSON_BODY_LIMIT_KB}kb` }));
+// The body-parser errors are answered with the deployed tree's exact flat
+// bodies (not this tree's nested {error:{code,message,...}} shape), because
+// clients branch on the status and the body is part of the contract.
+app.use((err: Error & { type?: string }, _req: Request, res: Response, next: NextFunction) => {
+  if (err?.type === "entity.too.large") {
+    res.status(413).json({
+      error: "payload_too_large",
+      message: `Request body exceeds the ${JSON_BODY_LIMIT_KB} KB limit`,
+    });
+    return;
+  }
+  if (err?.type === "entity.parse.failed") {
+    res.status(400).json({ error: "bad_request", message: "Malformed JSON body" });
+    return;
+  }
+  next(err);
+});
 app.use(sessionMiddleware);
 
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 1000, standardHeaders: true, legacyHeaders: false });
