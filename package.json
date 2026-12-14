@@ -13,6 +13,7 @@
     "test:e2e": "npm run e2e --workspace=packages/e2e",
     "test:e2e:ui": "npm run e2e:ui --workspace=packages/e2e",
     "verify:staging": "node scripts/staging-verify.mjs",
+    "verify:release": "node scripts/release-pin-check.mjs",
     "migrate:deploy-data": "npm run migrate:deploy-data --workspace=packages/api --",
     "migrate:verify-parity": "npm run migrate:verify-parity --workspace=packages/api --",
     "smoke:live": "node scripts/live-smoke.mjs",
