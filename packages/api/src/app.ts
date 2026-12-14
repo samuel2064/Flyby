@@ -111,7 +111,7 @@ app.use(requestTimeout(30000));
 // "allow any origin" (the legacy deploy tree used CORS_ORIGINS). In
 // production an empty allowlist denies cross-origin browser calls instead of
 // opening them: a missing variable must never widen the policy.
-const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? process.env.CORS_ORIGINS ?? "")
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGINS || "")
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);

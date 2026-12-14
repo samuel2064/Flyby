@@ -12,7 +12,7 @@
  * predicate only (used when prod is unreachable). It is NOT the M3 byte-match
  * gate; the report verdict says so explicitly.
  */
-import { writeFileSync, readFileSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -232,7 +232,13 @@ async function main() {
   const verdict = fail > 0 ? "FAIL" : known > 0 ? "PARTIAL (approved divergences)" : NO_PROD ? "PASS (candidate contract)" : "PASS (byte-match)";
   const finalVerdict = NO_PROD ? `CANDIDATE-ONLY, ${verdict} (not the M3 gate - no prod comparison)` : verdict;
   console.log(`pass=${pass}  known=${known}  fail=${fail}  -> ${finalVerdict}`);
-  if (REPORT) writeFileSync(REPORT, JSON.stringify({ verdict: finalVerdict, pass, knownDivergence: known, fail, report }, null, 2));
+  if (REPORT) {
+    // The gate writes its report into tmp/ by convention and a fresh
+    // checkout has no tmp/ directory: without this the report write throws
+    // ENOENT and the gate exits non-zero after a passing run.
+    mkdirSync(dirname(resolve(REPORT)), { recursive: true });
+    writeFileSync(REPORT, JSON.stringify({ verdict: finalVerdict, pass, knownDivergence: known, fail, report }, null, 2));
+  }
   process.exit(fail > 0 ? 1 : 0);
 }
 

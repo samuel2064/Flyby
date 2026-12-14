@@ -3,7 +3,7 @@
 **Status:** Ready for board execution after the v2 staging pair exists. No production action is authorized by this document.
 **Owner:** Founding Engineer for engineering gates; board for Render service settings and production approval.
 **Provenance:** prepared by the CTO; section 2.1 (schema-lineage audit) was added by the Founding Engineer for [TIR-339](/TIR/issues/TIR-339).
-**Release source:** `monorepo-candidate` at `758212a8e2a043c09d5e2a651bbd56f494f246d6`.
+**Release source:** the approved release SHA on `monorepo-candidate`. This document was written against `758212a8e2a043c09d5e2a651bbd56f494f246d6`, and the candidate branch has moved on since - deploy the SHA recorded in the M3 approval, never `main`, and re-run the gate if the branch moved after the approval.
 **Legacy source:** `main` at `255a59b70acbf3b82add7364d35b4bca72c8466d`.
 **Related tickets:** [TIR-339](/TIR/issues/TIR-339), [TIR-2194](/TIR/issues/TIR-2194), [TIR-2110](/TIR/issues/TIR-2110), [TIR-2129](/TIR/issues/TIR-2129), [TIR-2131](/TIR/issues/TIR-2131), [TIR-2133](/TIR/issues/TIR-2133).
 
@@ -22,8 +22,8 @@ Verified at 2026-12-13 18:56 UTC:
 
 | Surface | Result |
 |---|---|
-| Candidate CI at `758212a8` | Green |
-| Candidate live-smoke workflow | Red because the v2 hostnames do not exist yet; this is not a candidate-code failure |
+| Candidate CI at `758212a8` | 19 checks green, 3 skipped, 1 red: `Live web smoke` |
+| `Live web smoke` | Red on the candidate **and** on its base commits (`d3c1d57`, `aca3fdd`, `30c6bb9`) with byte-identical failure annotations: the check probes the deployed December 10 bundle, not candidate code. It is the pre-existing baseline, not a candidate regression. |
 | `flyby-api.onrender.com/api/health` | 200, legacy production service |
 | `flyby-api-staging.onrender.com/api/health` | 200, database and Redis healthy, stale candidate build |
 | `flyby-api-staging-v2.onrender.com/api/health` | 404; service not created |
@@ -80,7 +80,9 @@ Deploy the API first, then the web service. Exit evidence:
 1. `GET https://flyby-api-staging-v2.onrender.com/api/health` returns 200 with `database: ok` and `redis: ok`.
 2. `GET https://flyby-api-staging-v2.onrender.com/api/airports/search?q=ATL` returns the ATL row.
 3. `GET https://flyby-web-staging-v2.onrender.com/manifest.webmanifest` returns the four-icon `#0f3a66` contract.
-4. The deployed commit is `758212a8e2a043c09d5e2a651bbd56f494f246d6`.
+4. The deployed commit is the approved release SHA: `GET https://flyby-api-staging-v2.onrender.com/api/commit` returns it (`GIT_COMMIT` if set, otherwise Render's `RENDER_GIT_COMMIT`).
+
+The two gate commands write their reports into `tmp/`; the scripts create that directory if it does not exist, so a fresh checkout does not turn a passing gate into a crash.
 
 If any check fails, stop. Do not point QA at the service until the stale-build negative control has been replaced by the new-build fingerprint.
 
@@ -138,6 +140,11 @@ Review every warning and skipped row. A skipped checkpoint is not silently accep
 
 ```bash
 cd packages/api
+# The seed talks to the database through the generated Prisma client, and the
+# deployed service generates its client from the deploy schema. Generate the
+# same client first, otherwise the seed may run against a client built for
+# another schema and write to the wrong tables.
+npx prisma generate --schema prisma/deploy/schema.postgres.prisma
 DATABASE_URL="<staging-pg>" npx tsx prisma/seed.ts --reset --catalog-only
 cd ../..
 
@@ -232,13 +239,14 @@ The rehearsal proves the operator can switch the complete profile, not only one 
 
 The CTO and CEO/board approve the exact SHA only after all evidence is attached:
 
-- Candidate CI green on `758212a8e2a043c09d5e2a651bbd56f494f246d6`.
+- Candidate CI green on the approved release SHA. Every check must be green except the known `Live web smoke` baseline red; its failure annotations have to match the base-commit baseline, which proves the check is looking at the deployed bundle and not at candidate code.
 - Staging verification 10/10.
 - Contract comparison 32 probes, 0 FAIL, with only approved divergences.
 - Browser/manifest/accessibility/claims gates green.
 - Dry-run, idempotent copy, row-level parity, and per-airport parity green.
 - Two timed rollback rehearsals recorded.
 - Production additive database migration and catalog seed explicitly approved by the owner.
+- The production environment table in section 8.3 walked through with the board: the CORS allowlist still present, `VAPID_PRIVATE_KEY` set, and the decision on `REDIS_URL` recorded (unset means single-instance mode, and health must report `redis_mode: in-memory`).
 - A production-change window with the board present.
 
 Any newer candidate SHA requires a fresh verification pass and a new approval. A green gate for one SHA never approves another SHA implicitly.
@@ -307,7 +315,25 @@ Production API `flyby-api`:
 - Pre-deploy: `npx prisma migrate deploy --schema prisma/deploy/schema.postgres.prisma && npx tsx prisma/seed.ts --catalog-only`
 - Start: `node dist/server.js`
 - Health: `/api/health`
-- Keep the production `DATABASE_URL`, `REDIS_URL`, `ADMIN_API_KEY`, VAPID values, `NODE_ENV=production`, and CORS value unchanged.
+
+Environment variables. The legacy production service and the candidate API do
+not read the same names, so "keep everything unchanged" is not sufficient:
+the allowlist has to survive the switch and the release fingerprint needs a
+value. Audited against `main` `255a59b` and the candidate tree:
+
+| Variable | Legacy production today | Candidate needs | Board action at M4 |
+|---|---|---|---|
+| `DATABASE_URL` | `fromDatabase: flyby-db` | same database | unchanged - the candidate tables are created next to the legacy tables |
+| `ADMIN_API_KEY` | generated | same | unchanged |
+| `JWT_SECRET` | generated | same | unchanged |
+| `NODE_ENV` | `production` | same | unchanged |
+| `PORT` | `10000` | same | unchanged |
+| CORS allowlist | `CORS_ORIGINS=https://flyby-web.onrender.com` | `ALLOWED_ORIGINS` (the legacy `CORS_ORIGINS` is still accepted) | unchanged value, either name - the candidate reads both. With neither variable set the API denies cross-origin browser calls instead of allowing every origin. |
+| `REDIS_URL` | **not set** - the legacy service ran SSE in process | optional | leave unset to keep the legacy single-instance behaviour (health reports `redis_mode: in-memory`). Set it only if the board provisions a broker; a missing broker must never make the deploy look unhealthy. |
+| `VAPID_PUBLIC_KEY` | set | same | unchanged |
+| `VAPID_PRIVATE_KEY` | **not set** | required for push delivery | add the production private key before the switch, otherwise the API falls back to ephemeral keys and push notifications stop working |
+| `VAPID_SUBJECT` | not set | optional contact for push | set to the operations address |
+| `GIT_COMMIT` | not set | release fingerprint | optional - Render injects `RENDER_GIT_COMMIT` for every deploy and `/api/commit` now reads it, so the deployed SHA is verifiable without a dashboard change |
 
 Production web `flyby-web`:
 
@@ -316,7 +342,7 @@ Production web `flyby-web`:
 - Publish: `dist`
 - Keep `VITE_API_BASE_URL=https://flyby-api.onrender.com` unchanged.
 
-Deploy the API first. Require health 200 with database and Redis healthy before deploying the web service.
+Deploy the API first. Require health 200 with `database: ok` before deploying the web service, and record the `redis_mode` field from the health payload (`redis` or `in-memory`) in the evidence.
 
 ### 8.4 Watch window
 

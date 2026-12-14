@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 // The harness is plain ESM at the repo root; importing it here exercises the
 // exact functions the `node scripts/staging-verify.mjs` CLI runs.
@@ -266,6 +267,48 @@ describe("staging-verify wiring (TIR-339 - the 'one command' cannot drift)", () 
   it("exposes the harness as the root `verify:staging` npm script", () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
     expect(pkg.scripts["verify:staging"]).toBe("node scripts/staging-verify.mjs");
+  });
+
+  it("exposes the data-parity commands at the repository root", () => {
+    // The M4 runbook runs `npm run migrate:deploy-data` and
+    // `npm run migrate:verify-parity` from the repository root. Those scripts
+    // used to exist only inside the packages/api workspace, so the documented
+    // commands failed with "Missing script".
+    const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+    expect(pkg.scripts["migrate:deploy-data"]).toContain("--workspace=packages/api");
+    expect(pkg.scripts["migrate:verify-parity"]).toContain("--workspace=packages/api");
+  });
+
+  it("writes the report into a directory that does not exist yet", () => {
+    // A fresh checkout has no tmp/ directory. The gate used to throw ENOENT
+    // while writing its report, which turned a passing run into a non-zero
+    // exit right after the verdict was printed.
+    const reportDir = resolve(repoRoot, "tmp", "gate-report-test", "nested");
+    const reportPath = resolve(reportDir, "staging-verify.json");
+    rmSync(resolve(repoRoot, "tmp", "gate-report-test"), { recursive: true, force: true });
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(repoRoot, "scripts", "staging-verify.mjs"),
+        "--api",
+        "http://127.0.0.1:1",
+        "--web",
+        "",
+        "--timeout-ms",
+        "500",
+        "--report",
+        reportPath,
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+
+    expect(existsSync(reportPath)).toBe(true);
+    const report = JSON.parse(readFileSync(reportPath, "utf8"));
+    expect(report.verdict).toBe("FAIL");
+    expect(result.stderr).not.toContain("ENOENT");
+
+    rmSync(resolve(repoRoot, "tmp", "gate-report-test"), { recursive: true, force: true });
   });
 
   it("keeps the staging checklist docs present and cross-linked", () => {

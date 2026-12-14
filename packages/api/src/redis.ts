@@ -1,6 +1,7 @@
 import "dotenv/config";
 import Redis from 'ioredis'
 import { EventEmitter } from 'events'
+import { resolveRedisMode, type RedisMode } from './redisMode'
 
 /**
  * Redis is optional. When REDIS_URL is unset the service runs in single
@@ -15,8 +16,6 @@ import { EventEmitter } from 'events'
  * which Render reports as an unhealthy deploy. Production has no REDIS_URL
  * today, so the M4 cutover would have hit exactly that.
  */
-export type RedisMode = 'redis' | 'in-memory' | 'mock'
-
 function createRedisClient(_label: string) {
   const url = process.env.REDIS_URL
   if (process.env.MOCK_REDIS === '1' || url === 'redis://mock') {
@@ -37,11 +36,7 @@ const redisSub = createRedisClient('sub')
  * configured and reachable, `in-memory` means the service is in single
  * instance mode (no REDIS_URL), `mock` means the mock broker is on.
  */
-export const redisMode: RedisMode = process.env.MOCK_REDIS === '1'
-  ? 'mock'
-  : redisClient
-    ? 'redis'
-    : 'in-memory'
+export const redisMode: RedisMode = resolveRedisMode(Boolean(redisClient))
 
 if (redisMode === 'in-memory') {
   console.warn(

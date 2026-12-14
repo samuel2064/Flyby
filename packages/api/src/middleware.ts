@@ -1,7 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { redisClient, redisMode } from "./redis";
+import * as redisModule from "./redis";
+import { resolveRedisMode } from "./redisMode";
 
 interface CacheRequest extends Request {
   cacheDuration?: string | number;
@@ -102,7 +103,10 @@ export async function healthHandler(_req: Request, res: Response): Promise<void>
       database: "error",
       redis: "error",
     },
-    redis_mode: redisMode ?? "in-memory",
+    // Resolved from the client itself instead of read off the redis module:
+    // tests replace that module with a test double, and the health endpoint
+    // must never fail because of it.
+    redis_mode: resolveRedisMode(Boolean(redisModule.redisClient)),
   };
 
   // Check database
@@ -116,6 +120,7 @@ export async function healthHandler(_req: Request, res: Response): Promise<void>
   }
 
   // Check Redis
+  const redisClient = redisModule.redisClient;
   if (redisClient) {
     try {
       await redisClient.ping();

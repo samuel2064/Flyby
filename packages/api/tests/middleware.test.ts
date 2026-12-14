@@ -21,6 +21,7 @@ vi.mock("../src/redis", () => ({
     on: vi.fn(),
     ping: () => mockPing(),
   },
+  redisMode: "redis",
 }));
 
 // Import after mocks are set up
@@ -159,6 +160,10 @@ describe("healthHandler", () => {
     expect(body).toHaveProperty("uptime_seconds");
     expect(body).toHaveProperty("environment");
     expect(body).toHaveProperty("version");
+    // The operator has to be able to tell "Redis answered" apart from
+    // "updates stay in-process" (TIR-339 M4 production cutover). The API test
+    // environment runs with MOCK_REDIS=1, so the mode is "mock" here.
+    expect(body.redis_mode).toBe("mock");
   });
 
   it("returns degraded when Redis is down", async () => {
