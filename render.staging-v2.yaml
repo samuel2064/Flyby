@@ -106,6 +106,18 @@ services:
         generateValue: true # same pattern as the deploy service (c142ba7)
       - key: NODE_ENV
         value: production
+      # CORS allowlist for the v2 web origin. NOT optional and NOT a secret:
+      # the candidate API denies every cross-origin browser call when its
+      # production allowlist is empty (ALLOWED_ORIGINS / CORS_ORIGINS), and a
+      # browser is the only place that shows it - the API still answers
+      # /api/health 200 while the PWA loads with no data. The deployed tree
+      # carried this variable as CORS_ORIGINS, and the candidate reads the same
+      # name, so the value is written literally here instead of asking the
+      # board to paste it. Add the legacy staging web origin
+      # (https://flyby-web-staging.onrender.com) if QA needs the old web app
+      # to talk to the v2 API.
+      - key: CORS_ORIGINS
+        value: https://flyby-web-staging-v2.onrender.com
       # NOTE: MOCK_REDIS must NOT be set in any deployed environment.
 
   # ---------------------------------------------------------------- Web

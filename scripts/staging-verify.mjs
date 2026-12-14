@@ -114,6 +114,22 @@ async function getText(fetchImpl, url, timeoutMs) {
   }
 }
 
+/** GET with an explicit Origin, returning the CORS response header. */
+async function getCorsOrigin(fetchImpl, url, origin, timeoutMs) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, { signal: ac.signal, headers: { Origin: origin } });
+    const header =
+      typeof res.headers?.get === "function" ? res.headers.get("access-control-allow-origin") : null;
+    return { status: res.status, allowOrigin: header ?? null };
+  } catch (err) {
+    return { status: 0, allowOrigin: null, error: err };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Reads an SSE stream until the first `data:` frame arrives, then aborts.
  * Exported so scripts/live-smoke.mjs shares this exact implementation. */
 export async function getFirstSseFrame(fetchImpl, url, timeoutMs) {
@@ -298,6 +314,42 @@ export async function runChecks(config, deps = {}) {
       record("web service worker (sw.js)", status === 200 && text.length > 0, status !== 200 ? `HTTP ${status}` : `${text.length} bytes`);
     } catch (err) {
       record("web service worker (sw.js)", false, `request failed: ${describeNetworkError(err)}`);
+    }
+
+    // 11. CORS allowlist for the web origin.
+    //
+    // The API denies cross-origin browser calls when its production allowlist
+    // is empty (ALLOWED_ORIGINS / CORS_ORIGINS). A deployed API with no
+    // allowlist still answers /api/health 200 - every other check passes - and
+    // only a real browser sees the breakage: the PWA loads but no data arrives.
+    // This check sends the web origin and requires the API to allow it, so a
+    // missing allowlist fails the M3 entry gate instead of the product.
+    const webOrigin = (() => {
+      try {
+        return new URL(config.web).origin;
+      } catch {
+        return null;
+      }
+    })();
+    if (!webOrigin) {
+      record("API allows the web origin (CORS)", false, `web origin could not be parsed from ${config.web}`);
+    } else {
+      const { status, allowOrigin, error } = await getCorsOrigin(
+        fetchImpl,
+        `${config.api}/api/health`,
+        webOrigin,
+        config.timeoutMs,
+      );
+      const allowed = allowOrigin === webOrigin;
+      record(
+        "API allows the web origin (CORS)",
+        allowed,
+        error
+          ? `request failed: ${describeNetworkError(error)}`
+          : allowed
+            ? `access-control-allow-origin=${allowOrigin}`
+            : `access-control-allow-origin=${JSON.stringify(allowOrigin)} (HTTP ${status}) - set CORS_ORIGINS on the API service`,
+      );
     }
   }
 
