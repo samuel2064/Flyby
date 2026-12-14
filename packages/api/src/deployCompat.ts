@@ -8,6 +8,14 @@ import { canonicalAirportCompare } from "./airportCanonicalOrder";
 import { deployNameCandidates, deploySlugify } from "./deployNames";
 import { validateReportType } from "./validation";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
+import {
+  _reportLimitStateForTests,
+  REPORT_RATE_LIMIT_MAX_ENTRIES,
+  reportClientIp,
+  reportIdentityWindowOk,
+  reportIpWindowOk,
+  reportLimitKey,
+} from "./reportLimits";
 
 export { deploySlugify };
 
@@ -195,13 +203,35 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       }
     }
 
-    // Same rate rule as the rest of the surface: one report per identity / 30s.
-    const limitKey = `compat:${req.get("X-User-Id") || req.ip || "anonymous"}`;
-    if (!reportWindowOk(limitKey)) {
+    // Same rate rules as the deployed tree (TIR-391): one report per identity
+    // per 30s, and a per-IP ceiling that keeps identity rotation from buying
+    // a fresh traveler window on every request.
+    const limitKey = reportLimitKey(req, body);
+    const identityWindow = reportIdentityWindowOk(limitKey);
+    if (!identityWindow.allowed) {
       res
         .status(429)
-        .set("Retry-After", String(retryAfterSeconds(limitKey)))
-        .json({ errors: [{ field: "rateLimit", message: `Too many reports; retry in ${retryAfterSeconds(limitKey)}s` }] });
+        .set("Retry-After", String(identityWindow.retryAfterSeconds))
+        .json({
+          errors: [
+            { field: "rateLimit", message: `Too many reports; retry in ${identityWindow.retryAfterSeconds}s` },
+          ],
+        });
+      return;
+    }
+    const ipWindow = reportIpWindowOk(reportClientIp(req));
+    if (!ipWindow.allowed) {
+      res
+        .status(429)
+        .set("Retry-After", String(ipWindow.retryAfterSeconds))
+        .json({
+          errors: [
+            {
+              field: "rateLimit",
+              message: `Too many reports from this network; retry in ${ipWindow.retryAfterSeconds}s`,
+            },
+          ],
+        });
       return;
     }
 
@@ -275,30 +305,9 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
   }
 };
 
-// --- In-process identity throttle (per-identity, 30s window) ----------------
-// Should align with the report limiter the main route uses; kept independent
-// here to make the deploy contract testable on its own.
-const compatRateLimitWindows = new Map<string, number>();
-const COMPAT_WINDOW_MS = 30_000;
-const COMPAT_MAX_WINDOWS = 1000;
-
-function reportWindowOk(key: string): boolean {
-  const now = Date.now();
-  if (compatRateLimitWindows.size > COMPAT_MAX_WINDOWS) {
-    for (const [k, ts] of compatRateLimitWindows) {
-      if (now - ts >= COMPAT_WINDOW_MS) compatRateLimitWindows.delete(k);
-    }
-  }
-  const last = compatRateLimitWindows.get(key) ?? 0;
-  if (now - last < COMPAT_WINDOW_MS) return false;
-  compatRateLimitWindows.set(key, now);
-  return true;
-}
-
-function retryAfterSeconds(key: string): number {
-  const last = compatRateLimitWindows.get(key) ?? 0;
-  return Math.max(1, Math.round((COMPAT_WINDOW_MS - (Date.now() - last)) / 1000));
-}
+// --- Report throttles ------------------------------------------------------
+// The traveler window and the per-IP ceiling live in ./reportLimits (the
+// deployed tree's TIR-391 model, shared with the native report route).
 
 // --- GET /api/events (+ /api/wait-times/stream, /api/sse aliases) -----------
 // Deploy-shaped SSE: connected frame first, then per report
@@ -390,8 +399,8 @@ export async function resolveCompatCheckpointId(
     return { kind: "resolved", id: checkpoint.id };
   }
 
-export { COMPAT_MAX_WINDOWS as _rateWindowCapForTests };
-export { compatRateLimitWindows as _rateLimitStateForTests };
+export { REPORT_RATE_LIMIT_MAX_ENTRIES as _rateWindowCapForTests };
+export { _reportLimitStateForTests as _rateLimitStateForTests };
 
 // Bare /api/airports in the deploy contract is the FULL list (51 rows, flat
 // shape {id:'apt-...'}). The monorepo's /api/airports has always been a

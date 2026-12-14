@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { prisma } from "./prisma";
 import { publishWaitTime, subscribeCheckpoint } from "./redis";
 import { errorTotal } from "./metrics";
-import { getSessionId, getOrCreateSession } from "./me";
+import { getOrCreateSession } from "./me";
 import { decodeToken } from "./auth";
 import { computeAccuracy, computeConsensus, VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 import { dispatchWaitTimeAlerts } from "./notifications";
@@ -10,6 +10,7 @@ import { resolveCompatCheckpointId } from "./deployCompat";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
 import { MIN_REPORTS_FOR_STATS } from "./waitStats";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
+import { reportClientIp, reportIdentityWindowOk, reportIpWindowOk, reportLimitKey } from "./reportLimits";
 import { validateUUID, validateReportedAt, validateMinutes, validateLineType, validateReportType, validateSource } from "./validation";
 
 // Rate limiting for reports
@@ -1005,14 +1006,33 @@ export const reportWaitTime = async (req: Request, res: Response) => {
     return;
   }
 
-  // Rate limiting
-  const sessionId = getSessionId(req);
-  const rateLimit = checkRateLimit(sessionId);
-  if (!rateLimit.allowed) {
-    res.status(429).json({
-      error: "Rate limit exceeded. You can only submit one report every 30 seconds.",
-      retryAfter: rateLimit.retryAfter,
-    });
+  // Rate limiting. The deployed tree's model (TIR-391): one accepted report
+  // per identity per 30s, plus a per-IP ceiling that keeps identity rotation
+  // from buying a fresh traveler window on every request. The identity is
+  // client-asserted, so the per-IP ceiling is the part that actually bounds
+  // writes - without it the previous session-id key (a fresh random id per
+  // request when no X-Session-Id header was sent) never throttled anything.
+  const limitKey = reportLimitKey(req, req.body ?? {});
+  const identityWindow = reportIdentityWindowOk(limitKey);
+  if (!identityWindow.allowed) {
+    res
+      .status(429)
+      .set("Retry-After", String(identityWindow.retryAfterSeconds))
+      .json({
+        error: "Rate limit exceeded. You can only submit one report every 30 seconds.",
+        retryAfter: identityWindow.retryAfterSeconds,
+      });
+    return;
+  }
+  const ipWindow = reportIpWindowOk(reportClientIp(req));
+  if (!ipWindow.allowed) {
+    res
+      .status(429)
+      .set("Retry-After", String(ipWindow.retryAfterSeconds))
+      .json({
+        error: "Rate limit exceeded. Too many reports from this network.",
+        retryAfter: ipWindow.retryAfterSeconds,
+      });
     return;
   }
 
