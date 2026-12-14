@@ -23,20 +23,27 @@ type Res = {
   json: () => Promise<unknown>;
   text: () => Promise<string>;
   body?: unknown;
+  headers?: { get: (name: string) => string | null };
 };
 
-const jsonRes = (status: number, body: unknown): Res => ({
+const headerBag = (headers: Record<string, string> = {}) => ({
+  get: (name: string) => headers[name.toLowerCase()] ?? null,
+});
+
+const jsonRes = (status: number, body: unknown, headers: Record<string, string> = {}): Res => ({
   status,
   json: async () => body,
   text: async () => JSON.stringify(body),
+  headers: headerBag(headers),
 });
 
-const textRes = (status: number, text: string): Res => ({
+const textRes = (status: number, text: string, headers: Record<string, string> = {}): Res => ({
   status,
   json: async () => {
     throw new Error("not json");
   },
   text: async () => text,
+  headers: headerBag(headers),
 });
 
 const sseRes = (frame: string): Res => {
@@ -90,7 +97,14 @@ function greenRoutes(): Array<[string | RegExp, Res]> {
       jsonRes(200, { data: { id: "35c8bc1b-bb7c-41dc-9244-418c1c8aaac1", code: "JFK", name: "JFK" } }),
     ],
     ["/api/airports", jsonRes(200, airports51)],
-    ["/api/health", jsonRes(200, { status: "ok", environment: "production", services: { database: "ok", redis: "ok" } })],
+    [
+      "/api/health",
+      jsonRes(
+        200,
+        { status: "ok", environment: "production", services: { database: "ok", redis: "ok" } },
+        { "access-control-allow-origin": "https://web.test" },
+      ),
+    ],
     ["/api/vapid-public-key", jsonRes(200, { publicKey: "BEl62iUYg" })],
     ["/api/events", sseRes('{"type":"connected"}')],
     ["/manifest.webmanifest", jsonRes(200, { name: "Flyby", short_name: "Flyby" })],
@@ -142,6 +156,29 @@ describe("staging-verify harness (TIR-339)", () => {
     );
     const rows = await runChecks(baseConfig, { fetchImpl: makeFetch(routes) });
     expect(row(rows, "seed >= 51 airports")?.status).toBe("fail");
+  });
+
+  it("fails the CORS check when the API does not allow the web origin", async () => {
+    // An API deployed without a production allowlist still answers
+    // /api/health 200 - every other check passes and only a real browser sees
+    // the breakage (the PWA loads, no data arrives).
+    const routes = greenRoutes().map(
+      ([m, r]) =>
+        [
+          m,
+          m === "/api/health"
+            ? jsonRes(200, { status: "ok", environment: "production", services: { database: "ok", redis: "ok" } })
+            : r,
+        ] as [string | RegExp, Res],
+    );
+    const rows = await runChecks(baseConfig, { fetchImpl: makeFetch(routes) });
+    expect(row(rows, "API allows the web origin (CORS)")?.status).toBe("fail");
+    expect(row(rows, "API allows the web origin (CORS)")?.detail).toContain("CORS_ORIGINS");
+  });
+
+  it("passes the CORS check when the API allows the web origin", async () => {
+    const rows = await runChecks(baseConfig, { fetchImpl: makeFetch(greenRoutes()) });
+    expect(row(rows, "API allows the web origin (CORS)")?.status).toBe("pass");
   });
 
   // Seed coverage is where `apt-` id SHAPE is enforced (isAptId); the detail
