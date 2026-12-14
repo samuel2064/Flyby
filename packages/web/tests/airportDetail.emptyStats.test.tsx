@@ -41,6 +41,22 @@ const fullStats = {
   generatedAt: new Date().toISOString(),
 };
 
+const thinStats = {
+  airport: "THIN",
+  airportName: "Thin Reports International",
+  timezone: "America/Denver",
+  sampleSize: 12,
+  overall: { averageMinutes: 20, p50Minutes: 18, p90Minutes: 35, sampleSize: 12 },
+  byHourOfDay: [
+    { hour: 9, averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 2 },
+    { hour: 14, averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 1 },
+  ],
+  byDayOfWeek: [
+    { day: 1, averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 3 },
+  ],
+  generatedAt: new Date().toISOString(),
+};
+
 function mockFetches(payload: unknown) {
   return vi.spyOn(globalThis, "fetch" as any).mockImplementation(() =>
     Promise.resolve({
@@ -76,10 +92,10 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
 
     expect(screen.getByText("By day of week")).toBeDefined();
     expect(
-      screen.getByText("Need 5+ reports to show busiest hour pattern"),
+      screen.getByText("Need 5+ reports in the same hour"),
     ).toBeDefined();
     expect(
-      screen.getByText("Need 5+ reports to show day-of-week trends"),
+      screen.getByText("Need 5+ reports on the same day"),
     ).toBeDefined();
     // No chart is left as a blank container: each one explains itself, and the
     // page keeps exactly one report action behind every empty chart link.
@@ -106,7 +122,7 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("Need 5+ reports to show busiest hour pattern"),
+        screen.getByText("Need 5+ reports in the same hour"),
       ).toBeDefined();
     });
 
@@ -123,7 +139,7 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("Need 5+ reports to show busiest hour pattern"),
+        screen.getByText("Need 5+ reports in the same hour"),
       ).toBeDefined();
     });
 
@@ -143,7 +159,24 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     });
 
     expect(screen.getByText("Average")).toBeDefined();
-    expect(screen.queryByText("Need 5+ reports to show busiest hour pattern")).toBeNull();
-    expect(screen.queryByText("Need 5+ reports to show day-of-week trends")).toBeNull();
+    expect(screen.queryByText("Need 5+ reports in the same hour")).toBeNull();
+    expect(screen.queryByText("Need 5+ reports on the same day")).toBeNull();
+  });
+
+  it("does not plot an hour pattern that no hour has enough reports for (TIR-2309)", async () => {
+    mockFetches(thinStats);
+    renderDetail("THIN");
+
+    await waitFor(() => {
+      expect(screen.getByText("Busiest hours")).toBeDefined();
+    });
+
+    // The airport total clears the minimum, so the percentiles are shown...
+    expect(screen.getByText("Median (P50)")).toBeDefined();
+    expect(screen.queryByText("Insufficient data for statistics")).toBeNull();
+    // ...but no hour and no day has 5 reports, so no pattern is plotted.
+    expect(screen.getByText("Need 5+ reports in the same hour")).toBeDefined();
+    expect(screen.getByText("Need 5+ reports on the same day")).toBeDefined();
+    expect(screen.getByText(/Busiest hours\. No data yet\./)).toBeDefined();
   });
 });

@@ -1,0 +1,118 @@
+{
+  "generatedAt": "2026-12-14T21:22:00.000Z",
+  "ticket": "TIR-2309",
+  "finding": "P0 Finding 4 - statistics must not be published from sample sizes below the minimum",
+  "branch": "fix/tir-2309-sample-suppression",
+  "base": "1514ff5",
+  "minimumReports": 5,
+  "localVerification": {
+    "api": "candidate API on 127.0.0.1:3001 (sqlite, catalog seed + synthetic verification reports)",
+    "web": "candidate web dev server on 127.0.0.1:3000 (vite, API proxy)",
+    "browser": "playwright chromium"
+  },
+  "fixtures": [
+    {
+      "airport": "THN",
+      "shape": "12 reports spread over 12 different hours, all on one weekday",
+      "expected": "airport percentiles published, every hour bucket suppressed, weekday bucket published"
+    },
+    {
+      "airport": "THD",
+      "shape": "12 reports spread over 12 different days and 12 different hours",
+      "expected": "airport percentiles published, every hour and every weekday bucket suppressed"
+    },
+    {
+      "airport": "THK",
+      "shape": "10 reports inside a single hour",
+      "expected": "airport percentiles published, the 10-sample hour bucket published and plotted"
+    }
+  ],
+  "apiResponses": {
+    "THN.waitStats": {
+      "sampleSize": 12,
+      "overall": { "averageMinutes": 15.5, "p50Minutes": 15, "p90Minutes": 20, "sampleSize": 12 },
+      "hourBuckets": [
+        { "hour": 10, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 11, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 12, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 13, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 14, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 15, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 16, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 17, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 18, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 19, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 20, "sampleSize": 1, "averageMinutes": null },
+        { "hour": 21, "sampleSize": 1, "averageMinutes": null }
+      ],
+      "dayBuckets": [{ "day": 1, "sampleSize": 12, "averageMinutes": 15.5 }]
+    },
+    "THD.waitStats": {
+      "sampleSize": 12,
+      "overall": { "averageMinutes": 15.5, "p50Minutes": 15, "p90Minutes": 20, "sampleSize": 12 },
+      "hourBuckets": [{ "hour": 21, "sampleSize": 12, "averageMinutes": 15.5 }],
+      "dayBuckets": [
+        { "day": 0, "sampleSize": 2, "averageMinutes": null },
+        { "day": 1, "sampleSize": 2, "averageMinutes": null },
+        { "day": 2, "sampleSize": 1, "averageMinutes": null },
+        { "day": 3, "sampleSize": 1, "averageMinutes": null },
+        { "day": 4, "sampleSize": 2, "averageMinutes": null },
+        { "day": 5, "sampleSize": 2, "averageMinutes": null },
+        { "day": 6, "sampleSize": 2, "averageMinutes": null }
+      ]
+    },
+    "THK.waitStats": {
+      "sampleSize": 10,
+      "overall": { "averageMinutes": 14.5, "p50Minutes": 14, "p90Minutes": 18, "sampleSize": 10 },
+      "hourBuckets": [{ "hour": 21, "sampleSize": 10, "averageMinutes": 14.5 }]
+    },
+    "THN.checkpointStats": {
+      "count": 12,
+      "avg": 15.5,
+      "median": 15.5,
+      "p90": 19.9,
+      "trend": { "firstHalfAvg": 18.5, "secondHalfAvg": 12.5, "delta": -6 },
+      "byReportType": [{ "reportType": "standard", "count": 12, "avg": 15.5 }],
+      "byHourOfDay": [
+        { "hour": 10, "count": 1, "avg": null },
+        { "hour": 11, "count": 1, "avg": null },
+        { "hour": 12, "count": 1, "avg": null },
+        { "hour": 13, "count": 1, "avg": null },
+        { "hour": 14, "count": 1, "avg": null },
+        { "hour": 15, "count": 1, "avg": null },
+        { "hour": 16, "count": 1, "avg": null },
+        { "hour": 17, "count": 1, "avg": null },
+        { "hour": 18, "count": 1, "avg": null },
+        { "hour": 19, "count": 1, "avg": null },
+        { "hour": 20, "count": 1, "avg": null },
+        { "hour": 21, "count": 1, "avg": null }
+      ]
+    }
+  },
+  "browserChecks": [
+    { "name": "thin drill shows the per-hour empty state", "ok": true, "detail": "Need 5+ reports in the same hour" },
+    { "name": "thin drill plots no hour bucket", "ok": true, "detail": "Busiest hours. No data yet." },
+    { "name": "thin drill exposes no hour average in bar titles", "ok": true, "detail": "no plotted bar" },
+    { "name": "thin drill still publishes the day bucket that has 12 reports", "ok": true, "detail": "By day of week. Mon: 15.5 min (12 reports)" },
+    { "name": "thin drill still shows airport-level percentiles", "ok": true, "detail": "Median (P50) shown" },
+    { "name": "thin drill does not show the airport-level insufficient-data notice", "ok": true, "detail": "12 reports clear the minimum" },
+    { "name": "spread drill shows the per-hour empty state", "ok": true, "detail": "Need 5+ reports in the same hour" },
+    { "name": "spread drill shows the per-day empty state", "ok": true, "detail": "Need 5+ reports on the same day" },
+    { "name": "spread drill plots no hour bucket", "ok": true, "detail": "Busiest hours. No data yet." },
+    { "name": "spread drill plots no day bucket", "ok": true, "detail": "By day of week. No data yet." },
+    { "name": "spread drill still shows airport-level percentiles", "ok": true, "detail": "Median (P50) shown" },
+    { "name": "thick drill plots the hour bucket", "ok": true, "detail": "Busiest hours. 21: 14.5 min (10 reports)" },
+    { "name": "thick drill does not show the per-hour empty state", "ok": true, "detail": null },
+    { "name": "dashboard renders", "ok": true, "detail": null },
+    { "name": "dashboard shows no percentile statistics", "ok": true, "detail": null }
+  ],
+  "suiteResults": {
+    "apiVitest": "1005 passed",
+    "webVitest": "852 passed",
+    "browserChecks": "15 passed"
+  },
+  "notes": [
+    "screenshots are local verification artifacts and are not committed; the checks above and the API responses are the record",
+    "the contract gate (scripts/contract-compare.mjs) does not probe /api/checkpoints/:id/stats, so the checkpoint-stat threshold does not change the legacy contract comparison"
+  ]
+}

@@ -295,8 +295,8 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               label: `${h.hour}`,
               bucket: h,
             }))}
-            emptyHeadline="Need 5+ reports to show busiest hour pattern"
-            emptyDescription="This chart compares average waits by hour of the day. It needs 5 reports for this airport before a pattern can appear."
+            emptyHeadline="Need 5+ reports in the same hour"
+            emptyDescription="This chart compares average waits by hour of the day. Each hour needs at least 5 reports before its average wait means anything."
           />
           <BarChart
             title="By day of week"
@@ -305,8 +305,8 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
               bucket: d,
             }))}
-            emptyHeadline="Need 5+ reports to show day-of-week trends"
-            emptyDescription="This chart compares average waits by day of the week. It needs 5 reports for this airport before a pattern can appear."
+            emptyHeadline="Need 5+ reports on the same day"
+            emptyDescription="This chart compares average waits by day of the week. Each day needs at least 5 reports before its average wait means anything."
           />
         </>
       )}
@@ -501,9 +501,11 @@ interface BarChartProps {
 function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartProps) {
   const max = Math.max(1, ...buckets.map((b) => b.bucket.averageMinutes ?? 0))
   const AREA_PX = 128 // matches h-32
+  // TIR-2309: a plotted bucket carries the number of reports behind it, so a
+  // traveler can see how much of a pattern they are looking at.
   const summaryText = buckets
     .filter((b) => b.bucket.averageMinutes !== null)
-    .map((b) => `${b.label}: ${formatAverage(b.bucket.averageMinutes)}`)
+    .map((b) => `${b.label}: ${formatAverage(b.bucket.averageMinutes)} (${b.bucket.sampleSize} reports)`)
     .join(', ')
   // TIR-2150: a chart with no plottable bucket is an empty state, not an
   // empty box - the bars below the threshold would be flat stubs that read
@@ -524,7 +526,11 @@ function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartP
               return (
                 <div
                   key={b.key}
-                  title={`${b.label}: ${formatAverage(v)}`}
+                  title={
+                    v === null
+                      ? `${b.label}: ${b.bucket.sampleSize === 0 ? 'no reports yet' : 'not enough reports yet'}`
+                      : `${b.label}: ${formatAverage(v)} (${b.bucket.sampleSize} reports)`
+                  }
                   className={`min-w-0 flex-1 rounded-t ${v === null ? 'bg-slate-100' : 'bg-brand-500/80'}`}
                   style={{ height: `${heightPx}px` }}
                 />

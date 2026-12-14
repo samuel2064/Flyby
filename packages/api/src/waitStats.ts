@@ -119,6 +119,17 @@ function suppressStats(stats: BucketStats): BucketStats {
   return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
 }
 
+/**
+ * A pattern built from fewer than the minimum reports is as unreliable as an
+ * airport total below it: an airport with 10 reports spread over 10 hours must
+ * not produce a "busiest hour" chart from single observations (TIR-2309).
+ * The sample size stays in the payload so the UI can explain what is missing.
+ */
+function bucketStatsWithThreshold(minutes: number[]): BucketStats {
+  const stats = bucketStats(minutes);
+  return minutes.length >= MIN_REPORTS_FOR_STATS ? stats : suppressStats(stats);
+}
+
 // Per-airport aggregation. Every bucket is present in the output (24 hours,
 // 7 days) with null stats where no samples landed, so dashboards can render
 // the full grid without special-casing gaps. `now` is the reference instant
@@ -161,11 +172,11 @@ export function computeWaitStats(
     overall: enough ? bucketStats(all) : suppressStats(bucketStats(all)),
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
+      ...bucketStatsWithThreshold(minutes),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enough ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
+      ...bucketStatsWithThreshold(minutes),
     })),
   };
 }

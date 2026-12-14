@@ -147,6 +147,44 @@ describe("computeWaitStats", () => {
     expect(stats.byDayOfWeek[1].averageMinutes).toBe(30);
   });
 
+  it("suppresses an hour pattern built from fewer than 5 samples (TIR-2309)", () => {
+    // Six reports spread over six different hours of one day: the airport
+    // total clears the minimum, but every hour holds a single observation. A
+    // "busiest hour" chart built from those would be noise presented as a
+    // pattern, so each hour bucket is suppressed on its own sample size.
+    const stats = computeWaitStats("UTC", [10, 20, 30, 40, 50, 60].map((minutes, index) => ({
+      minutes,
+      reportedAt: new Date(Date.UTC(2026, 0, 5, 1 + index, 0, 0)),
+    })));
+    expect(stats.sampleSize).toBe(6);
+    expect(stats.overall.averageMinutes).toBe(35);
+    expect(stats.byHourOfDay.every((b) => b.averageMinutes === null)).toBe(true);
+    expect(stats.byHourOfDay.every((b) => b.p50Minutes === null && b.p90Minutes === null)).toBe(true);
+    // The sample size stays in the payload so the UI can explain what is missing.
+    expect(stats.byHourOfDay.reduce((sum, b) => sum + b.sampleSize, 0)).toBe(6);
+    // The day bucket has all six reports, so it clears the minimum itself.
+    const monday = stats.byDayOfWeek.find((b) => b.day === 1);
+    expect(monday?.sampleSize).toBe(6);
+    expect(monday?.averageMinutes).toBe(35);
+  });
+
+  it("keeps the buckets that reach the 5-sample minimum (TIR-2309)", () => {
+    const stats = computeWaitStats("UTC", [
+      ...[10, 20, 30, 40, 50].map((minutes) => ({
+        minutes,
+        reportedAt: new Date(Date.UTC(2026, 0, 5, 1, 0, 0)),
+      })),
+      { minutes: 99, reportedAt: new Date(Date.UTC(2026, 0, 5, 5, 0, 0)) },
+    ]);
+    const hourWithFive = stats.byHourOfDay.find((b) => b.sampleSize === 5);
+    expect(hourWithFive).toBeDefined();
+    expect(hourWithFive?.averageMinutes).toBe(30);
+    const hourWithOne = stats.byHourOfDay.find((b) => b.sampleSize === 1);
+    expect(hourWithOne?.averageMinutes).toBeNull();
+    expect(hourWithOne?.p50Minutes).toBeNull();
+    expect(hourWithOne?.sampleSize).toBe(1);
+  });
+
   it("returns nulls (not fabricated zeros) where buckets have no samples", () => {
     const stats = computeWaitStats("UTC", []);
     expect(stats.sampleSize).toBe(0);

@@ -532,6 +532,15 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
       };
     }
 
+    // TIR-2309 P0 Finding 4: every published statistic is backed by at least
+    // MIN_REPORTS_FOR_STATS observations. Below the minimum the endpoint
+    // reports the raw observations (count, min, max) and nulls the averages,
+    // the percentiles, the per-hour and per-report-type breakdowns and the
+    // trend - a p90 from two reports is a fabricated-looking number.
+    const enough = count >= MIN_REPORTS_FOR_STATS;
+    const suppressGroupAverage = (group: { count: number; avg: number | null }) =>
+      group.count >= MIN_REPORTS_FOR_STATS ? group : { ...group, avg: null };
+
     const data = {
       checkpointId: id,
       airportCode: checkpoint.airport.code,
@@ -543,12 +552,12 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
       count,
       min,
       max,
-      avg,
-      median,
-      p90,
-      byReportType,
-      byHourOfDay,
-      trend,
+      avg: enough ? avg : null,
+      median: enough ? median : null,
+      p90: enough ? p90 : null,
+      byReportType: byReportType.map(suppressGroupAverage),
+      byHourOfDay: byHourOfDay.map(suppressGroupAverage),
+      trend: enough ? trend : null,
     };
 
     res.json({ data });
