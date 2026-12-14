@@ -8,6 +8,8 @@
 # How to use (DevOps/board lane):
 #   1. The candidate is already pushed: branch `monorepo-candidate` on
 #      github.com/samuel2064/Flyby (clean snapshot, tests green on that tree).
+#      For the M2 v2 staging pair use `render.staging-v2.yaml` from the frozen
+#      branch `release/monorepo-cutover-v2`, not from `monorepo-candidate`.
 #   2. In Render: `flyby-api-staging` and `flyby-web-staging` already exist,
 #      so UPDATE the two services in place (Settings -> Environment, Build &
 #      Deploy) rather than importing a second Blueprint - a Blueprint import
