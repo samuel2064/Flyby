@@ -314,6 +314,31 @@ describe("AirportDetail airport freshness state", () => {
     });
     expect(badge.textContent).not.toContain("Waiting for first report");
   });
+
+  it("does not wait for a first report when no payload carries a timestamp", async () => {
+    // The deployed API answers the airport wait-stats without latestReportedAt
+    // (the field was added to the candidate API later), so the drill can load
+    // a page that prints "Based on 10 crowd reports." with no timestamp
+    // anywhere in it. The badge has to classify from the page's own report
+    // count, or it contradicts the statistics printed next to it - the
+    // contradiction QA found on staging (TIR-2123).
+    mockDetail(
+      { ...stats, sampleSize: 10, latestReportedAt: undefined } as unknown as typeof stats,
+      [],
+    );
+    render(
+      <MemoryRouter>
+        <AirportDetail code="DEN" onBack={() => {}} />
+      </MemoryRouter>
+    );
+
+    const badge = await screen.findByTestId("airport-stats-freshness-badge");
+    await waitFor(() => {
+      expect(badge.textContent).toContain("Historical");
+    });
+    expect(badge.textContent).not.toContain("Waiting for first report");
+    expect(screen.getByText(/Based on 10 crowd reports/)).toBeDefined();
+  });
 });
 
 describe("AirportDetail forecast enrichment", () => {
