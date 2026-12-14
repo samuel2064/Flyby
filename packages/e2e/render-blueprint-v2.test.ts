@@ -88,6 +88,20 @@ describe("render.staging-v2.yaml (TIR-2194)", () => {
     expect(blueprint).not.toMatch(/key:\s*MOCK_REDIS/);
   });
 
+  it("keeps sessions and push working across a cold start", () => {
+    // Without a stable JWT_SECRET the API signs with a random secret on every
+    // process start, so each free-tier cold start invalidates every token it
+    // issued. The service this pair replaces has one.
+    expect(blueprint).toMatch(/-\s+key: JWT_SECRET\s+generateValue: true/);
+    // Without the keypair the API generates ephemeral keys per process: the PWA
+    // subscribes to one key and the next cold start serves another, so push
+    // silently stops. The values are pasted from the live staging service and
+    // never written into git.
+    expect(blueprint).toMatch(/-\s+key: VAPID_PUBLIC_KEY\s+sync: false/);
+    expect(blueprint).toMatch(/-\s+key: VAPID_PRIVATE_KEY\s+sync: false/);
+    expect(blueprint).not.toMatch(/-\s+key: VAPID_PRIVATE_KEY\s+value:/);
+  });
+
   it("stays on the $0 plan and never deploys unattended", () => {
     expect(blueprint).toContain("plan: free");
     expect(blueprint).not.toMatch(/plan:\s*(starter|standard|pro|paid)/);
