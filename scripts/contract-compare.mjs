@@ -83,6 +83,35 @@ const CORPUS = [
   { label: "per-user prefs defaults", method: "GET", path: "/api/notifications/preferences/contract_probe_user", expectStatus: [200, 404] },
   { label: "notifications listing unknown user", method: "GET", path: "/api/notifications/contract_probe_user", expectStatus: [200, 404] },
   { label: "SSE connect frame", method: "GET", path: "/api/events", sse: true, expectStatus: 200, contract: (j) => j?.type === "connected" },
+  // --- TIR-339: body-parser contract (the deployed tree caps JSON bodies at
+  // 32 KB and answers 413; the candidate used to parse 10 MB and answer 400
+  // from route validation, which the M3 gate caught as a 413/400 mismatch).
+  // These sit on routes that are NOT in the approved-divergence list, so a
+  // regression here fails the gate instead of being masked as "known".
+  {
+    label: "oversized JSON body on push subscribe -> 413 payload_too_large",
+    method: "POST",
+    path: "/api/push/subscribe",
+    body: { endpoint: `https://push.example.com/${"x".repeat(33 * 1024)}`, p256dh: "BK", auth: "auth", airportId: "apt-jfk" },
+    expectStatus: 413,
+    contract: (j) => j?.error === "payload_too_large" && /32 KB limit/.test(j?.message ?? ""),
+  },
+  {
+    label: "oversized JSON body on notifications subscribe -> 413 payload_too_large",
+    method: "POST",
+    path: "/api/notifications/subscribe",
+    body: { endpoint: `https://push.example.com/${"x".repeat(33 * 1024)}`, keys: { p256dh: "BK", auth: "auth" } },
+    expectStatus: 413,
+    contract: (j) => j?.error === "payload_too_large" && /32 KB limit/.test(j?.message ?? ""),
+  },
+  {
+    label: "malformed JSON body -> 400 bad_request",
+    method: "POST",
+    path: "/api/push/subscribe",
+    rawBody: '{"endpoint":',
+    expectStatus: 400,
+    contract: (j) => j?.error === "bad_request" && j?.message === "Malformed JSON body",
+  },
 ];
 
 function loadApproved() {
@@ -115,6 +144,10 @@ function normalize(value) {
 }
 
 function fetchOne(base, probe) {
+  // Bodies go through stdin, never argv: the oversized-body probes exceed the
+  // Windows command-line limit as an argument (ENAMETOOLONG).
+  const body =
+    probe.rawBody !== undefined ? probe.rawBody : probe.body !== undefined ? JSON.stringify(probe.body) : null;
   const args = [
     "-s",
     "-o",
@@ -125,10 +158,14 @@ function fetchOne(base, probe) {
     "60",
     "-X",
     probe.method,
-    ...(probe.body !== undefined ? ["-H", "Content-Type: application/json", "-d", JSON.stringify(probe.body)] : []),
+    ...(body !== null ? ["-H", "Content-Type: application/json", "--data-binary", "@-"] : []),
     new URL(probe.path, base).toString(),
   ];
-  const stdout = execFileSync("curl.exe", args, { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  const stdout = execFileSync("curl.exe", args, {
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+    ...(body !== null ? { input: body } : {}),
+  });
   const m = stdout.match(/\n(\d{3})$/);
   const status = m ? parseInt(m[1], 10) : 0;
   const text = m ? stdout.slice(0, m.index) : stdout;
