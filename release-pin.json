@@ -1,0 +1,7 @@
+{
+  "frozenBranch": "release/monorepo-cutover-v2",
+  "candidateBranch": "monorepo-candidate",
+  "approvedOn": "2026-12-14",
+  "blueprint": "render.staging-v2.yaml",
+  "note": "The board imports the Blueprint from the frozen branch. The approved release SHA lives in the plan document on TIR-339 (it names the commit the board must see deployed); npm run verify:release fails when the frozen branch, the candidate head and that plan disagree. This file names the branches and the Blueprint so the import source is recorded in the repository too."
+}

@@ -254,6 +254,18 @@ The CTO and CEO/board approve the exact SHA only after all evidence is attached:
 
 Any newer candidate SHA requires a fresh verification pass and a new approval. A green gate for one SHA never approves another SHA implicitly.
 
+### 7.1 Release pin check
+
+Every merge to the candidate moves the head, the frozen branch has to be re-cut, and the plan document has to be updated with it. A stale plan tells the board to verify a commit the branch does not serve, so the release state is checked by one command instead of by reading three places:
+
+```bash
+npm run verify:release
+```
+
+It fails when the frozen branch and the candidate head are different commits, or when the plan document's `Release SHA` and `The deployed commit is` lines do not name the frozen branch head. The plan comparison needs the Paperclip runtime environment; without it the branch check still runs and the plan comparison is reported as skipped. `release-pin.json` records the import source - the branch names and the Blueprint file - so the import source is in the repository as well.
+
+Run it after every merge to the candidate, before the board is pointed at the frozen branch.
+
 ## 8. Phase 6: M4 production cutover
 
 ### 8.1 Tree-replacement commit
