@@ -233,6 +233,21 @@ describe('airportFreshness (TIR-2123)', () => {
     expect(freshness.state).toBe('historical')
   })
 
+  it('never falls back to the stale summary when the API omits the timestamp', () => {
+    // An API that predates the candidate fix (e527c8b) sends no
+    // latestReportedAt at all. During a deploy the web bundle and the API can
+    // be one release apart, so the badge has to read the report count the page
+    // prints instead of the mount-time summary snapshot.
+    const freshness = airportFreshness({
+      summaryReportedAt: null,
+      statsReportedAt: undefined,
+      sampleSize: 10,
+    })
+    expect(freshness.latestReportedAt).toBe(null)
+    expect(freshness.hasReports).toBe(true)
+    expect(freshness.state).toBe('historical')
+  })
+
   it('treats loaded stats with no reports at all as awaiting the first report', () => {
     const freshness = airportFreshness({
       summaryReportedAt: '2026-12-14T01:00:00.000Z',

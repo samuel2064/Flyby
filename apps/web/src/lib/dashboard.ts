@@ -149,9 +149,17 @@ export function freshnessState(
 // agree with the data the page renders. The summary row is a snapshot taken
 // when the app mounted, so a report from another traveler leaves it stale -
 // the badge would claim "waiting for first report" next to the statistics the
-// page just fetched. The wait-stats payload carries its own latestReportedAt
-// and sample size, so once it has loaded the page's own data is authoritative;
-// the summary row is only used until then.
+// page just fetched. The wait-stats payload is authoritative once it has
+// loaded: it carries the sample size the page prints, and (from the candidate
+// fix e527c8b) its own latestReportedAt. The summary row is only used until
+// then.
+//
+// The payload is detected by its sample size, not by the timestamp: an API
+// that predates e527c8b omits latestReportedAt entirely, and during a deploy
+// the web bundle and the API can be one release apart. Falling back to the
+// stale summary in that window would reintroduce the contradiction, so a
+// payload without a timestamp still counts as "the page knows how many
+// reports it has" - the badge must not deny them.
 export interface AirportFreshnessInput {
   summaryReportedAt: string | null
   // undefined = the wait-stats payload has not loaded yet.
@@ -166,9 +174,9 @@ export interface AirportFreshness {
 }
 
 export function airportFreshness(input: AirportFreshnessInput): AirportFreshness {
-  if (input.statsReportedAt !== undefined) {
-    const latestReportedAt = input.statsReportedAt
-    const hasReports = latestReportedAt !== null || (input.sampleSize ?? 0) > 0
+  if (input.sampleSize !== undefined) {
+    const latestReportedAt = input.statsReportedAt ?? null
+    const hasReports = latestReportedAt !== null || input.sampleSize > 0
     return {
       latestReportedAt,
       hasReports,
