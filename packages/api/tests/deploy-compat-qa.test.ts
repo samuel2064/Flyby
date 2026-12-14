@@ -101,6 +101,11 @@ describe("compat subscribe surface", () => {
     expect(res.body.userId).toBe("qa-user-1");
     expect(res.body.p256dh).toBeUndefined();
     expect(res.body.auth).toBeUndefined();
+    // The push auth secret is also the deletion capability (deploy-tree
+    // TIR-391 / TIR-1758): it is handed back to the caller that supplied it,
+    // in a header only - never in the body.
+    expect(res.headers["x-subscription-auth"]).toBe("auth_cp_secret");
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
 
   it("idempotent re-subscribe is a 200 update", async () => {
@@ -158,7 +163,7 @@ describe("compat subscription listing (TIR-309 redaction contract)", () => {
 });
 
 describe("compat delete subscription", () => {
-  it("404s unknown ids, deletes real ones", async () => {
+  it("404s unknown ids, deletes real ones when the capability is presented", async () => {
     const missing = await request(app).delete("/api/subscriptions/" + seededSubId + "-nope");
     expect(missing.status).toBe(404);
 
@@ -170,14 +175,69 @@ describe("compat delete subscription", () => {
         userId: undefined,
       },
     });
-    const del = await request(app).delete(`/api/subscriptions/${fresh.id}`);
+    const del = await request(app)
+      .delete(`/api/subscriptions/${fresh.id}`)
+      .set("X-Subscription-Auth", "a");
     expect(del.status).toBe(200);
     expect(del.body.id).toBe(fresh.id);
   });
 
-  it("403s on owner mismatch (X-User-Id)", async () => {
+  it("401s without the deletion capability and leaves the row in place", async () => {
+    const fresh = await prisma.notificationSubscription.create({
+      data: {
+        endpoint: "https://push.example.com/qa-no-capability",
+        keys: JSON.stringify({ p256dh: "k", auth: "cap_secret" }),
+        airportId: qaAirportId,
+        userId: undefined,
+      },
+    });
+
+    const noHeader = await request(app).delete(`/api/subscriptions/${fresh.id}`);
+    expect(noHeader.status).toBe(401);
+    expect(noHeader.body.error).toBe("unauthorized");
+
+    const wrongCapability = await request(app)
+      .delete(`/api/subscriptions/${fresh.id}`)
+      .set("X-Subscription-Auth", "not-the-capability");
+    expect(wrongCapability.status).toBe(401);
+
+    // A client-asserted identity is not authentication: knowing the owner's
+    // user id must not be enough to delete their subscription.
+    const forgedIdentity = await request(app)
+      .delete(`/api/subscriptions/${fresh.id}`)
+      .set("X-User-Id", "qa-intruder");
+    expect(forgedIdentity.status).toBe(401);
+
+    const stillThere = await prisma.notificationSubscription.findUnique({ where: { id: fresh.id } });
+    expect(stillThere).not.toBeNull();
+
+    const deleted = await request(app)
+      .delete(`/api/subscriptions/${fresh.id}`)
+      .set("X-Subscription-Auth", "cap_secret");
+    expect(deleted.status).toBe(200);
+    const gone = await prisma.notificationSubscription.findUnique({ where: { id: fresh.id } });
+    expect(gone).toBeNull();
+  });
+
+  it("accepts the capability in a JSON body when headers are unavailable", async () => {
+    const fresh = await prisma.notificationSubscription.create({
+      data: {
+        endpoint: "https://push.example.com/qa-body-capability",
+        keys: JSON.stringify({ p256dh: "k", auth: "body_cap_secret" }),
+        airportId: qaAirportId,
+        userId: undefined,
+      },
+    });
+    const del = await request(app)
+      .delete(`/api/subscriptions/${fresh.id}`)
+      .send({ auth: "body_cap_secret" });
+    expect(del.status).toBe(200);
+  });
+
+  it("403s on owner mismatch (X-User-Id) once the capability is valid", async () => {
     const mismatch = await request(app)
       .delete(`/api/subscriptions/${seededSubId}`)
+      .set("X-Subscription-Auth", "auth_qa")
       .set("X-User-Id", "qa-intruder");
     expect(mismatch.status).toBe(403);
   });
@@ -222,6 +282,33 @@ describe("compat preferences", () => {
     const get = await request(app).get("/api/notifications/preferences/qa-persist");
     expect(get.body.thresholdMinutes).toBe(45);
     expect(get.body.dndStart).toBe("21:00"); // hour-granularity compat mapping
+  });
+
+  it("404s the unauthenticated preference surface in production (deploy-tree TIR-1690)", async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const read = await request(app).get("/api/notifications/preferences/qa-persist");
+      expect(read.status).toBe(404);
+      expect(read.body.error).toBe("not_found");
+
+      const write = await request(app)
+        .patch("/api/notifications/preferences/qa-persist")
+        .send({ thresholdMinutes: 1 });
+      expect(write.status).toBe(404);
+
+      const singletonWrite = await request(app).put("/api/preferences").send({ minWaitChange: 3 });
+      expect(singletonWrite.status).toBe(404);
+
+      const aliasWrite = await request(app).put("/api/notifications/prefs").send({ minWaitChange: 3 });
+      expect(aliasWrite.status).toBe(404);
+
+      // The read-only singleton stays available - the deployed tree keeps it.
+      const singletonRead = await request(app).get("/api/preferences");
+      expect(singletonRead.status).toBe(200);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
   });
 });
 
