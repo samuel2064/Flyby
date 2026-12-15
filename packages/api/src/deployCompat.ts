@@ -1,6 +1,10 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
 import { prisma } from "./prisma";
+import {
+  deliverPushToSubscription,
+  type PushDeliveryResult,
+} from "./notifications";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 import { errorTotal } from "./metrics";
 import { publishWaitTime, subscribeCheckpoint } from "./redis";
@@ -1088,7 +1092,7 @@ export function compatSseClientCount(): number {
 }
 
 let compatMsgSeq = 1;
-export const compatTriggerNotification = (req: Request, res: Response) => {
+export const compatTriggerNotification = async (req: Request, res: Response) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const subscriptionId = body.subscriptionId;
   const payloadIn = (body.payload ?? {}) as NotificationPayload;
@@ -1131,7 +1135,28 @@ export const compatTriggerNotification = (req: Request, res: Response) => {
       compatSseClients.delete(client);
     }
   }
-  res.json({ sent: true, messageId, payload, deliveredTo });
+  // Real web-push delivery to the targeted subscription (deploy-tree TIR-1753).
+  // The deployed tree resolves the subscription by id or endpoint alias and
+  // reports the delivery outcome in an additive `push` field; a push failure
+  // never fails the request.
+  let pushResult: PushDeliveryResult | null = null;
+  try {
+    const subscription =
+      (await prisma.notificationSubscription.findUnique({ where: { id: subscriptionId } })) ??
+      (await prisma.notificationSubscription.findFirst({ where: { endpoint: subscriptionId } }));
+    if (subscription) {
+      pushResult = await deliverPushToSubscription(subscription, JSON.stringify(payload));
+    }
+  } catch (err) {
+    console.warn("trigger push delivery skipped:", err);
+  }
+  res.json({
+    sent: true,
+    messageId,
+    payload,
+    deliveredTo,
+    ...(pushResult ? { push: pushResult } : {}),
+  });
 };
 
 // --- admin moderation ---------------------------------------------------------
