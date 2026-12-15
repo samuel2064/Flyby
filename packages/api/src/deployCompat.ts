@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { prisma } from "./prisma";
 import {
   deliverPushToSubscription,
+  dispatchWaitTimeAlerts,
   type PushDeliveryResult,
 } from "./notifications";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
@@ -298,6 +299,29 @@ export const postWaitTimeCompat = async (req: Request, res: Response) => {
       reportType: waitTime.reportType,
       reportedAt: waitTime.reportedAt,
     });
+
+    // Report-driven push fan-out (deploy-tree TIR-1753). The deployed tree
+    // notifies the airport's subscribers when a report crosses their
+    // threshold; the native report route does the same. Without this the
+    // deploy-tree report path would silently stop producing push
+    // notifications at the cutover. The alert evaluator, DND and per
+    // subscriber rate limits live in dispatchWaitTimeAlerts; errors here MUST
+    // NOT break the report submission - a notification outage is a
+    // best-effort side effect, not a report failure. Gated by
+    // FLYBY_AUTO_NOTIFICATIONS like the native route (defaults to enabled).
+    if (process.env.FLYBY_AUTO_NOTIFICATIONS !== "false") {
+      try {
+        await dispatchWaitTimeAlerts({
+          airportId: airport.id,
+          checkpointId: waitTime.checkpointId,
+          minutes: Math.round(waitTime.minutes),
+          currentReportedAt: waitTime.reportedAt,
+        });
+      } catch (notifyErr) {
+        console.error("auto-notification dispatch error:", notifyErr);
+        errorTotal.labels("dispatchWaitTimeAlerts").inc();
+      }
+    }
 
     res.status(201).json({
       id: waitTime.id,
