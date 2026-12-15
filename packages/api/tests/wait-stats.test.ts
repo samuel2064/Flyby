@@ -122,6 +122,7 @@ describe("computeWaitStats", () => {
     expect(stats.overall.averageMinutes).toBeNull();
     expect(stats.overall.p50Minutes).toBeNull();
     expect(stats.overall.p90Minutes).toBeNull();
+    expect(stats.overall.p95Minutes).toBeNull();
     expect(stats.byHourOfDay).toHaveLength(24);
     expect(stats.byDayOfWeek).toHaveLength(7);
     expect(stats.byHourOfDay.every((b) => b.averageMinutes === null)).toBe(true);
@@ -134,7 +135,7 @@ describe("computeWaitStats", () => {
     expect(dayCount).toBe(3);
   });
 
-  it("reports full aggregate patterns at the 5-report minimum", () => {
+  it("keeps the average at 5 reports but suppresses percentiles and patterns", () => {
     const at = new Date("2026-01-05T12:00:00.000Z");
     const stats = computeWaitStats("UTC", [10, 20, 30, 40, 50].map((minutes) => ({
       minutes,
@@ -142,47 +143,59 @@ describe("computeWaitStats", () => {
     })));
     expect(stats.sampleSize).toBe(5);
     expect(stats.overall.averageMinutes).toBe(30);
-    expect(stats.overall.p50Minutes).toBe(30);
-    expect(stats.byHourOfDay[12].averageMinutes).toBe(30);
-    expect(stats.byDayOfWeek[1].averageMinutes).toBe(30);
+    expect(stats.overall.p50Minutes).toBeNull();
+    expect(stats.overall.p90Minutes).toBeNull();
+    expect(stats.overall.p95Minutes).toBeNull();
+    expect(stats.byHourOfDay[12].averageMinutes).toBeNull();
+    expect(stats.byDayOfWeek[1].averageMinutes).toBeNull();
   });
 
-  it("suppresses an hour pattern built from fewer than 5 samples (TIR-2309)", () => {
-    // Six reports spread over six different hours of one day: the airport
-    // total clears the minimum, but every hour holds a single observation. A
-    // "busiest hour" chart built from those would be noise presented as a
-    // pattern, so each hour bucket is suppressed on its own sample size.
+  it("publishes percentiles at 30 reports and suppresses them at 29", () => {
+    const at = new Date("2026-01-05T12:00:00.000Z");
+    const reports = Array.from({ length: 29 }, () => ({ minutes: 30, reportedAt: at }));
+    const below = computeWaitStats("UTC", reports);
+    expect(below.overall.p50Minutes).toBeNull();
+    expect(below.overall.p90Minutes).toBeNull();
+    expect(below.overall.p95Minutes).toBeNull();
+
+    const atThreshold = computeWaitStats("UTC", [
+      ...reports,
+      { minutes: 30, reportedAt: at },
+    ]);
+    expect(atThreshold.overall.p50Minutes).toBe(30);
+    expect(atThreshold.overall.p90Minutes).toBe(30);
+    expect(atThreshold.overall.p95Minutes).toBe(30);
+  });
+
+  it("publishes hour and day patterns at 100 reports and suppresses them at 99", () => {
+    const at = new Date("2026-01-05T12:00:00.000Z");
+    const reports = Array.from({ length: 99 }, () => ({ minutes: 30, reportedAt: at }));
+    const below = computeWaitStats("UTC", reports);
+    expect(below.byHourOfDay[12].averageMinutes).toBeNull();
+    expect(below.byDayOfWeek[1].averageMinutes).toBeNull();
+
+    const atThreshold = computeWaitStats("UTC", [
+      ...reports,
+      { minutes: 30, reportedAt: at },
+    ]);
+    expect(atThreshold.byHourOfDay[12].averageMinutes).toBe(30);
+    expect(atThreshold.byDayOfWeek[1].averageMinutes).toBe(30);
+  });
+
+  it("suppresses an hour pattern built from fewer than 100 samples (TIR-2366)", () => {
     const stats = computeWaitStats("UTC", [10, 20, 30, 40, 50, 60].map((minutes, index) => ({
       minutes,
       reportedAt: new Date(Date.UTC(2026, 0, 5, 1 + index, 0, 0)),
     })));
     expect(stats.sampleSize).toBe(6);
     expect(stats.overall.averageMinutes).toBe(35);
+    expect(stats.overall.p50Minutes).toBeNull();
     expect(stats.byHourOfDay.every((b) => b.averageMinutes === null)).toBe(true);
-    expect(stats.byHourOfDay.every((b) => b.p50Minutes === null && b.p90Minutes === null)).toBe(true);
-    // The sample size stays in the payload so the UI can explain what is missing.
+    expect(stats.byHourOfDay.every((b) => b.p50Minutes === null && b.p90Minutes === null && b.p95Minutes === null)).toBe(true);
     expect(stats.byHourOfDay.reduce((sum, b) => sum + b.sampleSize, 0)).toBe(6);
-    // The day bucket has all six reports, so it clears the minimum itself.
     const monday = stats.byDayOfWeek.find((b) => b.day === 1);
     expect(monday?.sampleSize).toBe(6);
-    expect(monday?.averageMinutes).toBe(35);
-  });
-
-  it("keeps the buckets that reach the 5-sample minimum (TIR-2309)", () => {
-    const stats = computeWaitStats("UTC", [
-      ...[10, 20, 30, 40, 50].map((minutes) => ({
-        minutes,
-        reportedAt: new Date(Date.UTC(2026, 0, 5, 1, 0, 0)),
-      })),
-      { minutes: 99, reportedAt: new Date(Date.UTC(2026, 0, 5, 5, 0, 0)) },
-    ]);
-    const hourWithFive = stats.byHourOfDay.find((b) => b.sampleSize === 5);
-    expect(hourWithFive).toBeDefined();
-    expect(hourWithFive?.averageMinutes).toBe(30);
-    const hourWithOne = stats.byHourOfDay.find((b) => b.sampleSize === 1);
-    expect(hourWithOne?.averageMinutes).toBeNull();
-    expect(hourWithOne?.p50Minutes).toBeNull();
-    expect(hourWithOne?.sampleSize).toBe(1);
+    expect(monday?.averageMinutes).toBeNull();
   });
 
   it("returns nulls (not fabricated zeros) where buckets have no samples", () => {
@@ -237,6 +250,9 @@ describe("computeWaitTimesSummary", () => {
     expect(a.trend.currentSampleSize).toBe(1);
     expect(a.trend.previousSampleSize).toBe(1);
     expect(a.trend.windowHours).toBe(3);
+    expect(a.trend.insufficientDataMessage).toBe(
+      "Insufficient data for statistical analysis (1 report, need 30)",
+    );
 
     const b = trend.airports.find((x) => x.airport === "BBB")!;
     expect(b.latestWaitMinutes).toBeNull();
@@ -245,22 +261,26 @@ describe("computeWaitTimesSummary", () => {
     expect(trend.airportsWithData).toBe(1);
   });
 
-  it("reports trend statistics at the 5-report minimum with report age (TIR-2147)", () => {
+  it("reports trend statistics at 30 reports in each comparison window (TIR-2366)", () => {
     const now = Date.now();
     const reports = [
-      { minutes: 40, reportedAt: new Date(now - 30 * 60 * 1000) },
-      { minutes: 42, reportedAt: new Date(now - 45 * 60 * 1000) },
-      { minutes: 38, reportedAt: new Date(now - 60 * 60 * 1000) },
-      { minutes: 41, reportedAt: new Date(now - 90 * 60 * 1000) },
-      { minutes: 10, reportedAt: new Date(now - TREND_WINDOW_MS - 30 * 60 * 1000) },
+      ...Array.from({ length: 30 }, (_, index) => ({
+        minutes: 40,
+        reportedAt: new Date(now - (index + 1) * 60 * 1000),
+      })),
+      ...Array.from({ length: 30 }, (_, index) => ({
+        minutes: 10,
+        reportedAt: new Date(now - TREND_WINDOW_MS - (index + 1) * 60 * 1000),
+      })),
     ];
     const trend = computeWaitTimesSummary(now, airports, new Map([["AAA", reports]]));
     const a = trend.airports.find((x) => x.airport === "AAA")!;
-    expect(a.sampleSize).toBe(5);
-    expect(a.reportAgeMinutes).toBe(30);
+    expect(a.sampleSize).toBe(60);
+    expect(a.reportAgeMinutes).toBe(1);
     expect(a.trend.direction).toBe("up");
-    expect(a.trend.currentAverageMinutes).toBe(40.3);
+    expect(a.trend.currentAverageMinutes).toBe(40);
     expect(a.trend.previousAverageMinutes).toBe(10);
+    expect(a.trend.insufficientDataMessage).toBeNull();
   });
 
   it("returns null trend when either window has no reports", () => {
@@ -299,6 +319,9 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.overall.averageMinutes).toBeNull();
     expect(body.overall.p50Minutes).toBeNull();
     expect(body.overall.p90Minutes).toBeNull();
+    expect(body.overall.p95Minutes).toBeNull();
+    expect(body.thresholds.percentiles).toBe(30);
+    expect(body.thresholds.patterns).toBe(100);
     expect(body.byHourOfDay).toHaveLength(24);
     expect(body.byDayOfWeek).toHaveLength(7);
     expect(body.byHourOfDay.every((b: { averageMinutes: number | null }) => b.averageMinutes === null)).toBe(true);
@@ -369,6 +392,8 @@ describe("GET /api/wait-times/summary (route)", () => {
     const body = res.body;
     expect(body.airportCount).toBeGreaterThanOrEqual(52); // seed airports + our two
     expect(body.airportsWithData).toBeGreaterThanOrEqual(1);
+    expect(body.thresholds.percentiles).toBe(30);
+    expect(body.thresholds.patterns).toBe(100);
     expect(typeof body.generatedAt).toBe("string");
     const wst = body.airports.find((a: { airport: string }) => a.airport === WS_CODE);
     expect(wst).toBeDefined();

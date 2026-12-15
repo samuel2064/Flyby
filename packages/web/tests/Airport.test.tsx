@@ -533,7 +533,7 @@ describe("Airport page — best-time-today forecast chips", () => {
           name: "Terminal 1 Checkpoint A",
           terminal: "1",
           timezone: "America/New_York",
-          sampleCount: 8,
+          sampleCount: 120,
           overallAverageMinutes: 20,
           currentConsensusMinutes: 15,
           liveConsensusMinutes: 15,
@@ -616,7 +616,9 @@ describe("Airport page — best-time-today forecast chips", () => {
     // cp-2 has no forecast: the card says why, and how many reports it has.
     expect(screen.getByText("No forecast yet")).toBeDefined();
     expect(
-      screen.getByText(/Forecasts need at least 5 reports from past weeks; this checkpoint has 0/),
+      screen.getByText(
+        /Insufficient data for statistical analysis \(0 reports, need 100\)/,
+      ),
     ).toBeDefined();
   });
 

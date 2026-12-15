@@ -346,8 +346,8 @@ describe("AirportDetail forecast enrichment", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the best-time chip and consensus line with at least 5 reports", async () => {
-    const forecastCalls = mockDetailWithForecast(5);
+  it("renders the best-time chip and consensus line with at least 100 reports", async () => {
+    const forecastCalls = mockDetailWithForecast(100);
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />
@@ -357,13 +357,13 @@ describe("AirportDetail forecast enrichment", () => {
     const chip = await screen.findByTestId("best-time-chip");
     expect(chip.textContent).toContain("Best ~6 AM · 9 min");
     expect(screen.getByTestId("crowd-consensus-line").textContent).toContain(
-      "Crowd consensus ~19 min (5 reports)",
+      "Crowd consensus ~19 min (100 reports)",
     );
     expect(forecastCalls).toHaveLength(1);
   });
 
-  it("renders neither enrichment element below 5 reports", async () => {
-    mockDetailWithForecast(4);
+  it("renders neither enrichment element below 100 reports", async () => {
+    mockDetailWithForecast(99);
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />

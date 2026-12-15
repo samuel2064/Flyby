@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCheckpointBars,
+  DEFAULT_STATISTICS_THRESHOLDS,
   filterAirports,
   formatAge,
   formatAverage,
@@ -8,7 +9,12 @@ import {
   formatObservationTime,
   freshnessState,
   freshnessStateFor,
+  hasEnoughReports,
+  insufficientStatisticsMessage,
   isHistorical,
+  MIN_REPORTS_FOR_PATTERNS,
+  MIN_REPORTS_FOR_PERCENTILES,
+  resolveStatisticsThresholds,
   severityFor,
   sortBySeverity,
   FRESHNESS_LABELS,
@@ -261,5 +267,52 @@ describe('buildCheckpointBars', () => {
       { airportCode: 'LAX', code: 'B', accuracy: 90, estimatedWaitTimeMinutes: 20 },
     ])
     expect(bars.map((b) => b.name)).toEqual(['LAX B', 'JFK A'])
+  })
+})
+
+describe('statistics thresholds (TIR-2366)', () => {
+  it('publishes the 30-report percentile and 100-report pattern defaults', () => {
+    expect(MIN_REPORTS_FOR_PERCENTILES).toBe(30)
+    expect(MIN_REPORTS_FOR_PATTERNS).toBe(100)
+    expect(DEFAULT_STATISTICS_THRESHOLDS.percentiles).toBe(30)
+    expect(DEFAULT_STATISTICS_THRESHOLDS.patterns).toBe(100)
+  })
+
+  it('gates percentiles at 30 and patterns at 100', () => {
+    expect(hasEnoughReports(29, MIN_REPORTS_FOR_PERCENTILES)).toBe(false)
+    expect(hasEnoughReports(30, MIN_REPORTS_FOR_PERCENTILES)).toBe(true)
+    expect(hasEnoughReports(99, MIN_REPORTS_FOR_PATTERNS)).toBe(false)
+    expect(hasEnoughReports(100, MIN_REPORTS_FOR_PATTERNS)).toBe(true)
+  })
+
+  it('honors thresholds shipped by the API over the local defaults', () => {
+    const resolved = resolveStatisticsThresholds({ percentiles: 50, patterns: 250 })
+    expect(resolved.percentiles).toBe(50)
+    expect(resolved.patterns).toBe(250)
+    expect(resolved.average).toBe(DEFAULT_STATISTICS_THRESHOLDS.average)
+    expect(resolved.trends).toBe(DEFAULT_STATISTICS_THRESHOLDS.trends)
+  })
+
+  it('falls back to the defaults for missing or invalid thresholds', () => {
+    expect(resolveStatisticsThresholds()).toEqual(DEFAULT_STATISTICS_THRESHOLDS)
+    expect(resolveStatisticsThresholds(null)).toEqual(DEFAULT_STATISTICS_THRESHOLDS)
+    expect(resolveStatisticsThresholds({ percentiles: 0, patterns: -1 })).toEqual(
+      DEFAULT_STATISTICS_THRESHOLDS,
+    )
+    expect(resolveStatisticsThresholds({ percentiles: 12.5 })).toEqual(
+      DEFAULT_STATISTICS_THRESHOLDS,
+    )
+  })
+
+  it('explains the gap in the numbers the traveler sees', () => {
+    expect(insufficientStatisticsMessage(0, 100)).toBe(
+      'Insufficient data for statistical analysis (0 reports, need 100)',
+    )
+    expect(insufficientStatisticsMessage(1, 30)).toBe(
+      'Insufficient data for statistical analysis (1 report, need 30)',
+    )
+    expect(insufficientStatisticsMessage(29, 30)).toBe(
+      'Insufficient data for statistical analysis (29 reports, need 30)',
+    )
   })
 })

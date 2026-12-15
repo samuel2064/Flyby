@@ -3,6 +3,13 @@ import { apiFetch } from './client'
 // Dashboard data contracts (TIR-317): verified live shapes from
 // GET /api/wait-times/summary and GET /api/airports/:code/wait-stats.
 
+export interface StatisticsThresholds {
+  average: number
+  percentiles: number
+  patterns: number
+  trends: number
+}
+
 export interface AirportSummary {
   airport: string
   airportName: string
@@ -18,18 +25,21 @@ export interface AirportSummary {
     currentSampleSize: number
     previousSampleSize: number
     windowHours: number
+    insufficientDataMessage?: string | null
   } | null
 }
 
 export interface WaitTimesSummary {
   airports: AirportSummary[]
   airportCount: number
+  thresholds?: StatisticsThresholds
 }
 
 export interface StatsBucket {
   averageMinutes: number | null
   p50Minutes: number | null
   p90Minutes: number | null
+  p95Minutes?: number | null
   sampleSize: number
 }
 
@@ -49,6 +59,7 @@ export interface AirportStats {
   latestWaitMinutes: number | null
   latestReportedAt: string | null
   reportAgeMinutes: number | null
+  thresholds?: StatisticsThresholds
   overall: StatsBucket
   byHourOfDay: HourBucket[]
   byDayOfWeek: DayBucket[]

@@ -108,16 +108,18 @@ describe("checkpoints edge cases — unit functions", () => {
         { minutes: 50, msAgo: 90 * 60 * 1000, reportType: "clear" },
         { minutes: 60, msAgo: 110 * 60 * 1000, reportType: "standard" },
       ];
-      for (const r of baseReports) {
-        await prisma.waitTime.create({
-          data: {
-            checkpointId: seededCheckpointId,
-            minutes: r.minutes,
-            source: "crowd",
-            reportType: r.reportType,
-            reportedAt: new Date(now - r.msAgo),
-          },
-        });
+      for (let repeat = 0; repeat < 5; repeat++) {
+        for (const r of baseReports) {
+          await prisma.waitTime.create({
+            data: {
+              checkpointId: seededCheckpointId,
+              minutes: r.minutes,
+              source: "crowd",
+              reportType: r.reportType,
+              reportedAt: new Date(now - r.msAgo),
+            },
+          });
+        }
       }
     });
 
@@ -133,15 +135,14 @@ describe("checkpoints edge cases — unit functions", () => {
     it("calculates p90 correctly via stats endpoint", async () => {
       const res = await request(app).get(`/api/checkpoints/${seededCheckpointId}/stats?hours=3`);
       expect(res.status).toBe(200);
-      // p90: pos = (6-1)*0.9 = 4.5 -> sorted[4]=50, sorted[5]=60 -> 50 + 0.5*(60-50) = 55
-      expect(res.body.data.p90).toBe(55);
+      expect(res.body.data.count).toBe(30);
+      expect(res.body.data.p90).toBe(60);
     });
 
     it("calculates median correctly via stats endpoint", async () => {
       const res = await request(app).get(`/api/checkpoints/${seededCheckpointId}/stats?hours=3`);
       expect(res.status).toBe(200);
-      // median of [10,20,30,40,50,60] = 35
-      expect(res.body.data.median).toBe(35);
+      expect(res.body.data.median).toBe(35); // (30+40)/2 across the two middle values
     });
   });
 });

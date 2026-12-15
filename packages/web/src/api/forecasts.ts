@@ -1,4 +1,5 @@
 import { apiFetch } from './client'
+import type { StatisticsThresholds } from './summary'
 
 // Contract: GET /api/airports/:code/forecasts (docs/API.md, TIR-300).
 // One round trip forecasts every checkpoint at the airport - the chips never
@@ -22,6 +23,7 @@ export interface AirportForecastEntry {
   terminal: string | null
   timezone: string
   sampleCount: number
+  thresholds?: StatisticsThresholds
   overallAverageMinutes: number | null
   currentConsensusMinutes: number | null
   liveConsensusMinutes: number | null

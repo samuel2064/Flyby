@@ -113,7 +113,9 @@ describe("AirportDetail forecast empty state (TIR-2150)", () => {
 
     expect(screen.getByText("No forecast yet")).toBeDefined();
     expect(
-      screen.getByText(/Forecasts need at least 5 reports from past weeks; this checkpoint has 3/),
+      screen.getByText(
+        /Insufficient data for statistical analysis \(3 reports, need 100\)/,
+      ),
     ).toBeDefined();
     // No prediction is shown on a sample this small.
     expect(screen.queryByTestId("best-time-chip")).toBeNull();
@@ -143,7 +145,7 @@ describe("AirportDetail forecast empty state (TIR-2150)", () => {
       "/wait-stats": async () => jsonResponse(stats),
       "/checkpoints/airport/": async () => jsonResponse({ data: [checkpoint] }),
       "/forecasts": async () =>
-        jsonResponse({ data: { forecasts: [forecastEntry(12)] } }),
+        jsonResponse({ data: { forecasts: [forecastEntry(120)] } }),
     });
     renderDetail();
 

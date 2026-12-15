@@ -216,15 +216,19 @@ Get aggregated wait-time statistics for a checkpoint over a time window.
   - `windowHours`: the look-back window used
   - `count`: number of reports in the window (0 if none)
   - `min`, `max`: the raw observations (always present when there are reports)
-  - `avg`, `median`, `p90`: wait-time statistics, null below the 5-report minimum
+  - `avg`, `median`, `p90`, `p95`: wait-time statistics. `avg` is null below the 5-report average minimum; `median`, `p90` and `p95` are null below the 30-report percentile minimum
   - `byReportType`: array of `{ reportType, count, avg }` sorted by count desc; `avg` is null for a type with fewer than 5 reports
-  - `byHourOfDay`: array of `{ hour, count, avg }` (local airport timezone) sorted by hour asc; `avg` is null for an hour with fewer than 5 reports
-  - `trend`: `{ firstHalfAvg, secondHalfAvg, delta }` or null below the 5-report minimum
+  - `byHourOfDay`: array of `{ hour, count, avg }` (local airport timezone) sorted by hour asc; every `avg` is null below the 100-report pattern minimum
+  - `trend`: `{ firstHalfAvg, secondHalfAvg, delta }` or null below the 30-report trend minimum
+  - `thresholds`: `{ average, percentiles, patterns, trends }` — the thresholds this response was computed with, so a client renders the same gate the API applied
 
-  The 5-report minimum (`MIN_REPORTS_FOR_STATS`) applies to every statistic
-  this endpoint publishes: a p90 or an hourly average built from one or two
-  observations is a fabricated-looking number, so it is null instead. Counts,
-  min and max are observations and stay.
+  Thresholds are configurable per deployment: `FLYBY_MIN_REPORTS_FOR_AVERAGE`
+  (default 5), `FLYBY_MIN_REPORTS_FOR_PERCENTILES` (default 30),
+  `FLYBY_MIN_REPORTS_FOR_PATTERNS` (default 100) and
+  `FLYBY_MIN_REPORTS_FOR_TRENDS` (default 30). A p90 built from one or two
+  observations, an hourly pattern drawn from a handful of reports, or a trend
+  computed from a near-empty window is a fabricated-looking number, so it is
+  null instead. Counts, min and max are observations and stay.
 - `400 Bad Request` — Invalid id or `hours` out of range
 - `404 Not Found` — Checkpoint not found
 
@@ -249,7 +253,8 @@ Pattern-based wait-time forecast for a checkpoint: predicts expected wait minute
   - `checkpointId`, `airportCode`, `airportName`, `code`, `name`, `terminal`, `timezone`
   - `horizon`, `historyDays`: parameters used
   - `sampleCount`: number of reports in the history window
-  - `overallAverageMinutes`: average wait across all samples (null when none)
+  - `overallAverageMinutes`: average wait across all samples (null when none, and null below the 100-report pattern minimum)
+  - `thresholds`: `{ average, percentiles, patterns, trends }` — the thresholds this response was computed with
   - `currentConsensusMinutes`: recency-weighted consensus from the last 6h (null when no fresh reports)
   - `liveConsensusMinutes`: recency-weighted consensus from the last 60 minutes (null when no live reports); drives the imminent-slot blending
   - `predictions`: array of `{ hour, forecastFor, predictedMinutes, confidence, sampleCount, source }` for each upcoming hour:
@@ -261,6 +266,7 @@ Pattern-based wait-time forecast for a checkpoint: predicts expected wait minute
     - Live-window reports never double-count: the hour-of-day pattern baseline excludes reports from the last hour
   - `bestHours`: up to 3 quietest upcoming hours backed by pattern and/or live data (`"pattern"` or `"blended"` only), sorted ascending — `{ hour, forecastFor, predictedMinutes }`
   - When `sampleCount` is 0: `predictions` and `bestHours` are empty arrays and stat fields are null
+  - Below the 100-report pattern minimum (`FLYBY_MIN_REPORTS_FOR_PATTERNS`): `predictions` and `bestHours` are empty arrays and `overallAverageMinutes` is null — a forecast nobody can stand behind is not published. `currentConsensusMinutes` and `liveConsensusMinutes` still report the live crowd signal.
 - `400 Bad Request` — Invalid id, `horizon` not in 1-24, or `days` not in 1-30
 - `404 Not Found` — Checkpoint not found
 
@@ -270,13 +276,28 @@ Pattern-based wait-time forecast for a checkpoint: predicts expected wait minute
 Cross-airport overview for the dashboard landing view: every supported airport with its latest reported wait and a 3h-vs-previous-3h trend direction. Compute-on-read with a 5-minute response cache (`CacheTtlSeconds` metadata included); moderation-hidden reports are excluded and a flag-threshold exclusion invalidates the cache immediately.
 
 **Responses**
-- `200 OK` — `{ airportCount, airportsWithData, airports: [...], generatedAt, cacheTtlSeconds }` where each airport entry is `{ airport, airportName, timezone, latestWaitMinutes|null, latestReportedAt|null, sampleSize, trend: { direction: "up"|"down"|"flat"|null, currentAverageMinutes|null, previousAverageMinutes|null, currentSampleSize, previousSampleSize, windowHours } }`
+- `200 OK` — `{ airportCount, airportsWithData, thresholds, airports: [...], generatedAt, cacheTtlSeconds }` where each airport entry is `{ airport, airportName, timezone, latestWaitMinutes|null, latestReportedAt|null, sampleSize, trend: { direction: "up"|"down"|"flat"|null, currentAverageMinutes|null, previousAverageMinutes|null, currentSampleSize, previousSampleSize, windowHours, insufficientDataMessage|null } }` — the trend is null (with `insufficientDataMessage` explaining the gap) unless both comparison windows hold at least `FLYBY_MIN_REPORTS_FOR_TRENDS` (default 30) reports
 - `500 Internal Server Error` — `{ error: "Database unavailable" }` (never fabricated)
 
 ### GET /api/airports/:code/wait-stats
 Per-airport wait-time aggregates. Buckets with no reports return null stats (truthful zero data, not zeros).
 
-Every published statistic is backed by at least 5 reports (`MIN_REPORTS_FOR_STATS`). The airport total, each hour bucket and each day-of-week bucket are judged separately: an airport with 12 reports spread over 12 different hours reports its overall percentiles but no hour or day pattern, because every one of those buckets holds a single observation. Suppressed buckets keep their `sampleSize`, so the UI can explain what is missing.
+Every published statistic is backed by enough reports to mean something. The
+thresholds are configurable per deployment and travel with the response in
+`thresholds`:
+
+| Statistic | Minimum | Env var (default) |
+|-----------|---------|-------------------|
+| average wait | 5 | `FLYBY_MIN_REPORTS_FOR_AVERAGE` (5) |
+| percentiles (P50/P90/P95) | 30 | `FLYBY_MIN_REPORTS_FOR_PERCENTILES` (30) |
+| hour and day-of-week patterns | 100 | `FLYBY_MIN_REPORTS_FOR_PATTERNS` (100) |
+| trends | 30 per comparison window | `FLYBY_MIN_REPORTS_FOR_TRENDS` (30) |
+
+The airport total is judged for the average and the percentiles; the pattern
+charts are judged on the total sample size, so an airport with 120 reports
+spread over 24 hours publishes its hour-of-day pattern while one with 99
+publishes none. Suppressed buckets keep their `sampleSize`, so the UI can
+explain what is missing.
 
 **Path Parameters**
 | Param | Type | Description |
@@ -284,7 +305,7 @@ Every published statistic is backed by at least 5 reports (`MIN_REPORTS_FOR_STAT
 | `code` | string | 3-letter IATA airport code |
 
 **Responses**
-- `200 OK` — `{ airport, airportName, timezone, sampleSize, overall: { averageMinutes|null, p50Minutes|null, p90Minutes|null, sampleSize }, byHourOfDay: [{ hour, ...BucketStats }] (24 elements), byDayOfWeek: [{ day, ...BucketStats }] (7 elements), generatedAt, cacheTtlSeconds }`
+- `200 OK` — `{ airport, airportName, timezone, sampleSize, thresholds, overall: { averageMinutes|null, p50Minutes|null, p90Minutes|null, p95Minutes|null, sampleSize }, byHourOfDay: [{ hour, ...BucketStats }] (24 elements), byDayOfWeek: [{ day, ...BucketStats }] (7 elements), generatedAt, cacheTtlSeconds }`
 - `400 Bad Request` — invalid IATA code format
 - `404 Not Found` — unknown airport
 - `500 Internal Server Error` — `{ error: "Database unavailable" }`

@@ -4,13 +4,16 @@ import { useApi } from "../hooks/useApi";
 import { useSse } from "../hooks/useSse";
 import { apiUrl } from "../lib/apiUrl";
 import { useOfflineQueue } from "../hooks/useOfflineQueue";
+import type { StatisticsThresholds } from "../api/summary";
 import {
   formatAge,
   formatMinutes,
   formatObservationTime,
   freshnessState,
   isHistorical,
-  MIN_REPORTS_FOR_STATS,
+  hasEnoughReports,
+  insufficientStatisticsMessage,
+  resolveStatisticsThresholds,
   severityFor,
   SEVERITY_SPECS,
 } from "../lib/dashboard";
@@ -60,6 +63,7 @@ interface CheckpointForecast {
   terminal: string | null;
   timezone: string;
   sampleCount: number;
+  thresholds?: StatisticsThresholds;
   overallAverageMinutes: number | null;
   currentConsensusMinutes: number | null;
   liveConsensusMinutes: number | null;
@@ -92,11 +96,13 @@ function BestTimeChip({
   loading,
   failed,
   sampleCount,
+  minimumSampleCount,
 }: {
   best: ForecastBestHour | undefined;
   loading: boolean;
   failed: boolean;
   sampleCount?: number;
+  minimumSampleCount: number;
 }) {
   if (loading) {
     return <div className="mt-1 h-4 w-24 rounded-full bg-gray-200 animate-pulse" aria-hidden="true" data-testid="best-time-skeleton" />;
@@ -120,9 +126,9 @@ function BestTimeChip({
       description={
         failed
           ? "We could not load the forecast for this checkpoint. The reported wait times above are still current."
-          : `Forecasts need at least ${MIN_REPORTS_FOR_STATS} reports from past weeks${
-              typeof sampleCount === "number" ? `; this checkpoint has ${sampleCount}` : ""
-            }. Reporting the wait you saw is what fills it in.`
+          : typeof sampleCount === "number"
+            ? `${insufficientStatisticsMessage(sampleCount, minimumSampleCount)}. Reporting the wait you saw is what fills it in.`
+            : `Forecasts need at least ${minimumSampleCount} reports from past weeks. Reporting the wait you saw is what fills it in.`
       }
     />
   );
@@ -202,15 +208,14 @@ export default function Airport() {
   // Map checkpointId -> forecast sample size, so the empty state can say how
   // many reports the checkpoint actually has (TIR-2150).
   const sampleCountByCheckpoint = new Map<string, number>();
+  const thresholdByCheckpoint = new Map<string, number>();
   if (!forecastsError && Array.isArray(forecastsData?.forecasts)) {
     for (const f of forecastsData.forecasts) {
-      // A prediction built on fewer than MIN_REPORTS_FOR_STATS reports is not
-      // shown (TIR-2150 / Finding 3): the empty state explains the gap
-      // instead of a confident number nobody can stand behind.
+      const thresholds = resolveStatisticsThresholds(f?.thresholds);
       if (
         f?.checkpointId &&
         typeof f.sampleCount === "number" &&
-        f.sampleCount >= MIN_REPORTS_FOR_STATS &&
+        hasEnoughReports(f.sampleCount, thresholds.patterns) &&
         Array.isArray(f.bestHours) &&
         f.bestHours.length > 0
       ) {
@@ -218,6 +223,7 @@ export default function Airport() {
       }
       if (f?.checkpointId && typeof f.sampleCount === "number") {
         sampleCountByCheckpoint.set(f.checkpointId, f.sampleCount);
+        thresholdByCheckpoint.set(f.checkpointId, thresholds.patterns);
       }
     }
   }
@@ -347,6 +353,9 @@ export default function Airport() {
                 loading={forecastsLoading}
                 failed={Boolean(forecastsError)}
                 sampleCount={sampleCountByCheckpoint.get(cp.id)}
+                minimumSampleCount={
+                  thresholdByCheckpoint.get(cp.id) ?? resolveStatisticsThresholds().patterns
+                }
               />
             </div>
             <div className="flex items-center gap-3">

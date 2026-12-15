@@ -8,7 +8,7 @@ import { computeAccuracy, computeConsensus, VISIBLE_REPORT_WHERE } from "./waitT
 import { dispatchWaitTimeAlerts } from "./notifications";
 import { resolveCompatCheckpointId } from "./deployCompat";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
-import { MIN_REPORTS_FOR_STATS } from "./waitStats";
+import { STATISTICS_THRESHOLDS, type StatisticsThresholds } from "./waitStats";
 import { invalidateWaitStatsCaches } from "./waitStatsRoutes";
 import { reportClientIp, reportIdentityWindowOk, reportIpWindowOk, reportLimitKey } from "./reportLimits";
 import { validateUUID, validateReportedAt, validateMinutes, validateLineType, validateReportType, validateSource } from "./validation";
@@ -460,9 +460,11 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
         avg: null,
         median: null,
         p90: null,
+        p95: null,
         byReportType: [],
         byHourOfDay: [],
         trend: null,
+        thresholds: STATISTICS_THRESHOLDS,
       };
       res.json({ data });
       return;
@@ -475,6 +477,7 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
     const avg = Math.round((sum / count) * 10) / 10;
     const median = Math.round(quantile(minutesSorted, 0.5) * 10) / 10;
     const p90 = Math.round(quantile(minutesSorted, 0.9) * 10) / 10;
+    const p95 = Math.round(quantile(minutesSorted, 0.95) * 10) / 10;
 
     // Distribution by report type
     const reportTypeMap = new Map<string, { count: number; sum: number }>();
@@ -532,14 +535,12 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
       };
     }
 
-    // TIR-2309 P0 Finding 4: every published statistic is backed by at least
-    // MIN_REPORTS_FOR_STATS observations. Below the minimum the endpoint
-    // reports the raw observations (count, min, max) and nulls the averages,
-    // the percentiles, the per-hour and per-report-type breakdowns and the
-    // trend - a p90 from two reports is a fabricated-looking number.
-    const enough = count >= MIN_REPORTS_FOR_STATS;
+    const enoughAverage = count >= STATISTICS_THRESHOLDS.average;
+    const enoughPercentiles = count >= STATISTICS_THRESHOLDS.percentiles;
+    const enoughPatterns = count >= STATISTICS_THRESHOLDS.patterns;
+    const enoughTrend = count >= STATISTICS_THRESHOLDS.trends;
     const suppressGroupAverage = (group: { count: number; avg: number | null }) =>
-      group.count >= MIN_REPORTS_FOR_STATS ? group : { ...group, avg: null };
+      group.count >= STATISTICS_THRESHOLDS.average ? group : { ...group, avg: null };
 
     const data = {
       checkpointId: id,
@@ -552,12 +553,16 @@ export const getCheckpointStats = async (req: Request, res: Response) => {
       count,
       min,
       max,
-      avg: enough ? avg : null,
-      median: enough ? median : null,
-      p90: enough ? p90 : null,
+      avg: enoughAverage ? avg : null,
+      median: enoughPercentiles ? median : null,
+      p90: enoughPercentiles ? p90 : null,
+      p95: enoughPercentiles ? p95 : null,
       byReportType: byReportType.map(suppressGroupAverage),
-      byHourOfDay: byHourOfDay.map(suppressGroupAverage),
-      trend: enough ? trend : null,
+      byHourOfDay: enoughPatterns
+        ? byHourOfDay.map(suppressGroupAverage)
+        : byHourOfDay.map((group) => ({ ...group, avg: null })),
+      trend: enoughTrend ? trend : null,
+      thresholds: STATISTICS_THRESHOLDS,
     };
 
     res.json({ data });
@@ -599,6 +604,7 @@ interface ForecastCheckpoint {
 interface ForecastCore {
   timezone: string;
   sampleCount: number;
+  thresholds: StatisticsThresholds;
   overallAverageMinutes: number | null;
   currentConsensusMinutes: number | null;
   liveConsensusMinutes: number | null;
@@ -661,14 +667,11 @@ function computeForecast(
   const overallAverageMinutes =
     sampleCount === 0 ? null : Math.round((totalSum / sampleCount) * 10) / 10;
 
-  if (sampleCount < MIN_REPORTS_FOR_STATS) {
-    // TIR-2147 P0 Finding 4: the historical average is a statistic and is
-    // suppressed below the 5-report minimum (predictions/bestHours are too).
-    // Live consensus readings stay - they are current observations, not
-    // aggregate patterns.
+  if (sampleCount < STATISTICS_THRESHOLDS.patterns) {
     return {
       timezone,
       sampleCount,
+      thresholds: STATISTICS_THRESHOLDS,
       overallAverageMinutes: null,
       currentConsensusMinutes,
       liveConsensusMinutes,
@@ -756,6 +759,7 @@ function computeForecast(
   return {
     timezone,
     sampleCount,
+    thresholds: STATISTICS_THRESHOLDS,
     overallAverageMinutes,
     currentConsensusMinutes,
     liveConsensusMinutes,

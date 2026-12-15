@@ -34,14 +34,16 @@ beforeAll(async () => {
   const cp = await prisma.checkpoint.findFirst();
   expect(cp).not.toBeNull();
   seededCheckpointId = cp!.id;
-  for (let i = 0; i < 3; i += 1) {
+  await prisma.waitTime.deleteMany({ where: { checkpointId: seededCheckpointId } });
+  const seededHistoryAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  for (let i = 0; i < 100; i += 1) {
     await prisma.waitTime.create({
       data: {
         checkpointId: seededCheckpointId,
-        minutes: 15 + i,
+        minutes: 15 + (i % 5),
         source: "crowd",
         reportType: "standard",
-        reportedAt: new Date(Date.now() - (i + 1) * 10 * 60 * 1000),
+        reportedAt: seededHistoryAt,
       },
     });
   }
@@ -91,6 +93,41 @@ beforeAll(async () => {
         reportedAt: at,
       },
     });
+  }
+
+  // Pad the pattern up to the 100-report threshold without moving either
+  // hour-of-day average: 48 extra reports at hourA keep its mean at 15 and 46
+  // extra reports at hourB keep its mean at 45.
+  const atHourA = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  atHourA.setUTCHours(hourA, 0, 0, 0);
+  for (let i = 0; i < 24; i++) {
+    for (const minutes of [10, 20]) {
+      await prisma.waitTime.create({
+        data: {
+          checkpointId: deterministicId,
+          minutes,
+          source: "crowd",
+          reportType: "standard",
+          reportedAt: atHourA,
+        },
+      });
+    }
+  }
+
+  const atHourB = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  atHourB.setUTCHours(hourB, 0, 0, 0);
+  for (let i = 0; i < 23; i++) {
+    for (const minutes of [40, 50]) {
+      await prisma.waitTime.create({
+        data: {
+          checkpointId: deterministicId,
+          minutes,
+          source: "crowd",
+          reportType: "standard",
+          reportedAt: atHourB,
+        },
+      });
+    }
   }
 }, 30000);
 
@@ -184,8 +221,8 @@ describe("GET /api/checkpoints/:id/predict — shape on seeded data", () => {
     expect(Array.isArray(d.bestHours)).toBe(true);
     expect(d.predictions.length).toBe(12);
     expect(["number", "null"]).toContain(typeof d.overallAverageMinutes);
-    expect(["number", "null"]).toContain(typeof d.currentConsensusMinutes);
-    expect(["number", "null"]).toContain(typeof d.liveConsensusMinutes);
+    expect(d.currentConsensusMinutes).toBeNull(); // every seeded report is older than 6h
+    expect(d.liveConsensusMinutes).toBeNull();
   });
 
   it("accepts horizon at the lower boundary (1)", async () => {
@@ -216,24 +253,25 @@ describe("GET /api/checkpoints/:id/predict — deterministic pattern matching", 
     expect(res.status).toBe(200);
     const d = res.body.data;
 
-    expect(d.sampleCount).toBe(6);
-    expect(d.overallAverageMinutes).toBe(35); // (10+20+40+44+46+50)/6
+    expect(d.sampleCount).toBe(100);
+    expect(d.overallAverageMinutes).toBe(30);
     expect(d.currentConsensusMinutes).toBeNull(); // all reports are > 6h old
     expect(d.timezone).toBe("UTC");
+    expect(d.thresholds.patterns).toBe(100);
 
     const predA = d.predictions.find((p: { hour: number }) => p.hour === hourA);
     expect(predA).toBeDefined();
-    expect(predA.predictedMinutes).toBe(15); // (10+20)/2
+    expect(predA.predictedMinutes).toBe(15);
     expect(predA.source).toBe("pattern");
-    expect(predA.sampleCount).toBe(2);
-    expect(predA.confidence).toBe(0.2); // 2/10 capped at 1
+    expect(predA.sampleCount).toBe(50);
+    expect(predA.confidence).toBe(1);
 
     const predB = d.predictions.find((p: { hour: number }) => p.hour === hourB);
     expect(predB).toBeDefined();
-    expect(predB.predictedMinutes).toBe(45); // (40+44+46+50)/4
+    expect(predB.predictedMinutes).toBe(45);
     expect(predB.source).toBe("pattern");
-    expect(predB.sampleCount).toBe(4);
-    expect(predB.confidence).toBe(0.4); // 4/10 capped at 1
+    expect(predB.sampleCount).toBe(50);
+    expect(predB.confidence).toBe(1);
 
     // A sparse hour with no samples falls back to the overall average at halved confidence.
     const sparseHour = (hourA + 2) % 24;
@@ -241,8 +279,8 @@ describe("GET /api/checkpoints/:id/predict — deterministic pattern matching", 
     expect(predSparse).toBeDefined();
     expect(predSparse.source).toBe("fallback");
     expect(predSparse.sampleCount).toBe(0);
-    expect(predSparse.predictedMinutes).toBe(35);
-    expect(predSparse.confidence).toBe(0.3); // overall 0.6 * 0.5
+    expect(predSparse.predictedMinutes).toBe(30);
+    expect(predSparse.confidence).toBe(0.5); // overall 1 * 0.5
   });
 
   it("returns predictions in ascending hourly slots with aligned timestamps", async () => {
@@ -369,22 +407,35 @@ describe("GET /api/checkpoints/:id/predict — timezone bucketing", () => {
         },
       });
     }
+    // Pad to the 100-report threshold with identical values so the local-hour
+    // average stays at 30 minutes.
+    for (let i = 0; i < 95; i++) {
+      await prisma.waitTime.create({
+        data: {
+          checkpointId: nyId,
+          minutes: 30,
+          source: "crowd",
+          reportType: "standard",
+          reportedAt: at,
+        },
+      });
+    }
 
     try {
       const res = await request(app).get(`/api/checkpoints/${nyId}/predict?horizon=24`);
       expect(res.status).toBe(200);
       const d = res.body.data;
       expect(d.timezone).toBe("America/New_York");
-      expect(d.sampleCount).toBe(5);
+      expect(d.sampleCount).toBe(100);
       expect(d.overallAverageMinutes).toBe(30);
 
       // With a 24h horizon every local hour appears exactly once.
       const expectedPred = d.predictions.find((p: { hour: number }) => p.hour === expectedLocalHour);
       expect(expectedPred).toBeDefined();
       expect(expectedPred.source).toBe("pattern");
-      expect(expectedPred.predictedMinutes).toBe(30); // (20+30+40)/3
-      expect(expectedPred.sampleCount).toBe(5);
-      expect(expectedPred.confidence).toBe(0.5); // 5/10
+      expect(expectedPred.predictedMinutes).toBe(30);
+      expect(expectedPred.sampleCount).toBe(100);
+      expect(expectedPred.confidence).toBe(1);
 
       // Samples must land in the airport-LOCAL hour, never the UTC hour —
       // 04:00Z is never local hour 4 in New York, in any DST regime.
@@ -447,6 +498,23 @@ describe("GET /api/checkpoints/:id/predict — live blending of imminent slots",
           });
         }
       }
+      // Pad the sample up to the 100-report threshold. The padding lands on
+      // hours outside the four-hour pattern block so the blended/pattern
+      // assertions below stay exact; its wait value is high enough that those
+      // hours never win a "best hour" slot.
+      for (let i = 0; i < 92; i++) {
+        const at = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        at.setUTCHours((seededHour + 4 + (i % 20)) % 24, 0, 0, 0);
+        await prisma.waitTime.create({
+          data: {
+            checkpointId: cpId,
+            minutes: 200,
+            source: "crowd",
+            reportType: "standard",
+            reportedAt: at,
+          },
+        });
+      }
       // Fresh live reports (identical value => exact consensus of 100).
       for (let i = 0; i < 2; i++) {
         await prisma.waitTime.create({
@@ -464,7 +532,7 @@ describe("GET /api/checkpoints/:id/predict — live blending of imminent slots",
       expect(res.status).toBe(200);
       const d = res.body.data;
 
-      expect(d.sampleCount).toBe(8); // 6 history + 2 live
+      expect(d.sampleCount).toBe(100); // 6 history + 92 padding + 2 live
       expect(d.liveConsensusMinutes).toBe(liveMinutes);
       expect(d.currentConsensusMinutes).toBe(liveMinutes); // same 2 reports, within 6h
 
@@ -521,7 +589,7 @@ describe("GET /api/checkpoints/:id/predict — live blending of imminent slots",
 });
 
 describe("GET /api/checkpoints/:id/predict — live window boundary", () => {
-  it("suppresses the forecast below 5 reports inside the 6h consensus window", async () => {
+  it("suppresses the forecast below 100 reports inside the 6h consensus window", async () => {
     const airport = await prisma.airport.create({
       data: {
         code: "STALE1",

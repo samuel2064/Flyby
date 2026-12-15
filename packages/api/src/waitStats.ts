@@ -17,10 +17,43 @@ export interface WaitReportInput {
   reportedAt: Date | string;
 }
 
+export interface StatisticsThresholds {
+  average: number;
+  percentiles: number;
+  patterns: number;
+  trends: number;
+}
+
+function readThreshold(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+export const STATISTICS_THRESHOLDS: StatisticsThresholds = {
+  average: readThreshold("FLYBY_MIN_REPORTS_FOR_AVERAGE", 5),
+  percentiles: readThreshold("FLYBY_MIN_REPORTS_FOR_PERCENTILES", 30),
+  patterns: readThreshold("FLYBY_MIN_REPORTS_FOR_PATTERNS", 100),
+  trends: readThreshold("FLYBY_MIN_REPORTS_FOR_TRENDS", 30),
+};
+
+export const MIN_REPORTS_FOR_AVERAGE = STATISTICS_THRESHOLDS.average;
+export const MIN_REPORTS_FOR_PERCENTILES = STATISTICS_THRESHOLDS.percentiles;
+export const MIN_REPORTS_FOR_PATTERNS = STATISTICS_THRESHOLDS.patterns;
+export const MIN_REPORTS_FOR_TRENDS = STATISTICS_THRESHOLDS.trends;
+export const MIN_REPORTS_FOR_STATS = MIN_REPORTS_FOR_AVERAGE;
+
+export function insufficientStatisticsMessage(sampleSize: number, threshold: number): string {
+  const reports = sampleSize === 1 ? "report" : "reports";
+  return `Insufficient data for statistical analysis (${sampleSize} ${reports}, need ${threshold})`;
+}
+
 export interface BucketStats {
   averageMinutes: number | null;
   p50Minutes: number | null;
   p90Minutes: number | null;
+  p95Minutes: number | null;
   sampleSize: number;
 }
 
@@ -30,6 +63,7 @@ export interface WaitStatsResult {
   latestWaitMinutes: number | null;
   latestReportedAt: string | null;
   reportAgeMinutes: number | null;
+  thresholds: StatisticsThresholds;
   overall: BucketStats;
   byHourOfDay: Array<{ hour: number } & BucketStats>;
   byDayOfWeek: Array<{ day: number } & BucketStats>;
@@ -42,6 +76,7 @@ export interface TrendSummary {
   currentSampleSize: number;
   previousSampleSize: number;
   windowHours: number;
+  insufficientDataMessage: string | null;
 }
 
 export interface AirportSummary {
@@ -58,6 +93,7 @@ export interface AirportSummary {
 export interface WaitTimesSummary {
   airportCount: number;
   airportsWithData: number;
+  thresholds: StatisticsThresholds;
   airports: AirportSummary[];
 }
 
@@ -70,7 +106,13 @@ export function percentileOf(sorted: number[], q: number): number | null {
 
 export function bucketStats(minutes: number[]): BucketStats {
   if (minutes.length === 0) {
-    return { averageMinutes: null, p50Minutes: null, p90Minutes: null, sampleSize: 0 };
+    return {
+      averageMinutes: null,
+      p50Minutes: null,
+      p90Minutes: null,
+      p95Minutes: null,
+      sampleSize: 0,
+    };
   }
   const sorted = [...minutes].sort((a, b) => a - b);
   const average = Math.round((sorted.reduce((sum, m) => sum + m, 0) / sorted.length) * 10) / 10;
@@ -78,6 +120,7 @@ export function bucketStats(minutes: number[]): BucketStats {
     averageMinutes: average,
     p50Minutes: percentileOf(sorted, 50),
     p90Minutes: percentileOf(sorted, 90),
+    p95Minutes: percentileOf(sorted, 95),
     sampleSize: minutes.length,
   };
 }
@@ -109,25 +152,14 @@ function localHourOf(date: Date, fmt: Intl.DateTimeFormat): number {
 
 const DOW_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-// Minimum reports required before ANY aggregate statistic (average, p50, p90,
-// hour/day patterns, trend averages) is reported - TIR-2147 P0 Finding 4:
-// below this, only the raw latest observation plus its timestamp/age and the
-// sample count are exposed, never fabricated-looking statistics.
-export const MIN_REPORTS_FOR_STATS = 5;
-
 function suppressStats(stats: BucketStats): BucketStats {
-  return { ...stats, averageMinutes: null, p50Minutes: null, p90Minutes: null };
-}
-
-/**
- * A pattern built from fewer than the minimum reports is as unreliable as an
- * airport total below it: an airport with 10 reports spread over 10 hours must
- * not produce a "busiest hour" chart from single observations (TIR-2309).
- * The sample size stays in the payload so the UI can explain what is missing.
- */
-function bucketStatsWithThreshold(minutes: number[]): BucketStats {
-  const stats = bucketStats(minutes);
-  return minutes.length >= MIN_REPORTS_FOR_STATS ? stats : suppressStats(stats);
+  return {
+    ...stats,
+    averageMinutes: null,
+    p50Minutes: null,
+    p90Minutes: null,
+    p95Minutes: null,
+  };
 }
 
 // Per-airport aggregation. Every bucket is present in the output (24 hours,
@@ -161,7 +193,10 @@ export function computeWaitStats(
     const dayIndex = DOW_INDEX[dayFmt.format(at)];
     byDay[dayIndex === undefined ? at.getUTCDay() : dayIndex].push(report.minutes);
   }
-  const enough = all.length >= MIN_REPORTS_FOR_STATS;
+  const overallStats = bucketStats(all);
+  const enoughAverage = all.length >= STATISTICS_THRESHOLDS.average;
+  const enoughPercentiles = all.length >= STATISTICS_THRESHOLDS.percentiles;
+  const enoughPatterns = all.length >= STATISTICS_THRESHOLDS.patterns;
   return {
     timezone: tz,
     sampleSize: all.length,
@@ -169,14 +204,20 @@ export function computeWaitStats(
     latestReportedAt: latestReportedAtMs === null ? null : new Date(latestReportedAtMs).toISOString(),
     reportAgeMinutes:
       latestReportedAtMs === null ? null : Math.max(0, Math.round((nowMs - latestReportedAtMs) / 60000)),
-    overall: enough ? bucketStats(all) : suppressStats(bucketStats(all)),
+    thresholds: STATISTICS_THRESHOLDS,
+    overall: {
+      ...(enoughAverage ? overallStats : suppressStats(overallStats)),
+      p50Minutes: enoughPercentiles ? overallStats.p50Minutes : null,
+      p90Minutes: enoughPercentiles ? overallStats.p90Minutes : null,
+      p95Minutes: enoughPercentiles ? overallStats.p95Minutes : null,
+    },
     byHourOfDay: byHour.map((minutes, hour) => ({
       hour,
-      ...bucketStatsWithThreshold(minutes),
+      ...(enoughPatterns ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...bucketStatsWithThreshold(minutes),
+      ...(enoughPatterns ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
   };
 }
@@ -219,10 +260,10 @@ export function computeWaitTimesSummary(
       const delta = currentAverageMinutes - previousAverageMinutes;
       direction = delta >= TREND_THRESHOLD_MINUTES ? "up" : delta <= -TREND_THRESHOLD_MINUTES ? "down" : "flat";
     }
-    // TIR-2147 P0 Finding 4: trend averages are statistics - suppress them
-    // below the 5-report minimum. The raw latest observation plus its
-    // timestamp/age and the sample count are still exposed (Finding 3).
-    const enough = samples.length >= MIN_REPORTS_FOR_STATS;
+    const enough =
+      current.length >= STATISTICS_THRESHOLDS.trends &&
+      previous.length >= STATISTICS_THRESHOLDS.trends;
+    const trendSampleSize = Math.min(current.length, previous.length);
     return {
       airport: airport.code,
       airportName: airport.name,
@@ -238,9 +279,17 @@ export function computeWaitTimesSummary(
         currentSampleSize: current.length,
         previousSampleSize: previous.length,
         windowHours: TREND_WINDOW_MS / MS_PER_HOUR,
+        insufficientDataMessage: enough
+          ? null
+          : insufficientStatisticsMessage(trendSampleSize, STATISTICS_THRESHOLDS.trends),
       },
     };
   });
   const withData = rows.filter((a) => a.sampleSize > 0).length;
-  return { airportCount: rows.length, airportsWithData: withData, airports: rows };
+  return {
+    airportCount: rows.length,
+    airportsWithData: withData,
+    thresholds: STATISTICS_THRESHOLDS,
+    airports: rows,
+  };
 }

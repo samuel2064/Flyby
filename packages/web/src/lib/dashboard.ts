@@ -138,10 +138,52 @@ export function formatAverage(minutes: number | null): string {
 // its first report.
 export const FRESHNESS_THRESHOLD_MS = 30 * 60 * 1000
 
-// Minimum reports required before displaying percentile statistics.
-// Below this threshold, only the observed wait time and sample size are shown.
-// (P0 Finding 3: misleading statistics from insufficient observations.)
-export const MIN_REPORTS_FOR_STATS = 5
+function readThreshold(name: string, fallback: number): number {
+  const raw = import.meta.env[name]
+  if (typeof raw !== 'string' || raw.trim() === '') return fallback
+  const value = Number(raw)
+  return Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+export const MIN_REPORTS_FOR_PERCENTILES = readThreshold('VITE_MIN_REPORTS_FOR_PERCENTILES', 30)
+export const MIN_REPORTS_FOR_PATTERNS = readThreshold('VITE_MIN_REPORTS_FOR_PATTERNS', 100)
+export const MIN_REPORTS_FOR_TRENDS = readThreshold('VITE_MIN_REPORTS_FOR_TRENDS', 30)
+
+export interface StatisticsThresholds {
+  average: number
+  percentiles: number
+  patterns: number
+  trends: number
+}
+
+export const DEFAULT_STATISTICS_THRESHOLDS: StatisticsThresholds = {
+  average: readThreshold('VITE_MIN_REPORTS_FOR_AVERAGE', 5),
+  percentiles: MIN_REPORTS_FOR_PERCENTILES,
+  patterns: MIN_REPORTS_FOR_PATTERNS,
+  trends: MIN_REPORTS_FOR_TRENDS,
+}
+
+export function resolveStatisticsThresholds(
+  thresholds?: Partial<StatisticsThresholds> | null,
+): StatisticsThresholds {
+  const resolve = (value: number | undefined, fallback: number) =>
+    typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback
+  return {
+    average: resolve(thresholds?.average, DEFAULT_STATISTICS_THRESHOLDS.average),
+    percentiles: resolve(thresholds?.percentiles, DEFAULT_STATISTICS_THRESHOLDS.percentiles),
+    patterns: resolve(thresholds?.patterns, DEFAULT_STATISTICS_THRESHOLDS.patterns),
+    trends: resolve(thresholds?.trends, DEFAULT_STATISTICS_THRESHOLDS.trends),
+  }
+}
+
+export function hasEnoughReports(sampleSize: number, threshold: number): boolean {
+  return sampleSize >= threshold
+}
+
+export function insufficientStatisticsMessage(sampleSize: number, threshold: number): string {
+  const reports = sampleSize === 1 ? 'report' : 'reports'
+  return `Insufficient data for statistical analysis (${sampleSize} ${reports}, need ${threshold})`
+}
 
 export type FreshnessState = 'live' | 'historical' | 'awaiting-first-report'
 

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
-import { MIN_REPORTS_FOR_STATS } from "../src/waitStats";
+import { STATISTICS_THRESHOLDS } from "../src/waitStats";
 
 const prisma = new PrismaClient();
 
@@ -75,22 +75,25 @@ describe("GET /api/checkpoints/:id/stats", () => {
       expect(typeof d.min).toBe("number");
       expect(typeof d.max).toBe("number");
       expect(d.min).toBeLessThanOrEqual(d.max);
-      if (d.count >= MIN_REPORTS_FOR_STATS) {
+      if (d.count >= STATISTICS_THRESHOLDS.average) {
         expect(typeof d.avg).toBe("number");
-        expect(typeof d.median).toBe("number");
-        expect(typeof d.p90).toBe("number");
         expect(d.avg).toBeGreaterThanOrEqual(d.min);
         expect(d.avg).toBeLessThanOrEqual(d.max);
-        expect(d.median).toBeGreaterThanOrEqual(d.min);
-        expect(d.median).toBeLessThanOrEqual(d.max);
-        expect(d.p90).toBeGreaterThanOrEqual(d.min);
-        expect(d.p90).toBeLessThanOrEqual(d.max);
       } else {
-        // TIR-2309 P0 Finding 4: below the 5-report minimum the endpoint
-        // reports the raw observations and nulls every statistic.
         expect(d.avg).toBeNull();
+      }
+      if (d.count >= STATISTICS_THRESHOLDS.percentiles) {
+        expect(typeof d.median).toBe("number");
+        expect(typeof d.p90).toBe("number");
+        expect(typeof d.p95).toBe("number");
+      } else {
         expect(d.median).toBeNull();
         expect(d.p90).toBeNull();
+        expect(d.p95).toBeNull();
+      }
+      if (d.count >= STATISTICS_THRESHOLDS.trends) {
+        expect(d.trend).not.toBeNull();
+      } else {
         expect(d.trend).toBeNull();
       }
     }
@@ -198,16 +201,19 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
     await prisma.airport.deleteMany({ where: { code: "ZZZ" } });
   });
 
-  it("aggregates count, min, max, avg, median and p90 correctly", async () => {
+  it("aggregates raw observations and suppresses percentiles below 30 reports", async () => {
     const res = await request(app).get(`/api/checkpoints/${seededCheckpointId}/stats?hours=3`);
     expect(res.status).toBe(200);
     const d = res.body.data;
     expect(d.count).toBe(6);
     expect(d.min).toBe(10);
     expect(d.max).toBe(60);
-    expect(d.avg).toBe(35); // (10+20+30+40+50+60)/6 = 35
-    expect(d.median).toBe(35); // median of [10,20,30,40,50,60] = 35
-    expect(d.p90).toBe(55); // quantile(0.9): pos=(6-1)*0.9=4.5; sorted[4]=50, sorted[5]=60 -> 50 + 0.5*(60-50) = 55
+    expect(d.avg).toBe(35);
+    expect(d.median).toBeNull();
+    expect(d.p90).toBeNull();
+    expect(d.p95).toBeNull();
+    expect(d.thresholds.percentiles).toBe(30);
+    expect(d.thresholds.patterns).toBe(100);
   });
 
   it("groups distribution by report type with counts, and suppresses averages below the minimum", async () => {
@@ -251,9 +257,7 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
       expect(b.hour).toBeGreaterThanOrEqual(0);
       expect(b.hour).toBeLessThanOrEqual(23);
       expect(b.count).toBeGreaterThanOrEqual(1);
-      // TIR-2309: an hour average needs the 5-report minimum; the count stays.
-      if (b.count >= MIN_REPORTS_FOR_STATS) expect(typeof b.avg).toBe("number");
-      else expect(b.avg).toBeNull();
+      expect(b.avg).toBeNull();
     }
     for (let i = 1; i < byHour.length; i++) {
       expect(byHour[i - 1].hour).toBeLessThan(byHour[i].hour);
@@ -263,16 +267,10 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
     expect(totalByHour).toBe(6);
   });
 
-  it("computes a trend with first half, second half, and delta", async () => {
+  it("suppresses the trend below 30 reports", async () => {
     const res = await request(app).get(`/api/checkpoints/${seededCheckpointId}/stats?hours=3`);
     expect(res.status).toBe(200);
-    const trend = res.body.data.trend;
-    expect(trend).not.toBeNull();
-    // Reports ordered oldest->newest (reportedAt asc). Oldest minutes: [60,50,40] (110,90,70 min ago),
-    // newest minutes: [30,20,10] (60,30,1 min ago). mid=3.
-    expect(trend.firstHalfAvg).toBe(50); // (60+50+40)/3
-    expect(trend.secondHalfAvg).toBe(20); // (30+20+10)/3
-    expect(trend.delta).toBe(-30); // 20 - 50
+    expect(res.body.data.trend).toBeNull();
   });
 
   it("returns trend null when fewer than 2 reports are in the window", async () => {
@@ -315,6 +313,7 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
       expect(res.body.data.avg).toBeNull();
       expect(res.body.data.median).toBeNull();
       expect(res.body.data.p90).toBeNull();
+      expect(res.body.data.p95).toBeNull();
       expect(res.body.data.byReportType[0].count).toBe(1);
       expect(res.body.data.byReportType[0].avg).toBeNull();
       expect(res.body.data.byHourOfDay[0].count).toBe(1);
@@ -326,7 +325,7 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
     }
   });
 
-  it("publishes statistics only from the 5-report minimum (TIR-2309)", async () => {
+  it("publishes percentiles at 30 and pattern averages at 100 reports (TIR-2366)", async () => {
     const airport = await prisma.airport.create({
       data: {
         code: "THRS",
@@ -342,49 +341,60 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
       include: { checkpoints: true },
     });
     const id = airport.checkpoints[0].id;
-    // Half past the current hour, so all five observations land in one hour
-    // bucket and the per-bucket threshold is exercised too.
-    const base = new Date(Math.floor(Date.now() / 3600000) * 3600000 + 30 * 60 * 1000);
-    for (let i = 0; i < 5; i++) {
+    const reportedAt = new Date();
+    for (let i = 0; i < 100; i++) {
       await prisma.waitTime.create({
         data: {
           checkpointId: id,
-          minutes: 10 + i * 10,
+          minutes: 30,
           source: "crowd",
           reportType: "standard",
-          reportedAt: new Date(base.getTime() - i * 60 * 1000),
+          reportedAt,
         },
       });
     }
 
     try {
-      const five = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
-      expect(five.status).toBe(200);
-      expect(five.body.data.count).toBe(5);
-      expect(five.body.data.avg).toBe(30);
-      expect(five.body.data.median).toBe(30);
-      expect(typeof five.body.data.p90).toBe("number");
-      expect(five.body.data.byReportType[0].count).toBe(5);
-      expect(five.body.data.byReportType[0].avg).toBe(30);
-      expect(five.body.data.byHourOfDay[0].count).toBe(5);
-      expect(five.body.data.byHourOfDay[0].avg).toBe(30);
-      expect(five.body.data.trend).not.toBeNull();
+      const hundred = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
+      expect(hundred.status).toBe(200);
+      expect(hundred.body.data.count).toBe(100);
+      expect(hundred.body.data.avg).toBe(30);
+      expect(hundred.body.data.median).toBe(30);
+      expect(hundred.body.data.p90).toBe(30);
+      expect(hundred.body.data.p95).toBe(30);
+      expect(hundred.body.data.byReportType[0].count).toBe(100);
+      expect(hundred.body.data.byReportType[0].avg).toBe(30);
+      expect(hundred.body.data.byHourOfDay[0].count).toBe(100);
+      expect(hundred.body.data.byHourOfDay[0].avg).toBe(30);
+      expect(hundred.body.data.trend).not.toBeNull();
 
-      // One report fewer: the same observations, no statistics at all.
-      await prisma.waitTime.deleteMany({ where: { checkpointId: id, minutes: 50 } });
-      const four = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
-      expect(four.status).toBe(200);
-      expect(four.body.data.count).toBe(4);
-      expect(four.body.data.min).toBe(10);
-      expect(four.body.data.max).toBe(40);
-      expect(four.body.data.avg).toBeNull();
-      expect(four.body.data.median).toBeNull();
-      expect(four.body.data.p90).toBeNull();
-      expect(four.body.data.byReportType[0].count).toBe(4);
-      expect(four.body.data.byReportType[0].avg).toBeNull();
-      expect(four.body.data.byHourOfDay[0].count).toBe(4);
-      expect(four.body.data.byHourOfDay[0].avg).toBeNull();
-      expect(four.body.data.trend).toBeNull();
+      const survivors = await prisma.waitTime.findMany({ where: { checkpointId: id } });
+      await prisma.waitTime.deleteMany({
+        where: { id: { in: survivors.slice(30).map((w) => w.id) } },
+      });
+      const thirty = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
+      expect(thirty.status).toBe(200);
+      expect(thirty.body.data.count).toBe(30);
+      expect(thirty.body.data.avg).toBe(30);
+      expect(thirty.body.data.median).toBe(30);
+      expect(thirty.body.data.p90).toBe(30);
+      expect(thirty.body.data.p95).toBe(30);
+      expect(thirty.body.data.byReportType[0].avg).toBe(30);
+      expect(thirty.body.data.byHourOfDay[0].avg).toBeNull();
+      expect(thirty.body.data.trend).not.toBeNull();
+
+      const one = await prisma.waitTime.findFirst({ where: { checkpointId: id } });
+      await prisma.waitTime.delete({ where: { id: one!.id } });
+      const twentyNine = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
+      expect(twentyNine.status).toBe(200);
+      expect(twentyNine.body.data.count).toBe(29);
+      expect(twentyNine.body.data.avg).toBe(30);
+      expect(twentyNine.body.data.median).toBeNull();
+      expect(twentyNine.body.data.p90).toBeNull();
+      expect(twentyNine.body.data.p95).toBeNull();
+      expect(twentyNine.body.data.byReportType[0].avg).toBe(30);
+      expect(twentyNine.body.data.byHourOfDay[0].avg).toBeNull();
+      expect(twentyNine.body.data.trend).toBeNull();
     } finally {
       await prisma.waitTime.deleteMany({ where: { checkpointId: id } });
       await prisma.checkpoint.deleteMany({ where: { airport: { code: "THRS" } } });
@@ -423,6 +433,7 @@ describe("GET /api/checkpoints/:id/stats — empty window", () => {
       expect(d.avg).toBeNull();
       expect(d.median).toBeNull();
       expect(d.p90).toBeNull();
+      expect(d.p95).toBeNull();
       expect(d.trend).toBeNull();
       expect(Array.isArray(d.byReportType)).toBe(true);
       expect(d.byReportType.length).toBe(0);

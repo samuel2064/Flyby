@@ -94,13 +94,13 @@ describe("AirportDetail chart label a11y contrast (TIR-308 rule)", () => {
     airport: "DEN",
     airportName: "Denver International Airport",
     timezone: "America/Denver",
-    sampleSize: 12,
-    overall: { averageMinutes: 20, p50Minutes: 18, p90Minutes: 35, sampleSize: 12 },
+    sampleSize: 120,
+    overall: { averageMinutes: 20, p50Minutes: 18, p90Minutes: 35, p95Minutes: 40, sampleSize: 120 },
     byHourOfDay: [
-      { hour: 14, averageMinutes: 25, p50Minutes: 24, p90Minutes: 30, sampleSize: 3 },
+      { hour: 14, averageMinutes: 25, p50Minutes: 24, p90Minutes: 30, sampleSize: 60 },
     ],
     byDayOfWeek: [
-      { day: 1, averageMinutes: 22, p50Minutes: 20, p90Minutes: 28, sampleSize: 2 },
+      { day: 1, averageMinutes: 22, p50Minutes: 20, p90Minutes: 28, sampleSize: 120 },
     ],
     generatedAt: new Date().toISOString(),
   };

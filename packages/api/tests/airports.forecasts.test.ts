@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import app from "../src/app";
 import { PrismaClient } from "@prisma/client";
 import * as seed from "../prisma/seed";
-import { MIN_REPORTS_FOR_STATS } from "../src/waitStats";
+import { STATISTICS_THRESHOLDS } from "../src/waitStats";
 
 const prisma = new PrismaClient();
 
@@ -87,6 +87,38 @@ beforeAll(async () => {
         reportedAt: at,
       },
     });
+  }
+
+  const atHourA = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  atHourA.setUTCHours(hourA, 0, 0, 0);
+  for (let i = 0; i < 24; i++) {
+    for (const minutes of [10, 20]) {
+      await prisma.waitTime.create({
+        data: {
+          checkpointId: patternId,
+          minutes,
+          source: "crowd",
+          reportType: "standard",
+          reportedAt: atHourA,
+        },
+      });
+    }
+  }
+
+  const atHourB = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  atHourB.setUTCHours(hourB, 0, 0, 0);
+  for (let i = 0; i < 23; i++) {
+    for (const minutes of [40, 50]) {
+      await prisma.waitTime.create({
+        data: {
+          checkpointId: patternId,
+          minutes,
+          source: "crowd",
+          reportType: "standard",
+          reportedAt: atHourB,
+        },
+      });
+    }
   }
 
   // Live-only checkpoint: four identical fresh reports -> exact live consensus.
@@ -189,7 +221,7 @@ describe("GET /api/airports/:code/forecasts — shape", () => {
       expect(Array.isArray(f.predictions)).toBe(true);
       expect(Array.isArray(f.bestHours)).toBe(true);
       expect(f.predictions.length).toBe(
-        f.sampleCount >= MIN_REPORTS_FOR_STATS ? 12 : 0,
+        f.sampleCount >= STATISTICS_THRESHOLDS.patterns ? 12 : 0,
       );
     }
   });
@@ -201,7 +233,7 @@ describe("GET /api/airports/:code/forecasts — shape", () => {
     expect(d.horizon).toBe(2);
     for (const f of d.forecasts) {
       expect(f.predictions.length).toBe(
-        f.sampleCount >= MIN_REPORTS_FOR_STATS ? 2 : 0,
+        f.sampleCount >= STATISTICS_THRESHOLDS.patterns ? 2 : 0,
       );
     }
   });
@@ -247,25 +279,26 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(res.status).toBe(200);
     const f1 = res.body.data.forecasts.find((f: { code: string }) => f.code === "CKPT_F1");
 
-    expect(f1.sampleCount).toBe(6);
-    expect(f1.overallAverageMinutes).toBe(35); // (10+20+40+44+46+50)/6
+    expect(f1.sampleCount).toBe(100);
+    expect(f1.overallAverageMinutes).toBe(30);
     expect(f1.currentConsensusMinutes).toBeNull(); // all reports > 6h old
     expect(f1.liveConsensusMinutes).toBeNull();
     expect(f1.timezone).toBe("UTC");
+    expect(f1.thresholds.patterns).toBe(100);
 
     const predA = f1.predictions.find((p: { hour: number }) => p.hour === hourA);
     expect(predA).toBeDefined();
-    expect(predA.predictedMinutes).toBe(15); // (10+20)/2
+    expect(predA.predictedMinutes).toBe(15);
     expect(predA.source).toBe("pattern");
-    expect(predA.sampleCount).toBe(2);
-    expect(predA.confidence).toBe(0.2); // 2/10
+    expect(predA.sampleCount).toBe(50);
+    expect(predA.confidence).toBe(1);
 
     const predB = f1.predictions.find((p: { hour: number }) => p.hour === hourB);
     expect(predB).toBeDefined();
-    expect(predB.predictedMinutes).toBe(45); // (40+44+46+50)/4
+    expect(predB.predictedMinutes).toBe(45);
     expect(predB.source).toBe("pattern");
-    expect(predB.sampleCount).toBe(4);
-    expect(predB.confidence).toBe(0.4); // 4/10
+    expect(predB.sampleCount).toBe(50);
+    expect(predB.confidence).toBe(1);
 
     // Only the two seeded hours are pattern-backed -> both are best hours.
     expect(f1.bestHours.length).toBe(2);
@@ -288,7 +321,7 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(f2.liveConsensusMinutes).toBeNull();
   });
 
-  it("suppresses predictions and best hours for a checkpoint below 5 reports", async () => {
+  it("suppresses predictions and best hours for a checkpoint below 100 reports", async () => {
     const res = await request(app).get("/api/airports/FBA/forecasts?horizon=12");
     expect(res.status).toBe(200);
     const f3 = res.body.data.forecasts.find((f: { code: string }) => f.code === "CKPT_F3");
@@ -296,8 +329,10 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(f3.sampleCount).toBe(4);
     expect(f3.liveConsensusMinutes).toBe(liveMinutes);
     expect(f3.currentConsensusMinutes).toBe(liveMinutes);
+    expect(f3.overallAverageMinutes).toBeNull();
     expect(f3.predictions).toEqual([]);
     expect(f3.bestHours).toEqual([]);
+    expect(f3.thresholds.patterns).toBe(100);
   });
 });
 

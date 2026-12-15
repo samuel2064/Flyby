@@ -19,7 +19,9 @@ import {
   freshnessStateFor,
   isHistorical,
   latestTimestamp,
-  MIN_REPORTS_FOR_STATS,
+  hasEnoughReports,
+  insufficientStatisticsMessage,
+  resolveStatisticsThresholds,
   severityFor,
   SEVERITY_SPECS,
 } from '../lib/dashboard'
@@ -201,6 +203,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
   // A 404 means the airport is not in Flyby, so offering "Report wait time"
   // for it would be offering an action the API cannot complete.
   const notFound = failure?.kind === 'http' && failure.status === 404
+  const statisticsThresholds = resolveStatisticsThresholds(stats?.thresholds)
 
   return (
     <section className="pt-8" aria-labelledby="detail-heading">
@@ -271,17 +274,20 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
             </span>
           </p>
 
-          {stats.sampleSize >= MIN_REPORTS_FOR_STATS ? (
-            <dl className="mt-5 grid grid-cols-3 gap-3">
+          {hasEnoughReports(stats.sampleSize, statisticsThresholds.percentiles) ? (
+            <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Stat label="Average" value={formatAverage(stats.overall.averageMinutes)} />
               <Stat label="Median (P50)" value={formatAverage(stats.overall.p50Minutes)} />
               <Stat label="Worst case (P90)" value={formatAverage(stats.overall.p90Minutes)} />
+              <Stat label="Upper tail (P95)" value={formatAverage(stats.overall.p95Minutes ?? null)} />
             </dl>
           ) : (
             <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-              <p className="text-sm font-semibold text-slate-900">Insufficient data for statistics</p>
+              <p className="text-sm font-semibold text-slate-900">
+                {insufficientStatisticsMessage(stats.sampleSize, statisticsThresholds.percentiles)}
+              </p>
               <p className="mt-1 text-xs text-slate-500">
-                Percentile statistics need at least {MIN_REPORTS_FOR_STATS} reports. This airport has {stats.sampleSize} report{stats.sampleSize === 1 ? '' : 's'} so far.
+                Percentile statistics need at least {statisticsThresholds.percentiles} reports before they can be shown.
               </p>
               <p className="mt-2 text-xs text-slate-500">
                 Latest observed wait: {stats.latestWaitMinutes !== null ? formatMinutes(stats.latestWaitMinutes) : '—'}
@@ -299,8 +305,11 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               label: `${h.hour}`,
               bucket: h,
             }))}
+            suppressed={!hasEnoughReports(stats.sampleSize, statisticsThresholds.patterns)}
             emptyHeadline="Need 5+ reports in the same hour"
             emptyDescription="This chart compares average waits by hour of the day. Each hour needs at least 5 reports before its average wait means anything."
+            suppressedHeadline={insufficientStatisticsMessage(stats.sampleSize, statisticsThresholds.patterns)}
+            suppressedDescription={`Busiest-hour patterns need at least ${statisticsThresholds.patterns} reports before they can be shown.`}
           />
           <BarChart
             title="By day of week"
@@ -309,8 +318,11 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
               bucket: d,
             }))}
+            suppressed={!hasEnoughReports(stats.sampleSize, statisticsThresholds.patterns)}
             emptyHeadline="Need 5+ reports on the same day"
             emptyDescription="This chart compares average waits by day of the week. Each day needs at least 5 reports before its average wait means anything."
+            suppressedHeadline={insufficientStatisticsMessage(stats.sampleSize, statisticsThresholds.patterns)}
+            suppressedDescription={`Day-of-week patterns need at least ${statisticsThresholds.patterns} reports before they can be shown.`}
           />
         </>
       )}
@@ -335,8 +347,10 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               const freshness = freshnessState(cp.latestReportedAt, hasData)
               const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
               const forecast = forecastByCheckpoint.get(cp.id)
+              const forecastThresholds = resolveStatisticsThresholds(forecast?.thresholds)
               const hasEnoughForecast =
-                forecast !== undefined && forecast.sampleCount >= MIN_REPORTS_FOR_STATS
+                forecast !== undefined &&
+                hasEnoughReports(forecast.sampleCount, forecastThresholds.patterns)
               const best =
                 hasEnoughForecast &&
                 Array.isArray(forecast?.bestHours) &&
@@ -439,11 +453,9 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                       description={
                         forecastsFailed
                           ? 'We could not load the forecast for this checkpoint. The reported wait times above are still current.'
-                          : `Forecasts need at least ${MIN_REPORTS_FOR_STATS} reports from past weeks${
-                              typeof forecast?.sampleCount === 'number'
-                                ? `; this checkpoint has ${forecast.sampleCount}`
-                                : ''
-                            }. Reporting the wait you saw is what fills it in.`
+                          : typeof forecast?.sampleCount === 'number'
+                            ? `${insufficientStatisticsMessage(forecast.sampleCount, forecastThresholds.patterns)}. Reporting the wait you saw is what fills it in.`
+                            : `Forecasts need at least ${forecastThresholds.patterns} reports from past weeks. Reporting the wait you saw is what fills it in.`
                       }
                     />
                   )}
@@ -498,11 +510,22 @@ interface BarDatum {
 interface BarChartProps {
   title: string
   buckets: BarDatum[]
+  suppressed?: boolean
   emptyHeadline: string
   emptyDescription: string
+  suppressedHeadline?: string
+  suppressedDescription?: string
 }
 
-function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartProps) {
+function BarChart({
+  title,
+  buckets,
+  suppressed = false,
+  emptyHeadline,
+  emptyDescription,
+  suppressedHeadline,
+  suppressedDescription,
+}: BarChartProps) {
   const max = Math.max(1, ...buckets.map((b) => b.bucket.averageMinutes ?? 0))
   const AREA_PX = 128 // matches h-32
   // TIR-2309: a plotted bucket carries the number of reports behind it, so a
@@ -514,7 +537,7 @@ function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartP
   // TIR-2150: a chart with no plottable bucket is an empty state, not an
   // empty box - the bars below the threshold would be flat stubs that read
   // as "this is the pattern".
-  const hasData = buckets.some((b) => b.bucket.averageMinutes !== null)
+  const hasData = !suppressed && buckets.some((b) => b.bucket.averageMinutes !== null)
   return (
     <figure className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <figcaption className="text-sm font-semibold text-slate-900">{title}</figcaption>
@@ -558,8 +581,8 @@ function BarChart({ title, buckets, emptyHeadline, emptyDescription }: BarChartP
       ) : (
         <div className="mt-3">
           <ChartEmptyState
-            headline={emptyHeadline}
-            description={emptyDescription}
+            headline={suppressed ? (suppressedHeadline ?? emptyHeadline) : emptyHeadline}
+            description={suppressed ? (suppressedDescription ?? emptyDescription) : emptyDescription}
             action={{ label: 'Report a wait time', href: `#${REPORT_ACTION_ID}` }}
           />
         </div>

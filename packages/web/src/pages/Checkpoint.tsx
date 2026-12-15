@@ -19,6 +19,8 @@ import {
   formatObservationTime,
   freshnessState,
   isHistorical,
+  insufficientStatisticsMessage,
+  resolveStatisticsThresholds,
   severityFor,
   SEVERITY_SPECS,
 } from "../lib/dashboard";
@@ -32,6 +34,7 @@ import {
 import NotFoundState from "../components/states/NotFoundState";
 import ChartEmptyState from "../components/states/ChartEmptyState";
 import { REPORT_ACTION_ID, useReportSheet } from "../contexts/ReportSheetContext";
+import type { StatisticsThresholds } from "../api/summary";
 
 interface WaitTimeEntry {
   id: string;
@@ -71,6 +74,7 @@ interface PredictData {
   horizon: number;
   historyDays: number;
   sampleCount: number;
+  thresholds?: StatisticsThresholds;
   overallAverageMinutes: number | null;
   currentConsensusMinutes: number | null;
   liveConsensusMinutes: number | null;
@@ -271,6 +275,7 @@ export default function Checkpoint() {
   const age = formatAge(data.latestReportedAt);
   const observed = formatObservationTime(data.latestReportedAt);
   const bestHour = predictData?.bestHours?.[0];
+  const forecastThresholds = resolveStatisticsThresholds(predictData?.thresholds);
 
   const statusBadge =
     sseStatus === "open" && !isPolling ? (
@@ -497,7 +502,11 @@ export default function Checkpoint() {
           <div className="mt-4">
             <ChartEmptyState
               headline="Not enough data to forecast yet"
-              description="Reports from past weeks power predictions."
+              description={
+                typeof predictData?.sampleCount === "number"
+                  ? `${insufficientStatisticsMessage(predictData.sampleCount, forecastThresholds.patterns)}. Reports from past weeks power predictions.`
+                  : `Reports from past weeks power predictions. At least ${forecastThresholds.patterns} reports are needed.`
+              }
               action={{ label: "Report a wait time", href: `#${REPORT_ACTION_ID}` }}
             />
           </div>
