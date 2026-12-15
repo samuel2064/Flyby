@@ -289,7 +289,13 @@ app.get("/api/notifications/vapid-public-key", getVapidPublicKey);
 app.post("/api/notifications/subscribe", subscribe);
 // TIR-359: endpoint-scoped unsubscribe (authenticated) alongside delete-by-id.
 app.delete("/api/notifications/subscribe", requireAuth, unsubscribeByEndpoint);
+// Delete-by-id answers the deploy tree's capability ladder (TIR-391): the
+// push auth secret issued at subscribe time authorizes the delete, an id alone
+// never does (subscription ids are publicly listable). The native JWT
+// ownership flow still applies to rows that have an owner.
 app.delete("/api/notifications/subscriptions/:id", unsubscribe);
+// Deploy-tree alias: DELETE /api/notifications/:id (QA spec path).
+app.delete("/api/notifications/:id", unsubscribe);
 app.get("/api/notifications/subscriptions", getSubscriptions);
 app.get("/api/notifications/preferences", getPreferences);
 app.patch("/api/notifications/preferences", updatePreferences);
@@ -305,7 +311,8 @@ app.post("/api/push/subscribe", (req, res) => void compatSubscribe(req, res));
 app.post("/api/subscriptions", (req, res) => void compatSubscribe(req, res));
 app.get("/api/push/subscriptions", compatListSubscriptions);
 app.get("/api/subscriptions", compatListSubscriptions);
-app.delete("/api/notifications/subscriptions/:id", compatDeleteSubscription);
+// /api/notifications/subscriptions/:id is served by the native handler above,
+// which now answers the same deploy-tree capability ladder.
 app.delete("/api/push/subscriptions/:id", compatDeleteSubscription);
 app.delete("/api/subscriptions/:id", compatDeleteSubscription);
 // The compat preference routes are the deploy tree's unauthenticated

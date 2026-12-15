@@ -16,6 +16,12 @@ import {
   reportIpWindowOk,
   reportLimitKey,
 } from "./reportLimits";
+import {
+  compatUserLabelToIds,
+  extractSubscriptionCapability,
+  sha256Matches,
+  storedSubscriptionCapability,
+} from "./subscriptionCapability";
 
 export { deploySlugify };
 
@@ -691,13 +697,8 @@ async function resolveCompatUserId(label: string | null): Promise<string | null>
 }
 
 // Reverse: compat listings/GETs accept the freeform label again.
-async function compatUserLabelToIds(label: string): Promise<string[]> {
-  const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label);
-  if (uuidLike) return [label];
-  const markerEmail = `compat-${label}@flyby.local`;
-  const byEmail = await prisma.user.findUnique({ where: { email: markerEmail } });
-  return byEmail ? [byEmail.id] : [];
-}
+// (compatUserLabelToIds lives in ./subscriptionCapability so the native
+// delete-by-id route can share the same ownership resolution.)
 
 // TIR-1675 (ported from the TIR-1389 security review, and already enforced in
 // the deploy tree): a web-push endpoint is a bearer credential for the
@@ -877,32 +878,8 @@ export const compatListUserSubscriptions = async (req: Request, res: Response) =
 // Constant-time compare over sha256 digests so the compared lengths cannot
 // leak through timingSafeEqual's throw-on-length-mismatch behavior (shared
 // with the admin-key check in the native routes).
-function sha256Matches(provided: string, expected: string): boolean {
-  const providedHash = crypto.createHash("sha256").update(provided).digest();
-  const expectedHash = crypto.createHash("sha256").update(expected).digest();
-  return crypto.timingSafeEqual(providedHash, expectedHash);
-}
-
-// The deletion capability is the push auth secret the registering browser
-// supplied at subscribe time (deploy-tree TIR-391). The header is the deploy
-// contract; a JSON body `auth` field is accepted for callers that cannot set
-// headers.
-function extractSubscriptionCapability(req: Request): string | null {
-  const header = req.get("X-Subscription-Auth");
-  if (typeof header === "string" && header.length > 0) return header;
-  const body = req.body as { auth?: unknown } | undefined;
-  if (body && typeof body.auth === "string" && body.auth.length > 0) return body.auth;
-  return null;
-}
-
-function storedSubscriptionCapability(keys: string): string | null {
-  try {
-    const parsed = JSON.parse(keys) as { auth?: unknown };
-    return typeof parsed.auth === "string" && parsed.auth.length > 0 ? parsed.auth : null;
-  } catch {
-    return null;
-  }
-}
+// sha256Matches / extractSubscriptionCapability / storedSubscriptionCapability
+// live in ./subscriptionCapability (shared with the native delete-by-id route).
 
 // DELETE /api/subscriptions/:id (and the /api/push alias) - deletion requires
 // the capability issued at subscribe time, not a client-asserted identity.
