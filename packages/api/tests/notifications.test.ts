@@ -391,9 +391,16 @@ describe("POST /api/notifications/subscribe — idempotent re-subscribe (TIR-359
 });
 
 describe("GET /api/notifications/subscriptions", () => {
-  it("returns 401 without auth", async () => {
+  it("answers the deployed tree's redacted list without auth", async () => {
     const res = await request(app).get("/api/notifications/subscriptions");
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.subscriptions)).toBe(true);
+    for (const sub of res.body.subscriptions) {
+      expect(sub).not.toHaveProperty("endpoint");
+      expect(sub).not.toHaveProperty("userId");
+      expect(sub).not.toHaveProperty("p256dh");
+      expect(sub).not.toHaveProperty("auth");
+    }
   });
 
   it("returns 401 with invalid token", async () => {
