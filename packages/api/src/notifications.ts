@@ -136,6 +136,93 @@ async function getOrCreateVapidKeys() {
 }
 
 /**
+ * Real web-push delivery for one subscription (deploy-tree TIR-1753).
+ *
+ * The deployed tree's notification trigger resolves the targeted subscription
+ * and delivers a real push message to it, reporting the outcome in an
+ * additive `push` field. The result shape mirrors the deployed tree exactly:
+ *   not configured -> { attempted: false, reason: 'push_not_configured' }
+ *   delivered      -> { attempted: true, sent: true }
+ *   expired (404/410) -> { attempted: true, sent: false, expired: true, statusCode }
+ *   other failure  -> { attempted: true, sent: false, error }
+ *
+ * Delivery is best-effort: a failure never fails the caller's request, and a
+ * hung push service is bounded by a timeout.
+ */
+export interface PushDeliveryResult {
+  attempted: boolean;
+  sent?: boolean;
+  reason?: string;
+  expired?: boolean;
+  statusCode?: number;
+  error?: string;
+}
+
+export function pushKeysConfigured(): boolean {
+  return Boolean(
+    process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
+  );
+}
+
+export async function deliverPushToSubscription(
+  subscription: { id?: string; endpoint: string; keys: string },
+  payload: string,
+): Promise<PushDeliveryResult> {
+  if (!pushKeysConfigured()) {
+    return { attempted: false, reason: "push_not_configured" };
+  }
+  let keys: { p256dh: string; auth: string };
+  try {
+    const parsed = JSON.parse(subscription.keys) as { p256dh?: unknown; auth?: unknown };
+    if (typeof parsed.p256dh !== "string" || typeof parsed.auth !== "string") {
+      return { attempted: true, sent: false, error: "subscription keys are malformed" };
+    }
+    keys = { p256dh: parsed.p256dh, auth: parsed.auth };
+  } catch {
+    return { attempted: true, sent: false, error: "subscription keys are malformed" };
+  }
+  try {
+    const webPush = await getWebPush();
+    webPush.setVapidDetails(
+      process.env.VAPID_SUBJECT || "mailto:flyby@onrender.com",
+      process.env.VAPID_PUBLIC_KEY as string,
+      process.env.VAPID_PRIVATE_KEY as string,
+    );
+    await Promise.race([
+      webPush.sendNotification({ endpoint: subscription.endpoint, keys }, payload),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("push send timeout")), 8000),
+      ),
+    ]);
+    return { attempted: true, sent: true };
+  } catch (err) {
+    const statusCode = (err as { statusCode?: number; status?: number } | null)?.statusCode
+      ?? (err as { status?: number } | null)?.status;
+    if (statusCode === 404 || statusCode === 410) {
+      // The push service has expired this endpoint; keeping the subscription
+      // would make every future push a guaranteed failure.
+      if (subscription.id) {
+        try {
+          await prisma.notificationSubscription.deleteMany({
+            where: subscription.endpoint
+              ? { id: subscription.id, endpoint: subscription.endpoint }
+              : { id: subscription.id },
+          });
+        } catch (cleanupErr) {
+          console.warn("push cleanup DB delete failed:", cleanupErr);
+        }
+      }
+      return { attempted: true, sent: false, expired: true, statusCode };
+    }
+    return {
+      attempted: true,
+      sent: false,
+      error: String((err as { message?: string } | null)?.message || err).slice(0, 200),
+    };
+  }
+}
+
+/**
  * Determine if the current wait time at a checkpoint should trigger an alert.
  *
  * Threshold: alert when wait minutes > thresholdMinutes (default 30).
