@@ -330,8 +330,23 @@ app.delete("/api/notifications/subscribe", requireAuth, unsubscribeByEndpoint);
 app.delete("/api/notifications/subscriptions/:id", unsubscribe);
 // Deploy-tree alias: DELETE /api/notifications/:id (QA spec path).
 app.delete("/api/notifications/:id", unsubscribe);
-app.get("/api/notifications/subscriptions", getSubscriptions);
-app.get("/api/notifications/preferences", getPreferences);
+app.get("/api/notifications/subscriptions", (req, res) => {
+  // The deployed tree serves the redacted subscription list on this path
+  // without authentication. A token-carrying caller still gets the native
+  // answer (the caller's own subscriptions).
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.length > 0) return getSubscriptions(req, res);
+  return compatListSubscriptions(req, res);
+});
+app.get("/api/notifications/preferences", (req, res) => {
+  // The deployed tree serves the global preferences on this path without
+  // authentication (the process-local singleton, never user data). A
+  // token-carrying caller still gets the native answer (the caller's own
+  // preferences).
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.length > 0) return getPreferences(req, res);
+  return compatGetPrefs(req, res);
+});
 app.patch("/api/notifications/preferences", updatePreferences);
 app.post("/api/notifications/send", sendNotifications);
 

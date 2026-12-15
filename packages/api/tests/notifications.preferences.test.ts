@@ -171,10 +171,10 @@ describe("validatePreferenceFields (pure)", () => {
 });
 
 describe("GET /api/notifications/preferences", () => {
-  it("returns 401 without a token", async () => {
+  it("answers the deployed tree's global preferences without a token", async () => {
     const res = await request(app).get("/api/notifications/preferences");
-    expect(res.status).toBe(401);
-    expect(res.body.error).toMatch(/authentication/i);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ enabled: true, airports: [], minWaitChange: 5 });
   });
 
   it("returns 401 with an invalid token", async () => {
