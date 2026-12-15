@@ -1083,6 +1083,9 @@ export function registerCompatSseClient(res: Response): void {
 export function unregisterCompatSseClient(res: Response): void {
   compatSseClients.delete(res);
 }
+export function compatSseClientCount(): number {
+  return compatSseClients.size;
+}
 
 let compatMsgSeq = 1;
 export const compatTriggerNotification = (req: Request, res: Response) => {

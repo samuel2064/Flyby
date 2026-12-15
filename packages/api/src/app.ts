@@ -43,6 +43,7 @@ import {
   compatModerationQueue,
   compatModerationHide,
   compatModerationClear,
+  compatSseClientCount,
   disablePreferenceRouteInProduction,
 } from "./deployCompat";
 import { getVapidPublicKey, subscribe, unsubscribe, unsubscribeByEndpoint, getSubscriptions, sendNotifications, getPreferences, updatePreferences, requireAuth } from "./notifications";
@@ -210,6 +211,39 @@ app.get("/metrics", async (req, res) => {
   res.end(await register.metrics());
 });
 
+// Deploy-tree root banner (TIR-339): the deployed service answers a root GET
+// with this small service banner, and an operator or uptime check that reads
+// / gets the same document after the cutover.
+app.get("/", (_req, res) => {
+  res.json({
+    message: "Flyby API is running",
+    version: "1.0.0",
+    endpoints: ["/api/health", "/health"],
+  });
+});
+
+// Deploy-tree operational metrics (TIR-287): the deployed service exposes the
+// runtime snapshot at /api/metrics. The Prometheus exposition stays available
+// at /metrics for the scrapers that already use it.
+app.get("/api/metrics", (_req, res) => {
+  const mem = process.memoryUsage();
+  res.json({
+    service: "flyby-api",
+    status: "ok",
+    startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    uptimeSeconds: Math.floor(process.uptime()),
+    sseClients: compatSseClientCount(),
+    pushConfigured: Boolean(
+      process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim(),
+    ),
+    memory: {
+      rssMB: Math.round(mem.rss / 1048576),
+      heapUsedMB: Math.round(mem.heapUsed / 1048576),
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
+
 // Airports
 // TIR-339: bare list = deploy contract (full list, flat rows, apt-* ids).
 // Search behavior with ?q= unchanged and handled by the same URL pattern.
@@ -326,6 +360,11 @@ app.get("/api/preferences", compatGetPrefs);
 app.put("/api/preferences", disablePreferenceRouteInProduction, compatPutPrefs);
 app.get("/api/notifications/prefs", compatGetPrefs);
 app.put("/api/notifications/prefs", disablePreferenceRouteInProduction, compatPutPrefs);
+// Deploy-tree alias: PUT /api/notifications/preferences. In production the
+// preference surface is closed (the guard answers the deployed tree's flat
+// 404); the route still exists so the path answers like the deployed tree
+// instead of the generic route-not-found envelope.
+app.put("/api/notifications/preferences", disablePreferenceRouteInProduction, compatPutPrefs);
 app.get("/api/notifications/:userId", compatListUserSubscriptions);
 app.post("/api/notifications/trigger", compatTriggerNotification);
 app.post("/api/push/trigger", compatTriggerNotification);
