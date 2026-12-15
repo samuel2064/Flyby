@@ -1,6 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "./prisma";
 import { decodeToken } from "./auth";
+import {
+  compatUserLabelToIds,
+  extractSubscriptionCapability,
+  sha256Matches,
+  storedSubscriptionCapability,
+} from "./subscriptionCapability";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 
 // Lazy-load web-push only when needed so the test suite can mock it cleanly.
@@ -619,12 +625,49 @@ export async function subscribe(req: Request, res: Response) {
 export async function unsubscribe(req: Request, res: Response) {
   const id = req.params.id as string;
 
-  const subscription = await prisma.notificationSubscription.findUnique({ where: { id } });
+  const subscription =
+    (await prisma.notificationSubscription.findUnique({ where: { id } })) ??
+    (await prisma.notificationSubscription.findFirst({ where: { endpoint: id } }));
   if (!subscription) {
-    res.status(404).json({ error: "Subscription not found" });
+    res.status(404).json({ error: "not_found", id });
     return;
   }
 
+  const requester = req.get("X-User-Id");
+  const capability = extractSubscriptionCapability(req);
+  const expected = storedSubscriptionCapability(subscription.keys);
+  const capabilityRequired = () =>
+    res.status(401).json({
+      error: "unauthorized",
+      message: "Subscription deletion requires the X-Subscription-Auth capability issued at subscribe time",
+    });
+
+  // Deploy-tree ladder (TIR-391): the push auth secret the registering
+  // browser supplied is the deletion capability. Subscription ids are
+  // publicly listable (GET /api/subscriptions is a redacted but public list
+  // that still carries the id), so an id alone must never authorize a delete.
+  if (capability) {
+    if (!expected || !sha256Matches(capability, expected)) {
+      capabilityRequired();
+      return;
+    }
+    if (
+      requester !== undefined &&
+      subscription.userId &&
+      subscription.userId !== "anonymous" &&
+      (await compatUserLabelToIds(requester)).indexOf(subscription.userId) === -1
+    ) {
+      res.status(403).json({ error: "forbidden", message: "Cannot delete another user's subscription" });
+      return;
+    }
+    await prisma.notificationSubscription.delete({ where: { id: subscription.id } });
+    res.status(200).json({ success: true, id: subscription.id });
+    return;
+  }
+
+  // No capability: the native JWT ownership flow. An anonymous row has no
+  // owner whose token could authorize it, so it falls back to the
+  // deploy-tree capability requirement instead of being deletable by id.
   const authHeader = req.headers.authorization;
   const token = typeof authHeader === "string" ? authHeader.replace("Bearer ", "") : null;
   if (token) {
@@ -634,13 +677,19 @@ export async function unsubscribe(req: Request, res: Response) {
       res.status(403).json({ error: "Forbidden" });
       return;
     }
-  } else if (subscription.userId) {
+    if (!subscription.userId) {
+      capabilityRequired();
+      return;
+    }
+    await prisma.notificationSubscription.delete({ where: { id: subscription.id } });
+    res.json({ data: { id: subscription.id } });
+    return;
+  }
+  if (subscription.userId) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
-
-  await prisma.notificationSubscription.delete({ where: { id } });
-  res.json({ data: { id } });
+  capabilityRequired();
 }
 
 /**

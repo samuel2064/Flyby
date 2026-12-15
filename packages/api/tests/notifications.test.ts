@@ -607,7 +607,7 @@ describe("DELETE /api/notifications/subscriptions/:id", () => {
     expect(check).toBeNull();
   });
 
-  it("allows deleting anonymous subscription without auth", async () => {
+  it("refuses to delete an anonymous subscription without the deletion capability", async () => {
     const createRes = await request(app)
       .post("/api/notifications/subscribe")
       .send({
@@ -618,13 +618,13 @@ describe("DELETE /api/notifications/subscriptions/:id", () => {
     const subId = createRes.body.data.id;
 
     const res = await request(app).delete(`/api/notifications/subscriptions/${subId}`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
 
     const check = await prisma.notificationSubscription.findUnique({ where: { id: subId } });
-    expect(check).toBeNull();
+    expect(check).not.toBeNull();
   });
 
-  it("allows deleting anonymous subscription even with invalid token (token ignored for anonymous)", async () => {
+  it("refuses to delete an anonymous subscription even with an invalid token", async () => {
     const createRes = await request(app)
       .post("/api/notifications/subscribe")
       .send({
@@ -637,7 +637,10 @@ describe("DELETE /api/notifications/subscriptions/:id", () => {
     const res = await request(app)
       .delete(`/api/notifications/subscriptions/${subId}`)
       .set("Authorization", "Bearer invalid-token");
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
+
+    const check = await prisma.notificationSubscription.findUnique({ where: { id: subId } });
+    expect(check).not.toBeNull();
   });
 
   it("requires authentication to delete user's subscription (returns 401 without token)", async () => {
