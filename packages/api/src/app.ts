@@ -125,7 +125,29 @@ if (isProduction && allowedOrigins.length === 0) {
 const corsOptions = {
   credentials: true,
   origin: isProduction ? allowedOrigins : true,
+  // The deployed tree's exact CORS contract (TIR-339): a fixed method list, a
+  // fixed request-header allowlist, and the subscription capability header
+  // exposed so a browser can read the X-Subscription-Auth the deploy-compat
+  // subscribe route issues. The cors package would otherwise echo whatever
+  // the browser asked for and expose nothing.
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Admin-Key", "X-Subscription-Auth", "X-User-Id"],
+  exposedHeaders: ["X-Subscription-Auth"],
 };
+
+// A preflight from an origin outside the production allowlist is answered
+// with the deployed tree's 403 {"error":"Origin not allowed"}. The cors package
+// alone would answer 204 with a permissive header set and no allow-origin
+// header: the browser still blocks the call, but the response shape changes
+// at the cutover and the repo's own scheduled live smoke asserts the 403.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const origin = req.get("Origin");
+  if (isProduction && req.method === "OPTIONS" && origin && !allowedOrigins.includes(origin)) {
+    res.status(403).json({ error: "Origin not allowed" });
+    return;
+  }
+  next();
+});
 app.use(cors(corsOptions));
 app.use(cookieParser());
 // TIR-339 deploy contract: the deployed tree caps a JSON request body at
