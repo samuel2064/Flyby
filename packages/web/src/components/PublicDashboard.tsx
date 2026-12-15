@@ -137,7 +137,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           id={REPORT_ACTION_ID}
           data-testid={REPORT_ACTION_ID}
           onClick={() => openReportSheet('')}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-700 focus:ring-offset-2"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-brand-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-900 focus:outline-none focus:ring-2 focus:ring-brand-700 focus:ring-offset-2"
         >
           Report a wait time
         </button>
