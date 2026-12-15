@@ -16,6 +16,7 @@ import {
   formatMinutes,
   formatObservationTime,
   freshnessState,
+  freshnessStateFor,
   isHistorical,
   latestTimestamp,
   MIN_REPORTS_FOR_STATS,
@@ -190,7 +191,6 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
   )
   const latestReportedAt =
     stats?.latestReportedAt ?? summary?.latestReportedAt ?? checkpointLatestReportedAt
-  const hasReports = latestReportedAt !== null || (stats?.sampleSize ?? 0) > 0
   const forecastByCheckpoint = useMemo(() => {
     const map = new Map<string, AirportForecastEntry>()
     for (const forecast of forecasts ?? []) {
@@ -261,7 +261,11 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
             Based on {stats.sampleSize} crowd report{stats.sampleSize === 1 ? '' : 's'}{latestReportedAt ? `; ${formatObservationTime(latestReportedAt)} · ${formatAge(latestReportedAt)}` : ''}.
             <span className="ml-2 inline-flex align-middle">
               <FreshnessBadge
-                state={freshnessState(latestReportedAt, hasReports)}
+                state={freshnessStateFor({
+                  reportedAt: latestReportedAt,
+                  reportCount: stats.sampleSize,
+                  hasReading: latestReportedAt !== null,
+                })}
                 testId="airport-stats-freshness-badge"
               />
             </span>
