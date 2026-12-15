@@ -81,6 +81,19 @@ export function sortBySeverity(list: AirportSummary[]): AirportSummary[] {
   })
 }
 
+// Newest report first; an airport with no usable timestamp is never treated
+// as fresh and sinks to the bottom alphabetically (TIR-2296 sort by freshness).
+export function sortByFreshness(list: AirportSummary[]): AirportSummary[] {
+  return [...list].sort((a, b) => {
+    const aParsed = a.latestReportedAt ? Date.parse(a.latestReportedAt) : Number.NaN
+    const bParsed = b.latestReportedAt ? Date.parse(b.latestReportedAt) : Number.NaN
+    const aMs = Number.isFinite(aParsed) ? aParsed : Number.NEGATIVE_INFINITY
+    const bMs = Number.isFinite(bParsed) ? bParsed : Number.NEGATIVE_INFINITY
+    if (bMs !== aMs) return bMs - aMs
+    return a.airport.localeCompare(b.airport)
+  })
+}
+
 export function filterAirports(list: AirportSummary[], query: string): AirportSummary[] {
   const q = query.trim().toLowerCase()
   if (q === '') return list

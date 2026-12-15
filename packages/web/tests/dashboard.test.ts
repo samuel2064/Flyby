@@ -10,6 +10,7 @@ import {
   freshnessStateFor,
   isHistorical,
   severityFor,
+  sortByFreshness,
   sortBySeverity,
   FRESHNESS_LABELS,
   FRESHNESS_THRESHOLD_MS,
@@ -96,6 +97,29 @@ describe('sortBySeverity', () => {
     const list = [summary({ airport: 'B', latestWaitMinutes: 1 }), summary({ airport: 'A', latestWaitMinutes: 2 })]
     const copy = [...list]
     sortBySeverity(list)
+    expect(list).toEqual(copy)
+  })
+})
+
+describe('sortByFreshness (TIR-2296)', () => {
+  it('orders newest report first, no-timestamp last alphabetically', () => {
+    const list = [
+      summary({ airport: 'ZZZ', latestReportedAt: null }),
+      summary({ airport: 'AAA', latestReportedAt: 'not-a-date' }),
+      summary({ airport: 'JFK', latestReportedAt: '2026-12-14T12:00:00Z' }),
+      summary({ airport: 'SEA', latestReportedAt: '2026-12-14T15:00:00Z' }),
+      summary({ airport: 'ORD', latestReportedAt: '2026-12-14T09:00:00Z' }),
+    ]
+    expect(sortByFreshness(list).map((a) => a.airport)).toEqual(['SEA', 'JFK', 'ORD', 'AAA', 'ZZZ'])
+  })
+
+  it('does not mutate the input array', () => {
+    const list = [
+      summary({ airport: 'B', latestReportedAt: '2026-12-14T10:00:00Z' }),
+      summary({ airport: 'A', latestReportedAt: '2026-12-14T11:00:00Z' }),
+    ]
+    const copy = [...list]
+    sortByFreshness(list)
     expect(list).toEqual(copy)
   })
 })

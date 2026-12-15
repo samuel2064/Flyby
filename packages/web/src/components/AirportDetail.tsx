@@ -332,6 +332,16 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               const spec = SEVERITY_SPECS[severity]
               const stale = isHistorical(cp.latestReportedAt)
               const age = formatAge(cp.latestReportedAt)
+              const observed = formatObservationTime(cp.latestReportedAt)
+              // TIR-2298: every reading carries its observation timestamp, age,
+              // and sample size. reportCount is authoritative when the API sends
+              // it; otherwise waitTimes is the best available count.
+              const reportCount =
+                typeof cp.reportCount === 'number'
+                  ? cp.reportCount
+                  : Array.isArray(cp.waitTimes)
+                    ? cp.waitTimes.length
+                    : null
               const freshness = freshnessState(cp.latestReportedAt, hasData)
               const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
               const forecast = forecastByCheckpoint.get(cp.id)
@@ -419,10 +429,21 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                         >
                           {formatMinutes(cp.latestWaitTimeMinutes)}
                         </span>
-                        {cp.latestReportedAt ? ` · reported ${age}` : ''}
+                        {cp.latestReportedAt ? ` · ${observed} · reported ${age}` : ''}
+                        {reportCount !== null && (
+                          <span data-testid={`checkpoint-report-count-${cp.id}`}>
+                            {' '}
+                            · {reportCount} report{reportCount === 1 ? '' : 's'}
+                          </span>
+                        )}
                       </span>
                     ) : (
-                      <span className="mt-1 block text-xs text-slate-500">No reports yet</span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        No reports yet
+                        {reportCount !== null && reportCount > 0
+                          ? ` · ${reportCount} report${reportCount === 1 ? '' : 's'} on record`
+                          : ''}
+                      </span>
                     )}
                   </Link>
                   {/* TIR-2150: the forecast is a chart surface too. When there

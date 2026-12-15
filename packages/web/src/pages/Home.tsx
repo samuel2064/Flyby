@@ -30,6 +30,7 @@ interface Checkpoint {
   latestReportedAt: string | null;
   source: string | null;
   reportType?: string | null;
+  reportCount?: number | null;
 }
 
 interface SseUpdate {
@@ -44,7 +45,7 @@ interface SseUpdate {
 // severity as text (color is never the only signal), and readings older than
 // 3h are de-emphasized plus badged "Stale" - never hidden, never presented
 // as live.
-function SeverityWait({ minutes, reportedAt }: { minutes: number | null; reportedAt: string | null }) {
+function SeverityWait({ minutes, reportedAt, reportCount }: { minutes: number | null; reportedAt: string | null; reportCount?: number | null }) {
   const hasWait = minutes !== null;
   const severity = severityFor(minutes);
   const spec = SEVERITY_SPECS[severity];
@@ -82,6 +83,7 @@ function SeverityWait({ minutes, reportedAt }: { minutes: number | null; reporte
       </p>
       <p className="text-xs text-slate-600">
         {observed} · {age}
+        {typeof reportCount === 'number' && ` · ${reportCount} report${reportCount === 1 ? '' : 's'}`}
       </p>
     </div>
   );
@@ -315,6 +317,7 @@ export default function Home() {
                         <SeverityWait
                           minutes={cp.latestWaitTimeMinutes}
                           reportedAt={cp.latestReportedAt}
+                          reportCount={cp.reportCount}
                         />
                       </div>
                       <p className="mt-1 text-xs text-slate-600">

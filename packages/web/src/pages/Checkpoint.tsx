@@ -357,8 +357,10 @@ export default function Checkpoint() {
               {spec.label}
             </span>
             <FreshnessBadge state={freshness} testId="checkpoint-freshness-badge" />
-            <span className="text-xs text-slate-600">
-              {hasWait ? `${observed} · ${age}` : "No reports yet"}
+            <span className="text-xs text-slate-600" data-testid="checkpoint-wait-meta">
+              {hasWait
+                ? `${observed} · ${age} · ${data.waitTimes.length} report${data.waitTimes.length === 1 ? "" : "s"} behind this reading`
+                : "No reports yet"}
             </span>
           </p>
         </div>

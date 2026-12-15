@@ -80,6 +80,10 @@ export interface AirportCheckpointView {
   reportType: string | null
   accuracy: number
   estimatedWaitTimeMinutes: number | null
+  // Sample size behind the latest reading (TIR-2298). Older API builds omit
+  // reportCount; waitTimes (when present) is the fallback source.
+  reportCount?: number | null
+  waitTimes?: Array<{ id: string; minutes: number }> | null
 }
 
 export function getAirportCheckpoints(code: string, init?: RequestInit): Promise<AirportCheckpointView[]> {

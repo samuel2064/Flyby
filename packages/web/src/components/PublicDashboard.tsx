@@ -12,8 +12,10 @@ import {
   freshnessStateFor,
   latestTimestamp,
   severityFor,
+  sortByFreshness,
   sortBySeverity,
   SEVERITY_SPECS,
+  type FreshnessState,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
 import { SkeletonCard } from '../components/Skeleton'
@@ -49,6 +51,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   const [state, setState] = useState<FetchState>(cachedSnapshot ? 'ready' : 'loading')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('wait')
+  const [freshnessFilter, setFreshnessFilter] = useState<'all' | FreshnessState>('all')
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [cachedAt, setCachedAt] = useState<number | null>(cachedSnapshot?.cachedAt ?? null)
   const [refreshFailed, setRefreshFailed] = useState(false)
@@ -89,11 +92,24 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   const visible = useMemo(
     () => {
       const matches = filterAirports(airports, query)
-      return sort === 'code'
-        ? [...matches].sort((a, b) => a.airport.localeCompare(b.airport))
-        : sortBySeverity(matches)
+      const now = Date.now()
+      const inGroup =
+        freshnessFilter === 'all'
+          ? matches
+          : matches.filter(
+              (a) =>
+                freshnessStateFor({
+                  reportedAt: a.latestReportedAt,
+                  reportCount: a.sampleSize,
+                  hasReading: a.latestWaitMinutes != null,
+                  now,
+                }) === freshnessFilter,
+            )
+      if (sort === 'code') return [...inGroup].sort((a, b) => a.airport.localeCompare(b.airport))
+      if (sort === 'freshness') return sortByFreshness(inGroup)
+      return sortBySeverity(inGroup)
     },
-    [airports, query, sort],
+    [airports, query, sort, freshnessFilter],
   )
   const groups = { live: [], historical: [], 'awaiting-first-report': [] } as Record<
     (typeof REPORT_SECTIONS)[number], AirportSummary[]
@@ -164,14 +180,31 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
           placeholder="Filter airports (e.g. JFK or Denver)…"
           className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
+        <label htmlFor="dashboard-freshness-filter" className="sr-only">
+          Filter airports by report freshness
+        </label>
+        <select
+          id="dashboard-freshness-filter"
+          data-testid="dashboard-freshness-filter"
+          value={freshnessFilter}
+          onChange={(e) => setFreshnessFilter(e.target.value as 'all' | FreshnessState)}
+          className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+        >
+          <option value="all">All airports</option>
+          <option value="live">Live (last 30 min)</option>
+          <option value="historical">Historical only</option>
+          <option value="awaiting-first-report">No data yet</option>
+        </select>
         <label htmlFor="dashboard-sort" className="sr-only">Sort airports within each section</label>
         <select
           id="dashboard-sort"
+          data-testid="dashboard-sort"
           value={sort}
           onChange={(e) => setSort(e.target.value)}
           className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           <option value="wait">Longest wait first</option>
+          <option value="freshness">Most recent report first</option>
           <option value="code">Airport code A–Z</option>
         </select>
       </div>
@@ -282,9 +315,20 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
               </li>
             )
           })}
-              </ul>
-            </details>
-          ))}
+               </ul>
+               <div className="mt-3">
+                 <button
+                   type="button"
+                   data-testid={`report-cta-${freshness}`}
+                   aria-label={`Report a wait time in the ${freshnessSectionTitle(freshness, showingSavedCopy).toLowerCase()} group`}
+                   onClick={() => openReportSheet('')}
+                   className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-brand-500 bg-white px-4 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                 >
+                   Report a wait time
+                 </button>
+               </div>
+             </details>
+           ))}
         </div>
       )}
     </section>
