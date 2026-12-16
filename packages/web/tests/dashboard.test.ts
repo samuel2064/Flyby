@@ -8,6 +8,7 @@ import {
   formatMinutes,
   formatObservationTime,
   freshnessState,
+  freshnessStateFromServerCategory,
   freshnessStateFor,
   hasEnoughReports,
   insufficientStatisticsMessage,
@@ -15,13 +16,14 @@ import {
   MIN_REPORTS_FOR_PATTERNS,
   MIN_REPORTS_FOR_PERCENTILES,
   resolveStatisticsThresholds,
+  serverFreshnessByAirport,
   severityFor,
   sortBySeverity,
   FRESHNESS_LABELS,
   FRESHNESS_THRESHOLD_MS,
   SEVERITY_SPECS,
 } from '../src/lib/dashboard'
-import type { AirportSummary } from '../src/api/summary'
+import type { AirportSummary, WaitTimesSummary } from '../src/api/summary'
 
 function summary(partial: Partial<AirportSummary>): AirportSummary {
   return {
@@ -314,5 +316,48 @@ describe('statistics thresholds (TIR-2366)', () => {
     expect(insufficientStatisticsMessage(29, 30)).toBe(
       'Insufficient data for statistical analysis (29 reports, need 30)',
     )
+  })
+})
+
+describe('server freshness groups (TIR-2360)', () => {
+  it('maps the API categories onto the dashboard states', () => {
+    expect(freshnessStateFromServerCategory('live')).toBe('live')
+    expect(freshnessStateFromServerCategory('historical')).toBe('historical')
+    expect(freshnessStateFromServerCategory('waiting')).toBe('awaiting-first-report')
+    expect(freshnessStateFromServerCategory(null)).toBeNull()
+    expect(freshnessStateFromServerCategory(undefined)).toBeNull()
+  })
+
+  it('reads the category per airport from the API groups', () => {
+    const live = summary({ airport: 'JFK', freshnessCategory: 'live' })
+    const historical = summary({ airport: 'LAX', freshnessCategory: 'historical' })
+    const waiting = summary({ airport: 'BOS', freshnessCategory: 'waiting' })
+    const map = serverFreshnessByAirport({
+      airports: [live, historical, waiting],
+      airportCount: 3,
+      groups: { live: [live], historical: [historical], waiting: [waiting] },
+    } as WaitTimesSummary)
+    expect(map.get('JFK')).toBe('live')
+    expect(map.get('LAX')).toBe('historical')
+    expect(map.get('BOS')).toBe('awaiting-first-report')
+  })
+
+  it('falls back to the row category when the API sends no groups', () => {
+    const row = summary({ airport: 'DEN', freshnessCategory: 'historical' })
+    const map = serverFreshnessByAirport({
+      airports: [row],
+      airportCount: 1,
+    } as WaitTimesSummary)
+    expect(map.get('DEN')).toBe('historical')
+  })
+
+  it('returns an empty map for a response without any category, so the client classifier runs', () => {
+    const row = summary({ airport: 'SEA' })
+    const map = serverFreshnessByAirport({
+      airports: [row],
+      airportCount: 1,
+    } as WaitTimesSummary)
+    expect(map.size).toBe(0)
+    expect(serverFreshnessByAirport(null).size).toBe(0)
   })
 })

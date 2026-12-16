@@ -37,6 +37,7 @@ const checkpoints = [
     terminal: "A",
     latestWaitTimeMinutes: 25,
     latestReportedAt: new Date().toISOString(),
+    sampleSize: 7,
     source: "crowd",
     reportType: "in_line",
     accuracy: 0.8,
@@ -51,6 +52,7 @@ const checkpoints = [
     terminal: null,
     latestWaitTimeMinutes: null,
     latestReportedAt: null,
+    sampleSize: 0,
     source: null,
     reportType: null,
     accuracy: 0,
@@ -401,10 +403,12 @@ describe("AirportDetail checkpoint drill-in links", () => {
     expect(screen.getByText("Bridge Security")).toBeDefined();
     expect(screen.getByText("North Security")).toBeDefined();
     expect(screen.getByText("Terminal A")).toBeDefined();
-    // TIR-465: latest waits are whole minutes plus a reported-age suffix
-    // (the value lives in its own span; match the pieces).
+    // TIR-465: latest waits are whole minutes plus observation metadata.
     expect(screen.getByText("25 min")).toBeDefined();
-    expect(screen.getByText(/· reported just now/)).toBeDefined();
+    const latest = screen.getByTestId("checkpoint-latest-ck-den-bridge").textContent;
+    expect(latest).toContain("observed");
+    expect(latest).toContain("just now");
+    expect(latest).toContain("7 reports");
     expect(screen.getByText("No reports yet")).toBeDefined();
     expect(
       screen.getByRole("link", { name: /Bridge Security/ }).getAttribute("href")
@@ -560,8 +564,12 @@ describe("AirportDetail checkpoint card display conventions (TIR-465)", () => {
         "4h ago",
       );
     });
+    const latest = screen.getByTestId("checkpoint-latest-ck-den-bridge").textContent;
+    expect(latest).toContain("observed");
+    expect(latest).toContain("7 reports");
     expect(screen.getByTestId("checkpoint-freshness-badge").textContent).toContain("Historical");
     expect(screen.getByRole("link", { name: /historical/ })).toBeDefined();
+    expect(screen.getByRole("link", { name: /7 reports/ })).toBeDefined();
   });
 
   it("shows no severity chip or stale badge for checkpoints without reports", async () => {

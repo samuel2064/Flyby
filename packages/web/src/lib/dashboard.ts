@@ -1,4 +1,4 @@
-import type { AirportSummary } from '../api/summary'
+import type { AirportSummary, ServerFreshnessCategory, WaitTimesSummary } from '../api/summary'
 
 // Dashboard presentation logic (TIR-317). Kept pure + unit-tested, mirroring
 // the lib/ convention used by chartPoints / crowdConsensus / forecastChip.
@@ -254,6 +254,39 @@ export function freshnessStateFor({
   if (!hasReports) return 'awaiting-first-report'
   if (!hasReading) return 'historical'
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
+}
+
+export function freshnessStateFromServerCategory(
+  category: ServerFreshnessCategory | null | undefined,
+): FreshnessState | null {
+  if (category === 'live') return 'live'
+  if (category === 'historical') return 'historical'
+  if (category === 'waiting') return 'awaiting-first-report'
+  return null
+}
+
+export function serverFreshnessByAirport(
+  summary: WaitTimesSummary | null | undefined,
+): Map<string, FreshnessState> {
+  const map = new Map<string, FreshnessState>()
+  const groups = summary?.groups
+  if (groups) {
+    for (const [category, rows] of [
+      ['live', groups.live],
+      ['historical', groups.historical],
+      ['waiting', groups.waiting],
+    ] as Array<[ServerFreshnessCategory, AirportSummary[] | undefined]>) {
+      for (const row of rows ?? []) {
+        const state = freshnessStateFromServerCategory(category)
+        if (state) map.set(row.airport, state)
+      }
+    }
+  }
+  for (const row of summary?.airports ?? []) {
+    const state = freshnessStateFromServerCategory(row.freshnessCategory)
+    if (state) map.set(row.airport, state)
+  }
+  return map
 }
 
 // Newest usable timestamp in a set of readings. The airport-level badge needs

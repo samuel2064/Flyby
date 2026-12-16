@@ -11,9 +11,11 @@ import {
   freshnessSectionTitle,
   freshnessStateFor,
   latestTimestamp,
+  serverFreshnessByAirport,
   severityFor,
   sortBySeverity,
   SEVERITY_SPECS,
+  type FreshnessState,
 } from '../lib/dashboard'
 import { FreshnessBadge } from './FreshnessBadge'
 import { SkeletonCard } from '../components/Skeleton'
@@ -46,6 +48,9 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   const [airports, setAirports] = useState<AirportSummary[]>(
     cachedSnapshot?.value.airports ?? [],
   )
+  const [serverFreshness, setServerFreshness] = useState<Map<string, FreshnessState>>(
+    () => serverFreshnessByAirport(cachedSnapshot?.value),
+  )
   const [state, setState] = useState<FetchState>(cachedSnapshot ? 'ready' : 'loading')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('wait')
@@ -57,6 +62,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
     try {
       const data = await getWaitTimesSummary()
       setAirports(data.airports)
+      setServerFreshness(serverFreshnessByAirport(data))
       setLastUpdated(new Date())
       setCachedAt(null)
       setRefreshFailed(false)
@@ -69,6 +75,7 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
       )
       if (fallback) {
         setAirports(fallback.value.airports)
+        setServerFreshness(serverFreshnessByAirport(fallback.value))
         setCachedAt(fallback.cachedAt)
         setRefreshFailed(true)
         setState('ready')
@@ -104,7 +111,9 @@ export function PublicDashboard({ onSelectAirport }: PublicDashboardProps) {
   // nothing in it may claim to be live.
   const showingSavedCopy = cachedAt !== null
   for (const airport of visible) {
+    const serverState = serverFreshness.get(airport.airport)
     groups[
+      serverState ??
       freshnessStateFor({
         reportedAt: airport.latestReportedAt,
         reportCount: airport.sampleSize,

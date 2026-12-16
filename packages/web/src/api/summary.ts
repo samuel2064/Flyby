@@ -10,6 +10,8 @@ export interface StatisticsThresholds {
   trends: number
 }
 
+export type ServerFreshnessCategory = 'live' | 'historical' | 'waiting'
+
 export interface AirportSummary {
   airport: string
   airportName: string
@@ -18,6 +20,7 @@ export interface AirportSummary {
   latestReportedAt: string | null
   reportAgeMinutes: number | null
   sampleSize: number
+  freshnessCategory?: ServerFreshnessCategory
   trend: {
     direction: 'up' | 'down' | 'flat' | null
     currentAverageMinutes: number | null
@@ -29,10 +32,17 @@ export interface AirportSummary {
   } | null
 }
 
+export interface WaitTimesSummaryGroups {
+  live: AirportSummary[]
+  historical: AirportSummary[]
+  waiting: AirportSummary[]
+}
+
 export interface WaitTimesSummary {
   airports: AirportSummary[]
   airportCount: number
   thresholds?: StatisticsThresholds
+  groups?: WaitTimesSummaryGroups
 }
 
 export interface StatsBucket {
@@ -87,6 +97,7 @@ export interface AirportCheckpointView {
   terminal: string | null
   latestWaitTimeMinutes: number | null
   latestReportedAt: string | null
+  sampleSize: number
   source: string | null
   reportType: string | null
   accuracy: number

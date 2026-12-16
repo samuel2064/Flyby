@@ -344,6 +344,7 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               const spec = SEVERITY_SPECS[severity]
               const stale = isHistorical(cp.latestReportedAt)
               const age = formatAge(cp.latestReportedAt)
+              const sampleSize = typeof cp.sampleSize === 'number' ? cp.sampleSize : null
               const freshness = freshnessState(cp.latestReportedAt, hasData)
               const terminalText = cp.terminal ? `Terminal ${cp.terminal}` : ''
               const forecast = forecastByCheckpoint.get(cp.id)
@@ -376,7 +377,11 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                       hasData
                         ? `${spec.label}, latest wait ${formatMinutes(cp.latestWaitTimeMinutes)}, ${
                             freshness === 'live' ? 'live now' : 'historical'
-                          }, ${formatObservationTime(cp.latestReportedAt)} · reported ${age}`
+                          }, ${formatObservationTime(cp.latestReportedAt)} · reported ${age}${
+                            sampleSize !== null
+                              ? ` · ${sampleSize} report${sampleSize === 1 ? '' : 's'}`
+                              : ''
+                          }`
                         : 'no reports yet, waiting for first report'
                     }. Open checkpoint.`}
                     className="block focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-2xl"
@@ -433,7 +438,10 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
                         >
                           {formatMinutes(cp.latestWaitTimeMinutes)}
                         </span>
-                        {cp.latestReportedAt ? ` · reported ${age}` : ''}
+                        {cp.latestReportedAt ? ` · ${formatObservationTime(cp.latestReportedAt)} · ${age}` : ''}
+                        {sampleSize !== null
+                          ? ` · ${sampleSize} report${sampleSize === 1 ? '' : 's'}`
+                          : ''}
                       </span>
                     ) : (
                       <span className="mt-1 block text-xs text-slate-500">No reports yet</span>

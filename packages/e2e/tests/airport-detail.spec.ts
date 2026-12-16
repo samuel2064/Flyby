@@ -28,15 +28,28 @@ test.describe("Airport detail stats page", () => {
     // Sample-size provenance line (no reporter identity exposed).
     await expect(page.getByText(/Based on \d+ crowd report/)).toBeVisible();
 
-    // The Avg / Median / P90 strip.
-    await expect(page.getByText("Average")).toBeVisible();
-    await expect(page.getByText("Median (P50)")).toBeVisible();
-    await expect(page.getByText("Worst case (P90)")).toBeVisible();
+    await expect(
+      page.getByText(/Insufficient data for statistical analysis \(\d+ reports, need 30\)/),
+    ).toBeVisible();
+    await expect(page.getByText(/Percentile statistics need at least 30 reports/)).toBeVisible();
+    await expect(page.getByText("Average")).toHaveCount(0);
 
     // Both CSS bar charts render with their titles (figcaption only — the
     // sr-only summary paragraph repeats the title text).
     await expect(page.locator("figure figcaption").filter({ hasText: "Busiest hours" })).toBeVisible();
     await expect(page.locator("figure figcaption").filter({ hasText: "By day of week" })).toBeVisible();
+  });
+
+  test("shows observation time, report age, and sample size on checkpoint cards", async ({ page }) => {
+    await page.goto("/airports/JFK");
+
+    const checkpoint = page
+      .locator('[data-testid="checkpoint-links"] li')
+      .filter({ hasText: "Latest:" })
+      .first();
+    await expect(checkpoint).toBeVisible({ timeout: 30_000 });
+    await expect(checkpoint).toContainText(/observed .+ · (just now|\d+[mhd] ago)/);
+    await expect(checkpoint).toContainText(/\d+ reports?/);
   });
 
   test("does not show the empty-state badge when the airport has reports", async ({ page }) => {
