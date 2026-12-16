@@ -9,13 +9,17 @@ import app from "../src/app";
 // where production answers 413 - the status divergence the M3 contract gate
 // caught before the cutover.
 const JSON_BODY_LIMIT_KB = 32;
+const CONTRACT_ROUTES = [
+  "/api/wait-times",
+  "/api/push/subscribe",
+  "/api/notifications/subscribe",
+  "/api/subscriptions",
+];
 
 describe("JSON body size limit (deploy contract)", () => {
-  it("answers 413 with the deployed body above the limit", async () => {
+  it.each(CONTRACT_ROUTES)("answers 413 with the deployed body above the limit on %s", async (path) => {
     const padding = "x".repeat(JSON_BODY_LIMIT_KB * 1024 + 1);
-    const res = await request(app)
-      .post("/api/wait-times")
-      .send({ airport: "JFK", waitMinutes: 10, note: padding });
+    const res = await request(app).post(path).send({ airport: "JFK", waitMinutes: 10, note: padding });
     expect(res.status).toBe(413);
     expect(res.body).toEqual({
       error: "payload_too_large",
@@ -30,9 +34,9 @@ describe("JSON body size limit (deploy contract)", () => {
     expect(Array.isArray(res.body?.errors)).toBe(true);
   });
 
-  it("answers 400 for malformed JSON with the deployed body", async () => {
+  it.each(CONTRACT_ROUTES)("answers 400 for malformed JSON with the deployed body on %s", async (path) => {
     const res = await request(app)
-      .post("/api/wait-times")
+      .post(path)
       .set("Content-Type", "application/json")
       .send('{"airport":');
     expect(res.status).toBe(400);

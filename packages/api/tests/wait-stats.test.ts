@@ -406,6 +406,28 @@ describe("GET /api/wait-times/summary (route)", () => {
     expect(qEmpty.sampleSize).toBe(0);
     expect(qEmpty.latestWaitMinutes).toBeNull();
     expect(qEmpty.trend.direction).toBeNull();
+    expect(qEmpty.freshnessCategory).toBe("waiting");
+  });
+
+  it("groups every airport into exactly one freshness group (TIR-2360)", async () => {
+    const res = await request(app).get("/api/wait-times/summary");
+    expect(res.status).toBe(200);
+    const body = res.body;
+    expect(body.groups).toBeDefined();
+    expect(Array.isArray(body.groups.live)).toBe(true);
+    expect(Array.isArray(body.groups.historical)).toBe(true);
+    expect(Array.isArray(body.groups.waiting)).toBe(true);
+    const grouped = [
+      ...body.groups.live,
+      ...body.groups.historical,
+      ...body.groups.waiting,
+    ];
+    expect(grouped).toHaveLength(body.airports.length);
+    expect(new Set(grouped.map((a: { airport: string }) => a.airport)).size).toBe(body.airports.length);
+    expect(body.groups.waiting.map((a: { airport: string }) => a.airport)).toContain(WS_EMPTY);
+    for (const row of body.airports) {
+      expect(["live", "historical", "waiting"]).toContain(row.freshnessCategory);
+    }
   });
 
   it("orders airports in canonical data-file order (deploy contract, not alphabetical)", async () => {

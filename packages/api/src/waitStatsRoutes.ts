@@ -2,7 +2,8 @@ import { Request, Response } from "express";
 import { prisma } from "./prisma";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 import { errorTotal } from "./metrics";
-import { computeWaitStats, computeWaitTimesSummary } from "./waitStats";
+import { computeWaitStats, computeWaitTimesSummary, refreshWaitTimesSummaryFreshness } from "./waitStats";
+import type { WaitTimesSummary } from "./waitStats";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
 
 // Dashboard data endpoints (TIR-336):
@@ -20,7 +21,11 @@ export const WAIT_STATS_CACHE_TTL_MS = 5 * 60 * 1000;
 export const WAIT_SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const waitStatsCache = new Map<string, { expiresAt: number; payload: unknown }>();
-let waitSummaryCache: { expiresAt: number; payload: unknown } | null = null;
+type WaitTimesSummaryPayload = WaitTimesSummary & {
+  generatedAt: string;
+  cacheTtlSeconds: number;
+};
+let waitSummaryCache: { expiresAt: number; payload: WaitTimesSummaryPayload } | null = null;
 
 export function invalidateWaitStatsCaches(): void {
   waitStatsCache.clear();
@@ -78,7 +83,7 @@ export const getAirportWaitStats = async (req: Request, res: Response) => {
 export const getWaitTimesSummary = async (_req: Request, res: Response) => {
   const now = Date.now();
   if (waitSummaryCache && waitSummaryCache.expiresAt > now) {
-    res.json(waitSummaryCache.payload);
+    res.json(refreshWaitTimesSummaryFreshness(waitSummaryCache.payload, now));
     return;
   }
   try {

@@ -1308,6 +1308,7 @@ export const getCheckpointsByAirportCode = async (req: Request, res: Response) =
         checkpoints: {
           include: {
             waitTimes: { where: VISIBLE_REPORT_WHERE, orderBy: { reportedAt: "desc" }, take: 50 },
+            _count: { select: { waitTimes: { where: VISIBLE_REPORT_WHERE } } },
           },
         },
       },
@@ -1331,6 +1332,7 @@ export const getCheckpointsByAirportCode = async (req: Request, res: Response) =
         terminal: cp.terminal,
         latestWaitTimeMinutes: latest?.minutes ?? null,
         latestReportedAt: latest?.reportedAt?.toISOString() ?? null,
+        sampleSize: cp._count.waitTimes,
         source: latest?.source ?? null,
         reportType: latest?.reportType ?? null,
         accuracy,

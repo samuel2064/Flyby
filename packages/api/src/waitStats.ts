@@ -44,6 +44,25 @@ export const MIN_REPORTS_FOR_PATTERNS = STATISTICS_THRESHOLDS.patterns;
 export const MIN_REPORTS_FOR_TRENDS = STATISTICS_THRESHOLDS.trends;
 export const MIN_REPORTS_FOR_STATS = MIN_REPORTS_FOR_AVERAGE;
 
+export const FRESHNESS_THRESHOLD_MINUTES = 30;
+export const FRESHNESS_THRESHOLD_MS = FRESHNESS_THRESHOLD_MINUTES * 60 * 1000;
+
+export function freshnessCategoryFor({
+  sampleSize,
+  latestReportedAt,
+  now = Date.now(),
+}: {
+  sampleSize: number;
+  latestReportedAt: string | null;
+  now?: number | Date;
+}): FreshnessCategory {
+  if (!Number.isFinite(sampleSize) || sampleSize <= 0) return "waiting";
+  const at = latestReportedAt === null ? NaN : Date.parse(latestReportedAt);
+  if (!Number.isFinite(at)) return "historical";
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  return nowMs - at <= FRESHNESS_THRESHOLD_MS ? "live" : "historical";
+}
+
 export function insufficientStatisticsMessage(sampleSize: number, threshold: number): string {
   const reports = sampleSize === 1 ? "report" : "reports";
   return `Insufficient data for statistical analysis (${sampleSize} ${reports}, need ${threshold})`;
@@ -79,6 +98,8 @@ export interface TrendSummary {
   insufficientDataMessage: string | null;
 }
 
+export type FreshnessCategory = "live" | "historical" | "waiting";
+
 export interface AirportSummary {
   airport: string;
   airportName: string;
@@ -87,7 +108,14 @@ export interface AirportSummary {
   latestReportedAt: string | null;
   reportAgeMinutes: number | null;
   sampleSize: number;
+  freshnessCategory: FreshnessCategory;
   trend: TrendSummary;
+}
+
+export interface WaitTimesSummaryGroups {
+  live: AirportSummary[];
+  historical: AirportSummary[];
+  waiting: AirportSummary[];
 }
 
 export interface WaitTimesSummary {
@@ -95,6 +123,33 @@ export interface WaitTimesSummary {
   airportsWithData: number;
   thresholds: StatisticsThresholds;
   airports: AirportSummary[];
+  groups: WaitTimesSummaryGroups;
+}
+
+export function refreshWaitTimesSummaryFreshness(
+  summary: WaitTimesSummary,
+  now: Date | number = Date.now(),
+): WaitTimesSummary {
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  const airports = summary.airports.map((row) => {
+    const reportedAtMs = row.latestReportedAt === null ? NaN : Date.parse(row.latestReportedAt);
+    return {
+      ...row,
+      reportAgeMinutes: Number.isFinite(reportedAtMs)
+        ? Math.max(0, Math.round((nowMs - reportedAtMs) / 60000))
+        : null,
+      freshnessCategory: freshnessCategoryFor({
+        sampleSize: row.sampleSize,
+        latestReportedAt: row.latestReportedAt,
+        now: nowMs,
+      }),
+    };
+  });
+  const groups: WaitTimesSummaryGroups = { live: [], historical: [], waiting: [] };
+  for (const row of airports) {
+    groups[row.freshnessCategory].push(row);
+  }
+  return { ...summary, airports, groups };
 }
 
 // Nearest-rank percentile over a sorted array; null for empty input.
@@ -264,14 +319,20 @@ export function computeWaitTimesSummary(
       current.length >= STATISTICS_THRESHOLDS.trends &&
       previous.length >= STATISTICS_THRESHOLDS.trends;
     const trendSampleSize = Math.min(current.length, previous.length);
+    const latestReportedAt = latest ? latest.at.toISOString() : null;
     return {
       airport: airport.code,
       airportName: airport.name,
       timezone: airport.timezone || "UTC",
       latestWaitMinutes: latest ? latest.minutes : null,
-      latestReportedAt: latest ? latest.at.toISOString() : null,
+      latestReportedAt,
       reportAgeMinutes: latest ? Math.max(0, Math.round((nowMs - latest.at.getTime()) / 60000)) : null,
       sampleSize: samples.length,
+      freshnessCategory: freshnessCategoryFor({
+        sampleSize: samples.length,
+        latestReportedAt,
+        now: nowMs,
+      }),
       trend: {
         direction: enough ? direction : null,
         currentAverageMinutes: enough ? currentAverageMinutes : null,
@@ -286,10 +347,15 @@ export function computeWaitTimesSummary(
     };
   });
   const withData = rows.filter((a) => a.sampleSize > 0).length;
+  const groups: WaitTimesSummaryGroups = { live: [], historical: [], waiting: [] };
+  for (const row of rows) {
+    groups[row.freshnessCategory].push(row);
+  }
   return {
     airportCount: rows.length,
     airportsWithData: withData,
     thresholds: STATISTICS_THRESHOLDS,
     airports: rows,
+    groups,
   };
 }

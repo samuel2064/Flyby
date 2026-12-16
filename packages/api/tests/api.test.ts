@@ -731,6 +731,7 @@ describe("GET /api/checkpoints/airport/:code", () => {
     expect(Array.isArray(res.body.data)).toBe(true);
     expect(res.body.data.length).toBeGreaterThan(0);
     expect(res.body.data[0].airportCode).toBe("JFK");
+    expect(typeof res.body.data[0].sampleSize).toBe("number");
   });
 
   it("returns checkpoints with accuracy and estimated wait time", async () => {
