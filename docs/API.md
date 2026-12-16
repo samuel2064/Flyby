@@ -6,6 +6,16 @@ All endpoints are relative to the API base (e.g., `http://localhost:3001`).
 ## Authentication
 Most endpoints require no authentication. Authenticated user endpoints use a JWT Bearer token in the `Authorization` header, obtained from `POST /v1/auth/login`. The admin-only `DELETE /api/reports/:id` endpoint requires an admin API key (see that endpoint for details). Rate limiting is applied per session (identified by `X-Session-Id` header or client IP for anonymous usage, or by JWT for authenticated users).
 
+## Persistence and restart behavior
+
+Deployed environments store traveler reports in the PostgreSQL `wait_times` table. A report is considered saved only after its database transaction commits. If the database is unavailable, the write endpoints return `500 Database unavailable` instead of a false `201` success.
+
+Persisted reports are not held in API process memory and have no TTL, expiration job, or automatic cleanup task. They remain in PostgreSQL across API process restarts, Render cold starts, database connection-pool recycling, application deployments, and schema migrations that preserve the table. Moderation flags may hide a retained report from traveler-facing reads, but do not delete it.
+
+`clientReportId` is an optional idempotency key. Retrying a submission with the same key returns the original report instead of creating a duplicate. A `201` response means the row is committed; a `200` response with `replayed: true` means an existing row was returned.
+
+SSE subscriptions, in-memory rate-limit state, and Redis pub/sub delivery are process-local and are not durable. Restarting the API drops live SSE connections, but it does not affect persisted reports. Clients reconnect to the stream and can recover the current state with `GET /api/wait-times`.
+
 ## SSE Event Schema
 `GET /api/checkpoints/:id/stream` returns a stream of Server-Sent Events. (Note: SSE specs differ from the standard — authentication is not required, unlike the REST endpoints above.)
 
@@ -272,11 +282,63 @@ Pattern-based wait-time forecast for a checkpoint: predicts expected wait minute
 
 ---
 
-### GET /api/wait-times/summary
-Cross-airport overview for the dashboard landing view: every supported airport with its latest reported wait and a 3h-vs-previous-3h trend direction. Compute-on-read with a 5-minute response cache (`CacheTtlSeconds` metadata included); moderation-hidden reports are excluded and a flag-threshold exclusion invalidates the cache immediately.
+### GET /api/wait-times
+
+Returns the newest retained traveler reports. Rows are read from PostgreSQL on each request, so the response is unchanged across API restarts and database reconnects.
+
+**Query Parameters**
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `airport` | string | No | Filter by 3-letter IATA airport code |
+| `airportId` | string | No | Alias for `airport`; also accepts `apt-<code>` |
+
+**Response**
+- `200 OK` — Array of `{ id, airport, checkpoint, waitMinutes, reportType, updatedAt }`, newest first, limited to 100 visible reports
+- `404 Not Found` — Unknown airport filter
+- `500 Internal Server Error` — `{ error: "Database unavailable" }`
+
+---
+
+### POST /api/wait-times
+
+Submit a traveler wait-time report. `POST /api/wait-times/report` is an alias. The report is written to PostgreSQL inside a transaction and the endpoint returns `201` only after the transaction commits.
+
+**Request Body**
+```json
+{
+  "airport": "ATL",
+  "checkpoint": "Main",
+  "waitMinutes": 25,
+  "reportType": "standard",
+  "clientReportId": "client-generated-idempotency-key"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `airport` | string | Yes | 3-letter IATA airport code |
+| `checkpoint` | string | No | Checkpoint name; defaults to `Main` |
+| `waitMinutes` | number | Yes | Positive integer from 1 to 300 |
+| `reportType` | string | No | `standard` (default), `preclear`, or `clear` |
+| `clientReportId` | string | No | Idempotency key, 1-64 characters from `[A-Za-z0-9_-]` |
 
 **Responses**
-- `200 OK` — `{ airportCount, airportsWithData, thresholds, airports: [...], generatedAt, cacheTtlSeconds }` where each airport entry is `{ airport, airportName, timezone, latestWaitMinutes|null, latestReportedAt|null, sampleSize, trend: { direction: "up"|"down"|"flat"|null, currentAverageMinutes|null, previousAverageMinutes|null, currentSampleSize, previousSampleSize, windowHours, insufficientDataMessage|null } }` — the trend is null (with `insufficientDataMessage` explaining the gap) unless both comparison windows hold at least `FLYBY_MIN_REPORTS_FOR_TRENDS` (default 30) reports
+- `201 Created` — `{ id, airport, checkpoint, waitMinutes, reportType, receivedAt }`; the row is committed
+- `200 OK` — `{ id, ..., replayed: true }`; the idempotency key matched an existing committed row
+- `400 Bad Request` — Invalid request body
+- `404 Not Found` — Unknown airport or checkpoint
+- `429 Too Many Requests` — Report rate limit exceeded
+- `500 Internal Server Error` — `{ error: "Database unavailable" }`; no success response is returned for an unsaved write
+
+---
+
+### GET /api/wait-times/summary
+Cross-airport overview for the dashboard landing view: every supported airport with its latest reported wait, freshness classification, and a 3h-vs-previous-3h trend direction. Compute-on-read with a 5-minute response cache (`CacheTtlSeconds` metadata included); moderation-hidden reports are excluded and a flag-threshold exclusion invalidates the cache immediately.
+
+Freshness is mutually exclusive and exhaustive: `live` for a report no more than 30 minutes old, `historical` for an older report, and `waiting` for an airport with no visible reports. Classification uses the exact report timestamp rather than the rounded display age. The `groups` arrays contain the same entries as the flat `airports` array.
+
+**Responses**
+- `200 OK` — `{ airportCount, airportsWithData, thresholds, airports: [...], groups: { live: [...], historical: [...], waiting: [...] }, generatedAt, cacheTtlSeconds }` where each airport entry is `{ airport, airportName, timezone, latestWaitMinutes|null, latestReportedAt|null, reportAgeMinutes|null, sampleSize, freshnessCategory: "live"|"historical"|"waiting", trend: { direction: "up"|"down"|"flat"|null, currentAverageMinutes|null, previousAverageMinutes|null, currentSampleSize, previousSampleSize, windowHours, insufficientDataMessage|null } }` — the trend is null (with `insufficientDataMessage` explaining the gap) unless both comparison windows hold at least `FLYBY_MIN_REPORTS_FOR_TRENDS` (default 30) reports
 - `500 Internal Server Error` — `{ error: "Database unavailable" }` (never fabricated)
 
 ### GET /api/airports/:code/wait-stats
@@ -305,7 +367,7 @@ explain what is missing.
 | `code` | string | 3-letter IATA airport code |
 
 **Responses**
-- `200 OK` — `{ airport, airportName, timezone, sampleSize, thresholds, overall: { averageMinutes|null, p50Minutes|null, p90Minutes|null, p95Minutes|null, sampleSize }, byHourOfDay: [{ hour, ...BucketStats }] (24 elements), byDayOfWeek: [{ day, ...BucketStats }] (7 elements), generatedAt, cacheTtlSeconds }`
+- `200 OK` — `{ airport, airportName, timezone, latestWaitMinutes|null, latestReportedAt|null, reportAgeMinutes|null, sampleSize, thresholds, overall: { averageMinutes|null, p50Minutes|null, p90Minutes|null, p95Minutes|null, sampleSize }, byHourOfDay: [{ hour, ...BucketStats }] (24 elements), byDayOfWeek: [{ day, ...BucketStats }] (7 elements), generatedAt, cacheTtlSeconds }`
 - `400 Bad Request` — invalid IATA code format
 - `404 Not Found` — unknown airport
 - `500 Internal Server Error` — `{ error: "Database unavailable" }`
@@ -493,7 +555,7 @@ Get all checkpoints for an airport by IATA code, with aggregated wait times.
 | `code` | string | Airport IATA code (e.g., `JFK`) |
 
 **Responses**
-- `200 OK` — Array of checkpoint objects with wait times (up to 30 per checkpoint)
+- `200 OK` — Array of checkpoint objects with `latestWaitTimeMinutes`, `latestReportedAt`, `sampleSize`, and wait times (up to 30 per checkpoint)
 - `400 Bad Request` — Invalid airport code format
 - `404 Not Found` — Airport not found
 
