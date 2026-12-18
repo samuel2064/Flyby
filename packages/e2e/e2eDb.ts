@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { existsSync, readdirSync, rmSync, statSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -73,4 +73,16 @@ export function removeStaleDbFiles(dir: string, pattern: RegExp, keepPath: strin
       // Another run may hold the file open; leave it for the next sweep.
     }
   }
+}
+
+// The directory has to exist before the schema can be pushed into the
+// database, and files of dead runs are swept away. The database file of this
+// run is deliberately left alone: Playwright starts the web server before
+// this hook runs, and the server's health check has already opened the file.
+// Deleting it here would make the server keep the old, empty file while the
+// schema went into a new one at the same path.
+export function prepareDbFiles(dbPath: string): void {
+  const dir = path.dirname(dbPath);
+  mkdirSync(dir, { recursive: true });
+  removeStaleDbFiles(dir, /^e2e\..*\.db$/, dbPath);
 }
