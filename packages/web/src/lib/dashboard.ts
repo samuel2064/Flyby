@@ -236,6 +236,11 @@ export function freshnessState(
   now: number = Date.now(),
 ): FreshnessState {
   if (!hasReading) return 'awaiting-first-report'
+  // A reading with no usable timestamp cannot be called live - the absence of
+  // evidence is not evidence of freshness. Treat as historical (matches
+  // freshnessStateFor behavior for checkpoint data where a wait value exists
+  // but the timestamp is missing).
+  if (!reportedAt) return 'historical'
   return isHistorical(reportedAt, now) ? 'historical' : 'live'
 }
 
