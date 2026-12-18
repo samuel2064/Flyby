@@ -15,6 +15,7 @@ export default defineConfig({
     // that owns scripts/live-smoke.mjs; collecting it here would turn the
     // shared test run red for reasons unrelated to this change.
     include: [
+      "e2eDb.test.ts",
       "playwright.config.test.ts",
       "render-blueprint.test.ts",
       "render-blueprint-v2.test.ts",

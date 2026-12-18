@@ -33,11 +33,9 @@ env:
   NODE_ENV: test
   LOCAL_REDIS: 'redis://localhost:6379'
   # NOTE: no workflow-level DATABASE_URL here on purpose. The API test suite
-  # (packages/api/vitest.config.ts) pins its own absolute SQLite URL at
-  # packages/api/prisma/prisma/dev.db (Prisma resolves relative file: URLs
-  # against the schema directory, hence the doubled prisma/ segment). CI
-  # provisions that exact file below; a wrong relative global here would
-  # silently push a throwaway DB somewhere the tests never read.
+  # (packages/api/vitest.config.ts) pins its own absolute SQLite URL under
+  # packages/api/prisma/prisma/ and provisions it in its own globalSetup, so
+  # a global here would only risk pointing the suite at the wrong file.
 
 jobs:
   # ── Type check ────────────────────────────────────────────────────
@@ -135,25 +133,19 @@ jobs:
         run: npm run db:generate
 
       - name: Setup test database
-        # The vitest config (packages/api/vitest.config.ts) pins an ABSOLUTE
-        # url at packages/api/prisma/prisma/dev.db. A fresh checkout has no
-        # prisma/prisma/ subdirectory, and SQLite cannot create a file in a
-        # missing directory -> "Error code 14: Unable to open the database
-        # file" in every DB-touching hook (CI run 42723299092). So: create
-        # the exact directory tree the tests read, then push the schema to
-        # that exact file via an absolute URL (relative file: URLs are
-        # resolved against the schema directory, not the cwd).
-        run: |
-          mkdir -p packages/api/prisma/prisma
-          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
-        env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
+        # The vitest suite (packages/api/vitest.config.ts) pins its own
+        # ABSOLUTE url under packages/api/prisma/prisma/ and provisions it in
+        # its own globalSetup, so nothing has to be created here. The step is
+        # kept as a fail-fast guard: if the directory is missing the suite
+        # cannot create its SQLite file either and every DB-touching hook
+        # fails with "Error code 14: Unable to open the database file"
+        # (CI run 42723299092).
+        run: mkdir -p packages/api/prisma/prisma
 
       - name: Run backend tests with coverage
         shell: bash
         run: npm run test:coverage --workspace=packages/api 2>&1 | tee /tmp/apitest.log; exit ${PIPESTATUS[0]}
         env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/prisma/dev.db
           REDIS_URL: redis://localhost:6379
 
       - name: Backend test failure diagnostics
@@ -336,15 +328,12 @@ jobs:
         run: npm run db:generate
 
       - name: Setup E2E test database
-        # Same file the Playwright config + globalSetup.ts pin (absolute URL
-        # to packages/api/prisma/e2e.db). Provisioning it here fails fast
-        # with a clear step name; globalSetup's push+seed is idempotent on
-        # top of it.
-        run: |
-          mkdir -p packages/api/prisma
-          npx prisma db push --schema=packages/api/prisma/schema.prisma --skip-generate --accept-data-loss
-        env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/e2e.db
+        # The Playwright config + globalSetup.ts pin their own ABSOLUTE url
+        # under packages/api/prisma/ and provision it in globalSetup, so
+        # nothing has to be created here. The step is kept as a fail-fast
+        # guard so a missing directory does not surface as an obscure SQLite
+        # error inside the first spec.
+        run: mkdir -p packages/api/prisma
 
       - name: Install Playwright browsers
         # ALWAYS run (idempotent). The cache only saves the browser download;
@@ -366,7 +355,6 @@ jobs:
       - name: Run E2E tests
         run: npm run test:e2e
         env:
-          DATABASE_URL: file:${{ github.workspace }}/packages/api/prisma/e2e.db
           REDIS_URL: redis://localhost:6379
 
       - name: Upload Playwright report

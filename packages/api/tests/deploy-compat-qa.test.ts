@@ -469,8 +469,9 @@ describe("compat moderation lifecycle (admin-keyed, full path)", () => {
     await prisma.waitTime.deleteMany({ where: { id: { in: [wtFlagged, wtHidden, wtClean] } } });
   });
 
-  // The suite shares dev.db with parallel worker files - always filter queue
-  // responses down to this describe's fixture ids before asserting.
+  // The suite shares one database per run with parallel worker files - always
+  // filter queue responses down to this describe's fixture ids before
+  // asserting.
   it("queue returns the deploy row shape with correct moderationStatus per partition", async () => {
     const flaggedRes = await request(app).get("/api/moderation/reports?status=flagged").set("X-Admin-Key", ADMIN_KEY);
     expect(flaggedRes.status).toBe(200);
