@@ -1,11 +1,12 @@
 import { execSync } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { e2eDbPath } from "./e2eDb";
 
 export default async function globalSetup() {
   const e2eDir = path.dirname(fileURLToPath(import.meta.url));
   const apiDir = path.resolve(e2eDir, "../api");
-  const dbPath = path.resolve(e2eDir, "../api/prisma/e2e.db");
+  const dbPath = e2eDbPath;
 
   process.env.DATABASE_URL = `file:${dbPath}`;
 

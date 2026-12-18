@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
+import { e2eDbPath } from "./e2eDb";
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,6 +12,7 @@ const webPort = process.env.E2E_WEB_PORT || "3000";
 
 export default defineConfig({
   globalSetup: "./globalSetup.ts",
+  globalTeardown: "./globalTeardown.ts",
   testDir: "./tests",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -36,7 +38,7 @@ export default defineConfig({
       command: "tsx src/server.ts",
       cwd: path.resolve(e2eDir, "../api"),
       env: {
-        DATABASE_URL: `file:${path.resolve(e2eDir, "../api/prisma/e2e.db")}`,
+        DATABASE_URL: `file:${e2eDbPath}`,
         REDIS_URL: "redis://mock",
         PORT: apiPort,
         NODE_ENV: "development",
