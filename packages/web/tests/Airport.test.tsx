@@ -15,6 +15,7 @@ const mockCheckpoints = [
     latestWaitTimeMinutes: 15,
     latestReportedAt: new Date().toISOString(),
     source: "crowd",
+    reportCount: 8,
   },
   {
     id: "cp-2",
@@ -24,6 +25,7 @@ const mockCheckpoints = [
     latestWaitTimeMinutes: null,
     latestReportedAt: null,
     source: null,
+    reportCount: 0,
   },
 ];
 
@@ -231,6 +233,12 @@ describe("Airport page", () => {
       expect(caption?.textContent).toContain("observed");
       expect(caption?.textContent).toContain("just now");
       expect(caption?.textContent).toContain("crowd");
+      // Sample size behind the reading is stated (TIR-2365); 0 renders nothing
+      // rather than a fake "0 reports" line.
+      expect(caption?.textContent).toContain("8 reports");
+      const cp2WaitCard = screen.getByText("Terminal 2 Checkpoint B").closest("div.bg-white.rounded-lg.shadow");
+      const cp2Captions = Array.from(cp2WaitCard?.querySelectorAll("p") ?? []).map((p) => p.textContent ?? "");
+      expect(cp2Captions.some((t) => t.includes("0 report"))).toBe(false);
     });
   });
 

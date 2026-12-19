@@ -28,6 +28,8 @@ interface CheckpointView {
   latestWaitTimeMinutes: number | null;
   latestReportedAt: string | null;
   source: string | null;
+  // Sample size behind the latest reading (TIR-2365). May be omitted by older API builds.
+  reportCount?: number | null;
 }
 
 interface AirportData {
@@ -133,7 +135,7 @@ function BestTimeChip({
 // severity as text (color is never the only signal), and readings older than
 // 3h are de-emphasized plus badged "Stale" - never hidden, never presented
 // as live.
-function SeverityWait({ minutes, reportedAt, source }: { minutes: number | null; reportedAt: string | null; source?: string | null }) {
+function SeverityWait({ minutes, reportedAt, source, reportCount }: { minutes: number | null; reportedAt: string | null; source?: string | null; reportCount?: number | null }) {
   const hasWait = minutes !== null;
   const severity = severityFor(minutes);
   const spec = SEVERITY_SPECS[severity];
@@ -171,6 +173,7 @@ function SeverityWait({ minutes, reportedAt, source }: { minutes: number | null;
       </p>
       <p className="text-xs text-slate-600">
         {observed} · {age} · {source || "unknown"}
+        {reportCount != null && reportCount > 0 ? ` · ${reportCount} report${reportCount === 1 ? '' : 's'}` : ''}
       </p>
     </div>
   );
@@ -361,6 +364,7 @@ export default function Airport() {
                 minutes={cp.latestWaitTimeMinutes}
                 reportedAt={cp.latestReportedAt}
                 source={cp.source}
+                reportCount={cp.reportCount}
               />
               <a
                 href={`#${REPORT_ACTION_ID}`}
