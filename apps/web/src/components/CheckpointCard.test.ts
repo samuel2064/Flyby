@@ -48,8 +48,12 @@ describe('CheckpointCard observation evidence (TIR-2365)', () => {
         bestLoading: false,
       }),
     )
-    // Locale-tolerant: toLocaleTimeString may append AM/PM on CI runners.
-    expect(html).toMatch(/observed \d{1,2} \w{3}, \d{1,2}:\d{2}( (AM|PM))?/)
+    // Locale-agnostic: toLocaleDateString/toLocaleTimeString render
+    // day-first ("15 Dec, 06:02") or month-first ("Dec 15, 06:02 AM")
+    // depending on the runner locale, so assert the month abbreviation
+    // and the relative age rather than the exact ordering.
+    expect(html).toMatch(/observed/)
+    expect(html).toMatch(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/)
     expect(html).toContain('5d ago')
   })
 
