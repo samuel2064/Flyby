@@ -246,6 +246,76 @@ jobs:
           } > "${SUMMARY_FILE}"
           gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} postgres contract" --body-file "${SUMMARY_FILE}" || true
 
+  # ── Canonical Postgres deploy-path gate (TIR-2399) ──────────────────
+  # CI proves the Postgres contract with `prisma db push` against
+  # schema.postgres.prisma (test-api-postgres above), while Render's
+  # preDeployCommand runs `prisma migrate deploy` against
+  # packages/api/prisma/deploy/schema.postgres.prisma. That exact deployed
+  # path was never exercised in CI, so the two Postgres schema paths could
+  # drift silently and a deploy could fail on Render with a green build.
+  # scripts/verify-pg-deploy-path.mjs runs, against a disposable Postgres 16:
+  #   1. a schema-parity guard between the two Postgres schema files,
+  #   2. a guard that the checked-in deploy migrations reproduce the deploy
+  #      schema exactly (shadow database),
+  #   3. a render.yaml pin check on preDeployCommand,
+  #   4. the exact canonical `prisma migrate deploy` from a clean database,
+  #   5. a table + _prisma_migrations assertion.
+  # The script refuses hosted URLs, so it is read-only with respect to
+  # production/staging. This is an EXTRA job, not one of the 7 required
+  # status-check contexts pinned by scripts/ci-contract-check.mjs.
+  pg-migrate-deploy:
+    runs-on: ubuntu-latest
+    name: Postgres migrate deploy (canonical deploy path)
+    timeout-minutes: 15
+    needs: typecheck
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flyby
+          POSTGRES_PASSWORD: flyby
+          POSTGRES_DB: flyby_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flyby -d flyby_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://flyby:flyby@localhost:5432/flyby_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run the canonical deploy-path gate
+        shell: bash
+        run: node scripts/verify-pg-deploy-path.mjs --database-url "$DATABASE_URL" 2>&1 | tee /tmp/pgdeploypath.log; exit ${PIPESTATUS[0]}
+
+      - name: Deploy-path gate failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SUMMARY_FILE=$(mktemp)
+          {
+            echo "Canonical PG deploy-path gate failure on ${GITHUB_REF} (run ${GITHUB_RUN_ID})"
+            echo '```'
+            tail -n 80 /tmp/pgdeploypath.log 2>/dev/null || true
+            echo '```'
+          } > "${SUMMARY_FILE}"
+          gh issue create --title "[ci-fail-debug] run ${GITHUB_RUN_ID} pg deploy path" --body-file "${SUMMARY_FILE}" || true
+
   # ── Frontend unit tests ───────────────────────────────────────────
   test-web:
     runs-on: ubuntu-latest
@@ -404,7 +474,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     name: Build Artifacts
-    needs: [test-api, test-api-postgres, test-web, lint]
+    needs: [test-api, test-api-postgres, pg-migrate-deploy, test-web, lint]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
