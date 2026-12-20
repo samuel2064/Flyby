@@ -141,6 +141,32 @@ describe('Search page', () => {
     });
   })
 
+  it('persists the chosen airport as the user preference on explicit selection (TIR-2509)', async () => {
+    mockFetchOk([mockAirports[0]]);
+
+    localStorage.removeItem('flyby.selected-airport');
+
+    render(
+      <TestBrowserRouter>
+        <Search />
+      </TestBrowserRouter>
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Airport code/), {
+      target: { value: 'jfk' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/John F. Kennedy/)).toBeInTheDocument();
+    }, { timeout: 3000 });
+
+    fireEvent.click(screen.getByText(/John F. Kennedy/));
+
+    await waitFor(() => {
+      expect(localStorage.getItem('flyby.selected-airport')).toBe('JFK');
+    });
+  });
+
   it('nearby results link to airport detail pages', async () => {
     const mockGetCurrentPosition = vi.fn((success: PositionCallback) => {
       success({

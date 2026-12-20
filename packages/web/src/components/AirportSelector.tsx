@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { searchAirports } from '../data/airports'
+import { searchAirports, trackedAirports } from '../data/airports'
 
 interface AirportSelectorProps {
   airport: { code: string; name: string }
@@ -22,13 +22,15 @@ export function AirportSelector({
   const [query, setQuery] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const allAirports = searchAirports('').map((a) => ({ code: a.code, name: a.name }))
+  // Selectable airports are the ones the app actually tracks (a checkpoint-less
+  // airport would be a dead end), searched through the shared helper so
+  // IATA code, city name and airport name all match - the same behavior as
+  // the onboarding picker (TIR-2358 / TIR-2509).
+  const trackedCodes = new Set(trackedAirports().map((a) => a.code))
 
-  const results = allAirports.filter(
-    (a) =>
-      a.code.toLowerCase().includes(query.toLowerCase()) ||
-      a.name.toLowerCase().includes(query.toLowerCase()),
-  )
+  const results = searchAirports(query)
+    .filter((a) => trackedCodes.has(a.code))
+    .map((a) => ({ code: a.code, name: a.name }))
 
   useEffect(() => {
     function onDocClick(event: MouseEvent) {

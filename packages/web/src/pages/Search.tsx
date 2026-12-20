@@ -53,6 +53,16 @@ export default function Search() {
 
   const handleSelect = useCallback(
     (airport: AirportResult) => {
+      // Persist the airport preference (TIR-2358 / TIR-2509): the onboarding
+      // picker writes the same key with the same shape (plain IATA code), so
+      // the Dashboard highlight and later entry points agree no matter which
+      // flow made the choice. Storage failures (private mode) must not block
+      // navigation.
+      try {
+        localStorage.setItem('flyby.selected-airport', airport.code.toUpperCase());
+      } catch {
+        // Ignore: preference persistence is best-effort.
+      }
       void navigate(`/airports/${airport.code.toLowerCase()}`);
     },
     [navigate]
