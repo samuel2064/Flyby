@@ -1,8 +1,11 @@
-import { formatRelativeTime } from '../hooks/useWaitTimes'
 import type { WaitTime } from '../api/types'
 import type { ForecastBestHour } from '../lib/forecastChip'
 import type { CrowdConsensus } from '../lib/crowdConsensus'
 import { formatConsensus } from '../lib/crowdConsensus'
+// TIR-2365: the checkpoint card must show WHEN the wait was observed (clock
+// time + relative age), not a bare "Updated 134h ago" - the same evidence the
+// dashboard cards and the airport header already print.
+import { formatAge, formatObservationTime } from '../lib/dashboard'
 import { WaitBadge } from './WaitBadge'
 import { BestTimeChip } from './BestTimeChip'
 import { CheckpointHistory } from './CheckpointHistory'
@@ -24,7 +27,7 @@ export function CheckpointCard({ waitTime, onReport, best, bestLoading, consensu
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-slate-900">{waitTime.checkpoint}</h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Updated {formatRelativeTime(waitTime.updatedAt)}
+            {formatObservationTime(waitTime.updatedAt)} · {formatAge(waitTime.updatedAt)}
           </p>
           {consensus && (
             <p
