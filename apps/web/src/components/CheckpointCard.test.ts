@@ -48,7 +48,8 @@ describe('CheckpointCard observation evidence (TIR-2365)', () => {
         bestLoading: false,
       }),
     )
-    expect(html).toMatch(/observed \d{1,2} \w{3}, \d{1,2}:\d{2}/)
+    // Locale-tolerant: toLocaleTimeString may append AM/PM on CI runners.
+    expect(html).toMatch(/observed \d{1,2} \w{3}, \d{1,2}:\d{2}( (AM|PM))?/)
     expect(html).toContain('5d ago')
   })
 
