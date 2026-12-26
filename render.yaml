@@ -71,6 +71,27 @@ services:
         generateValue: true # same pattern as the deploy service (c142ba7)
       - key: NODE_ENV
         value: production
+      # CORS allowlist for the staging web origin. NOT optional and NOT a
+      # secret: the candidate API denies every cross-origin browser call when
+      # its allowlist is empty (ALLOWED_ORIGINS / CORS_ORIGINS), and a browser
+      # is the only place that shows it - the API still answers /api/health
+      # 200 while the PWA loads with no data. Written literally (same pattern
+      # as render.staging-v2.yaml) so the board cannot paste it wrong.
+      - key: CORS_ORIGINS
+        value: https://flyby-web-staging.onrender.com
+      # Generated per service: avoids the ephemeral-random JWT_SECRET fallback
+      # (auth.ts), which would invalidate tokens on every restart.
+      - key: JWT_SECRET
+        generateValue: true
+      # Web-push VAPID pair: paste the EXISTING pair from the live services in
+      # the dashboard (secrets are never stored in git). Without them the API
+      # boots on ephemeral keys and push subscriptions silently break.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
       # NOTE: MOCK_REDIS must NOT be set in any deployed environment.
 
   # ---------------------------------------------------------------- Web
