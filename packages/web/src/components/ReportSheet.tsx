@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { submitWaitTimeReport } from '../api/waitTimes'
+import { addReportToQueue } from '../lib/offlineQueue'
 import { AIRPORTS, checkpointOptions } from '../data/airports'
 import { canSubmitReport, effectiveCheckpointPick } from '../lib/reportCheckpoint'
 import {
@@ -18,6 +19,7 @@ interface ReportSheetProps {
   open: boolean
   airportCode: string
   checkpoint?: string
+  checkpointId?: string
   onClose: () => void
   onReported: () => void
 }
@@ -36,6 +38,7 @@ export function ReportSheet({
   open,
   airportCode,
   checkpoint,
+  checkpointId,
   onClose,
   onReported,
 }: ReportSheetProps) {
@@ -206,12 +209,40 @@ export function ReportSheet({
         setRateLimitUntil(Date.now() + seconds * 1000)
         setError(null)
       } else {
-        setError('Could not submit your report. Please try again.')
+        // API unreachable: queue the report for offline sync (TIR-2123).
+        // Falls back to IndexedDB so the traveler's report is never lost.
+        const queued = await addReportToQueue({
+          checkpointId: checkpointId ?? activeCheckpoint,
+          minutes: reportedMinutes,
+          source: 'crowd',
+          ...(lane !== 'standard' ? { reportType: lane } : {}),
+          reportedAt: new Date().toISOString(),
+        })
+        if (queued.success) {
+          setError(null)
+          setSubmitted(true)
+          onReported()
+          window.setTimeout(() => {
+            setSubmitted(false)
+            onClose()
+          }, 2000)
+        } else {
+          setError('Could not submit your report. Please try again.')
+        }
       }
     } finally {
       setSubmitting(false)
     }
-  }, [canSubmit, effectiveAirportCode, activeCheckpoint, reportedMinutes, lane, onReported, onClose])
+  }, [
+    canSubmit,
+    effectiveAirportCode,
+    activeCheckpoint,
+    reportedMinutes,
+    lane,
+    onReported,
+    onClose,
+    checkpointId,
+  ])
 
   const level: WaitLevel | null = reportedMinutes === null ? null : waitLevel(reportedMinutes)
 

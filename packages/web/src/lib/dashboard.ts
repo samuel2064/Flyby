@@ -145,23 +145,26 @@ function readThreshold(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback
 }
 
-export const MIN_REPORTS_FOR_PERCENTILES = readThreshold('VITE_MIN_REPORTS_FOR_PERCENTILES', 30)
-export const MIN_REPORTS_FOR_PATTERNS = readThreshold('VITE_MIN_REPORTS_FOR_PATTERNS', 100)
+export const MIN_REPORTS_FOR_PERCENTILES = readThreshold('VITE_MIN_REPORTS_FOR_PERCENTILES', 10)
+export const MIN_REPORTS_FOR_PATTERNS = readThreshold('VITE_MIN_REPORTS_FOR_PATTERNS', 30)
+export const MIN_REPORTS_FOR_DAY_OF_WEEK = readThreshold('VITE_MIN_REPORTS_FOR_DAY_OF_WEEK', 50)
 export const MIN_REPORTS_FOR_TRENDS = readThreshold('VITE_MIN_REPORTS_FOR_TRENDS', 30)
 
 export interface StatisticsThresholds {
-  average: number
-  percentiles: number
-  patterns: number
-  trends: number
+  average: number;
+  percentiles: number;
+  patterns: number;
+  dayOfWeek: number;
+  trends: number;
 }
 
 export const DEFAULT_STATISTICS_THRESHOLDS: StatisticsThresholds = {
   average: readThreshold('VITE_MIN_REPORTS_FOR_AVERAGE', 5),
   percentiles: MIN_REPORTS_FOR_PERCENTILES,
   patterns: MIN_REPORTS_FOR_PATTERNS,
+  dayOfWeek: MIN_REPORTS_FOR_DAY_OF_WEEK,
   trends: MIN_REPORTS_FOR_TRENDS,
-}
+};
 
 export function resolveStatisticsThresholds(
   thresholds?: Partial<StatisticsThresholds> | null,
@@ -172,6 +175,7 @@ export function resolveStatisticsThresholds(
     average: resolve(thresholds?.average, DEFAULT_STATISTICS_THRESHOLDS.average),
     percentiles: resolve(thresholds?.percentiles, DEFAULT_STATISTICS_THRESHOLDS.percentiles),
     patterns: resolve(thresholds?.patterns, DEFAULT_STATISTICS_THRESHOLDS.patterns),
+    dayOfWeek: resolve(thresholds?.dayOfWeek, DEFAULT_STATISTICS_THRESHOLDS.dayOfWeek),
     trends: resolve(thresholds?.trends, DEFAULT_STATISTICS_THRESHOLDS.trends),
   }
 }

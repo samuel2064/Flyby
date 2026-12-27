@@ -21,6 +21,7 @@ export interface StatisticsThresholds {
   average: number;
   percentiles: number;
   patterns: number;
+  dayOfWeek: number;
   trends: number;
 }
 
@@ -33,8 +34,9 @@ function readThreshold(name: string, fallback: number): number {
 
 export const STATISTICS_THRESHOLDS: StatisticsThresholds = {
   average: readThreshold("FLYBY_MIN_REPORTS_FOR_AVERAGE", 5),
-  percentiles: readThreshold("FLYBY_MIN_REPORTS_FOR_PERCENTILES", 30),
-  patterns: readThreshold("FLYBY_MIN_REPORTS_FOR_PATTERNS", 100),
+  percentiles: readThreshold("FLYBY_MIN_REPORTS_FOR_PERCENTILES", 10),
+  patterns: readThreshold("FLYBY_MIN_REPORTS_FOR_PATTERNS", 30),
+  dayOfWeek: readThreshold("FLYBY_MIN_REPORTS_FOR_DAY_OF_WEEK", 50),
   trends: readThreshold("FLYBY_MIN_REPORTS_FOR_TRENDS", 30),
 };
 
@@ -252,6 +254,7 @@ export function computeWaitStats(
   const enoughAverage = all.length >= STATISTICS_THRESHOLDS.average;
   const enoughPercentiles = all.length >= STATISTICS_THRESHOLDS.percentiles;
   const enoughPatterns = all.length >= STATISTICS_THRESHOLDS.patterns;
+  const enoughDayOfWeek = all.length >= STATISTICS_THRESHOLDS.dayOfWeek;
   return {
     timezone: tz,
     sampleSize: all.length,
@@ -272,7 +275,7 @@ export function computeWaitStats(
     })),
     byDayOfWeek: byDay.map((minutes, day) => ({
       day,
-      ...(enoughPatterns ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
+      ...(enoughDayOfWeek ? bucketStats(minutes) : suppressStats(bucketStats(minutes))),
     })),
   };
 }

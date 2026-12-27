@@ -2,8 +2,13 @@ import { Request, Response } from "express";
 import { prisma } from "./prisma";
 import { VISIBLE_REPORT_WHERE } from "./waitTimeUtils";
 import { errorTotal } from "./metrics";
-import { computeWaitStats, computeWaitTimesSummary, refreshWaitTimesSummaryFreshness } from "./waitStats";
-import type { WaitTimesSummary } from "./waitStats";
+import {
+  computeWaitStats,
+  computeWaitTimesSummary,
+  refreshWaitTimesSummaryFreshness,
+  TREND_WINDOW_MS,
+} from "./waitStats";
+import type { WaitReportInput, WaitTimesSummary } from "./waitStats";
 import { canonicalAirportCompare } from "./airportCanonicalOrder";
 
 // Dashboard data endpoints (TIR-336):
@@ -93,19 +98,97 @@ export const getWaitTimesSummary = async (_req: Request, res: Response) => {
     // Deploy-contract ordering: canonical data-file order, not alphabetical
     // (deploy /api/wait-times/summary iterates its data file in order).
     airports.sort(canonicalAirportCompare);
-    const rows = await prisma.waitTime.findMany({
-      where: VISIBLE_REPORT_WHERE,
-      select: {
-        minutes: true,
-        reportedAt: true,
-        checkpoint: { select: { airport: { select: { code: true } } } },
-      },
+
+    // checkpointId -> airportCode so reports group under their airport.
+    const checkpoints = await prisma.checkpoint.findMany({
+      select: { id: true, airport: { select: { code: true } } },
     });
-    const reports = new Map<string, Array<{ minutes: number; reportedAt: Date }>>();
-    for (const r of rows) {
-      const list = reports.get(r.checkpoint.airport.code) ?? [];
+    const checkpointToAirport = new Map<string, string>();
+    for (const cp of checkpoints) {
+      checkpointToAirport.set(cp.id, cp.airport.code);
+    }
+
+    // Aggregates per checkpoint: count of all visible reports + latest timestamp.
+    // Reads O(checkpoints) groups, not O(reports) rows.
+    const aggregates = await prisma.waitTime.groupBy({
+      by: ["checkpointId"],
+      where: VISIBLE_REPORT_WHERE,
+      _count: true,
+      _max: { reportedAt: true },
+    });
+
+    // Total visible report count per airport code (sum across its checkpoints).
+    const countByAirport = new Map<string, number>();
+    for (const a of aggregates) {
+      const code = checkpointToAirport.get(a.checkpointId);
+      if (!code) continue;
+      countByAirport.set(code, (countByAirport.get(code) ?? 0) + a._count);
+    }
+
+    // Latest timestamp per checkpoint (from aggregates).
+    const latestAtByCheckpoint = new Map<string, Date>();
+    for (const a of aggregates) {
+      if (a._max.reportedAt) {
+        latestAtByCheckpoint.set(a.checkpointId, new Date(a._max.reportedAt));
+      }
+    }
+
+    // Trend-window reports: only the last 6h of visible reports. Bounds rows read
+    // by recency, not by lifetime report volume.
+    const trendWindowStart = new Date(now - 2 * TREND_WINDOW_MS);
+    const recentRows = await prisma.waitTime.findMany({
+      where: {
+        ...VISIBLE_REPORT_WHERE,
+        reportedAt: { gte: trendWindowStart },
+      },
+      select: { minutes: true, reportedAt: true, checkpointId: true },
+    });
+
+    // Checkpoints whose latest report predates the trend window need their latest
+    // report fetched so latestWaitMinutes/latestReportedAt stay correct.
+    const staleCheckpointIds = checkpoints
+      .filter((cp) => {
+        const latestAt = latestAtByCheckpoint.get(cp.id);
+        return latestAt !== undefined && latestAt.getTime() < trendWindowStart.getTime();
+      })
+      .map((cp) => cp.id);
+
+    const staleLatestByCheckpoint = new Map<string, { minutes: number; reportedAt: Date }>();
+    if (staleCheckpointIds.length > 0) {
+      const staleRows = await prisma.waitTime.findMany({
+        where: {
+          checkpointId: { in: staleCheckpointIds },
+          ...VISIBLE_REPORT_WHERE,
+        },
+        select: { checkpointId: true, minutes: true, reportedAt: true },
+        orderBy: { reportedAt: "desc" },
+      });
+      for (const r of staleRows) {
+        if (!staleLatestByCheckpoint.has(r.checkpointId)) {
+          staleLatestByCheckpoint.set(r.checkpointId, {
+            minutes: r.minutes,
+            reportedAt: r.reportedAt,
+          });
+        }
+      }
+    }
+
+    // Build the reports map for computeWaitTimesSummary: recent reports (trend
+    // windows) plus the single latest report per stale checkpoint (latestWaitMinutes).
+    const reports = new Map<string, WaitReportInput[]>();
+    for (const r of recentRows) {
+      const code = checkpointToAirport.get(r.checkpointId);
+      if (!code) continue;
+      const list = reports.get(code) ?? [];
       list.push({ minutes: r.minutes, reportedAt: r.reportedAt });
-      reports.set(r.checkpoint.airport.code, list);
+      reports.set(code, list);
+    }
+    for (const [checkpointId, report] of staleLatestByCheckpoint) {
+      const code = checkpointToAirport.get(checkpointId);
+      if (!code) continue;
+      const list = reports.get(code) ?? [];
+      list.push({ minutes: report.minutes, reportedAt: report.reportedAt });
+      reports.set(code, list);
     }
 
     const payload = {
@@ -113,6 +196,12 @@ export const getWaitTimesSummary = async (_req: Request, res: Response) => {
       generatedAt: new Date(now).toISOString(),
       cacheTtlSeconds: Math.round(WAIT_SUMMARY_CACHE_TTL_MS / 1000),
     };
+
+    // Override sampleSize with the true aggregate count per airport.
+    for (const row of payload.airports) {
+      row.sampleSize = countByAirport.get(row.airport) ?? 0;
+    }
+
     waitSummaryCache = { expiresAt: now + WAIT_SUMMARY_CACHE_TTL_MS, payload };
     res.json(payload);
   } catch (err) {

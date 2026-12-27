@@ -212,8 +212,8 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
     expect(d.median).toBeNull();
     expect(d.p90).toBeNull();
     expect(d.p95).toBeNull();
-    expect(d.thresholds.percentiles).toBe(30);
-    expect(d.thresholds.patterns).toBe(100);
+    expect(d.thresholds.percentiles).toBe(10);
+    expect(d.thresholds.patterns).toBe(30);
   });
 
   it("groups distribution by report type with counts, and suppresses averages below the minimum", async () => {
@@ -325,7 +325,7 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
     }
   });
 
-  it("publishes percentiles at 30 and pattern averages at 100 reports (TIR-2366)", async () => {
+  it("publishes percentiles at 10 and hour patterns at 30, day-of-week at 50 reports (TIR-2366)", async () => {
     const airport = await prisma.airport.create({
       data: {
         code: "THRS",
@@ -379,22 +379,26 @@ describe("GET /api/checkpoints/:id/stats — determinstic aggregation with seede
       expect(thirty.body.data.median).toBe(30);
       expect(thirty.body.data.p90).toBe(30);
       expect(thirty.body.data.p95).toBe(30);
+      expect(thirty.body.data.byReportType[0].count).toBe(30);
       expect(thirty.body.data.byReportType[0].avg).toBe(30);
-      expect(thirty.body.data.byHourOfDay[0].avg).toBeNull();
+      expect(thirty.body.data.byHourOfDay[0].count).toBe(30);
+      expect(thirty.body.data.byHourOfDay[0].avg).toBe(30);
       expect(thirty.body.data.trend).not.toBeNull();
 
-      const one = await prisma.waitTime.findFirst({ where: { checkpointId: id } });
-      await prisma.waitTime.delete({ where: { id: one!.id } });
+      const survivors2 = await prisma.waitTime.findMany({ where: { checkpointId: id } });
+      await prisma.waitTime.deleteMany({
+        where: { id: { in: survivors2.slice(29).map((w) => w.id) } },
+      });
       const twentyNine = await request(app).get(`/api/checkpoints/${id}/stats?hours=24`);
       expect(twentyNine.status).toBe(200);
       expect(twentyNine.body.data.count).toBe(29);
       expect(twentyNine.body.data.avg).toBe(30);
-      expect(twentyNine.body.data.median).toBeNull();
-      expect(twentyNine.body.data.p90).toBeNull();
-      expect(twentyNine.body.data.p95).toBeNull();
+      expect(twentyNine.body.data.median).toBe(30);
+      expect(twentyNine.body.data.p90).toBe(30);
+      expect(twentyNine.body.data.p95).toBe(30);
       expect(twentyNine.body.data.byReportType[0].avg).toBe(30);
-      expect(twentyNine.body.data.byHourOfDay[0].avg).toBeNull();
-      expect(twentyNine.body.data.trend).toBeNull();
+      expect(twentyNine.body.data.byHourOfDay[0].avg).toBeNull(); // hour patterns need 30
+      expect(twentyNine.body.data.trend).toBeNull(); // trend needs 30
     } finally {
       await prisma.waitTime.deleteMany({ where: { checkpointId: id } });
       await prisma.checkpoint.deleteMany({ where: { airport: { code: "THRS" } } });

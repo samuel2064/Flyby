@@ -284,7 +284,7 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(f1.currentConsensusMinutes).toBeNull(); // all reports > 6h old
     expect(f1.liveConsensusMinutes).toBeNull();
     expect(f1.timezone).toBe("UTC");
-    expect(f1.thresholds.patterns).toBe(100);
+    expect(f1.thresholds.patterns).toBe(30);
 
     const predA = f1.predictions.find((p: { hour: number }) => p.hour === hourA);
     expect(predA).toBeDefined();
@@ -332,7 +332,7 @@ describe("GET /api/airports/:code/forecasts — deterministic pattern matching",
     expect(f3.overallAverageMinutes).toBeNull();
     expect(f3.predictions).toEqual([]);
     expect(f3.bestHours).toEqual([]);
-    expect(f3.thresholds.patterns).toBe(100);
+    expect(f3.thresholds.patterns).toBe(30);
   });
 });
 

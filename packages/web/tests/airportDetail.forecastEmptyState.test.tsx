@@ -114,7 +114,7 @@ describe("AirportDetail forecast empty state (TIR-2150)", () => {
     expect(screen.getByText("No forecast yet")).toBeDefined();
     expect(
       screen.getByText(
-        /Insufficient data for statistical analysis \(3 reports, need 100\)/,
+        /Insufficient data for statistical analysis \(3 reports, need 30\)/,
       ),
     ).toBeDefined();
     // No prediction is shown on a sample this small.

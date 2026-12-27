@@ -91,16 +91,19 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     });
 
     expect(screen.getByText("By day of week")).toBeDefined();
-    // Below the 100-report pattern threshold both charts explain themselves
+    // Below the report thresholds both charts explain themselves
     // instead of plotting a thin sample.
     expect(
-      screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 100)"),
-    ).toHaveLength(2);
+      screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 30)"),
+    ).toHaveLength(1);
     expect(
-      screen.getByText("Busiest-hour patterns need at least 100 reports before they can be shown."),
+      screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 50)"),
+    ).toHaveLength(1);
+    expect(
+      screen.getByText("Busiest-hour patterns need at least 30 reports before they can be shown."),
     ).toBeDefined();
     expect(
-      screen.getByText("Day-of-week patterns need at least 100 reports before they can be shown."),
+      screen.getByText("Day-of-week patterns need at least 50 reports before they can be shown."),
     ).toBeDefined();
     // No chart is left as a blank container: each one explains itself, and the
     // page keeps exactly one report action behind every empty chart link.
@@ -129,8 +132,11 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 100)"),
-      ).toHaveLength(2);
+        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 30)"),
+      ).toHaveLength(1);
+      expect(
+        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 50)"),
+      ).toHaveLength(1);
     });
 
     fireEvent.click(screen.getByTestId(REPORT_ACTION_ID));
@@ -146,8 +152,11 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 100)"),
-      ).toHaveLength(2);
+        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 30)"),
+      ).toHaveLength(1);
+      expect(
+        screen.getAllByText("Insufficient data for statistical analysis (2 reports, need 50)"),
+      ).toHaveLength(1);
     });
 
     const links = screen.getAllByRole("link", { name: "Report a wait time" });
@@ -169,7 +178,7 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     expect(screen.queryByText("Need 5+ reports in the same hour")).toBeNull();
     expect(screen.queryByText("Need 5+ reports on the same day")).toBeNull();
     expect(
-      screen.queryByText("Insufficient data for statistical analysis (120 reports, need 100)"),
+      screen.queryByText("Insufficient data for statistical analysis (120 reports, need 30)"),
     ).toBeNull();
   });
 
@@ -184,7 +193,7 @@ describe("AirportDetail chart empty states (TIR-2150)", () => {
     // The airport total clears the minimum, so the percentiles are shown...
     expect(screen.getByText("Median (P50)")).toBeDefined();
     expect(
-      screen.queryByText("Insufficient data for statistical analysis (120 reports, need 100)"),
+      screen.queryByText("Insufficient data for statistical analysis (120 reports, need 30)"),
     ).toBeNull();
     // ...but no hour and no day has 5 reports, so no pattern is plotted.
     expect(screen.getByText("Need 5+ reports in the same hour")).toBeDefined();

@@ -257,7 +257,7 @@ describe("GET /api/checkpoints/:id/predict — deterministic pattern matching", 
     expect(d.overallAverageMinutes).toBe(30);
     expect(d.currentConsensusMinutes).toBeNull(); // all reports are > 6h old
     expect(d.timezone).toBe("UTC");
-    expect(d.thresholds.patterns).toBe(100);
+    expect(d.thresholds.patterns).toBe(30);
 
     const predA = d.predictions.find((p: { hour: number }) => p.hour === hourA);
     expect(predA).toBeDefined();

@@ -364,8 +364,8 @@ describe("AirportDetail forecast enrichment", () => {
     expect(forecastCalls).toHaveLength(1);
   });
 
-  it("renders neither enrichment element below 100 reports", async () => {
-    mockDetailWithForecast(99);
+  it("renders neither enrichment element below threshold reports", async () => {
+    mockDetailWithForecast(29);
     render(
       <MemoryRouter>
         <AirportDetail code="DEN" onBack={() => {}} />

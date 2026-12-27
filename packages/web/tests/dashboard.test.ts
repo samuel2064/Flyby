@@ -13,6 +13,7 @@ import {
   hasEnoughReports,
   insufficientStatisticsMessage,
   isHistorical,
+  MIN_REPORTS_FOR_DAY_OF_WEEK,
   MIN_REPORTS_FOR_PATTERNS,
   MIN_REPORTS_FOR_PERCENTILES,
   resolveStatisticsThresholds,
@@ -273,24 +274,29 @@ describe('buildCheckpointBars', () => {
 })
 
 describe('statistics thresholds (TIR-2366)', () => {
-  it('publishes the 30-report percentile and 100-report pattern defaults', () => {
-    expect(MIN_REPORTS_FOR_PERCENTILES).toBe(30)
-    expect(MIN_REPORTS_FOR_PATTERNS).toBe(100)
-    expect(DEFAULT_STATISTICS_THRESHOLDS.percentiles).toBe(30)
-    expect(DEFAULT_STATISTICS_THRESHOLDS.patterns).toBe(100)
+  it('publishes the 10-report percentile and 30-report pattern defaults', () => {
+    expect(MIN_REPORTS_FOR_PERCENTILES).toBe(10)
+    expect(MIN_REPORTS_FOR_PATTERNS).toBe(30)
+    expect(MIN_REPORTS_FOR_DAY_OF_WEEK).toBe(50)
+    expect(DEFAULT_STATISTICS_THRESHOLDS.percentiles).toBe(10)
+    expect(DEFAULT_STATISTICS_THRESHOLDS.patterns).toBe(30)
+    expect(DEFAULT_STATISTICS_THRESHOLDS.dayOfWeek).toBe(50)
   })
 
-  it('gates percentiles at 30 and patterns at 100', () => {
-    expect(hasEnoughReports(29, MIN_REPORTS_FOR_PERCENTILES)).toBe(false)
-    expect(hasEnoughReports(30, MIN_REPORTS_FOR_PERCENTILES)).toBe(true)
-    expect(hasEnoughReports(99, MIN_REPORTS_FOR_PATTERNS)).toBe(false)
-    expect(hasEnoughReports(100, MIN_REPORTS_FOR_PATTERNS)).toBe(true)
+  it('gates percentiles at 10 and patterns at 30, day-of-week at 50', () => {
+    expect(hasEnoughReports(9, MIN_REPORTS_FOR_PERCENTILES)).toBe(false)
+    expect(hasEnoughReports(10, MIN_REPORTS_FOR_PERCENTILES)).toBe(true)
+    expect(hasEnoughReports(29, MIN_REPORTS_FOR_PATTERNS)).toBe(false)
+    expect(hasEnoughReports(30, MIN_REPORTS_FOR_PATTERNS)).toBe(true)
+    expect(hasEnoughReports(49, MIN_REPORTS_FOR_DAY_OF_WEEK)).toBe(false)
+    expect(hasEnoughReports(50, MIN_REPORTS_FOR_DAY_OF_WEEK)).toBe(true)
   })
 
   it('honors thresholds shipped by the API over the local defaults', () => {
-    const resolved = resolveStatisticsThresholds({ percentiles: 50, patterns: 250 })
+    const resolved = resolveStatisticsThresholds({ percentiles: 50, patterns: 250, dayOfWeek: 200 })
     expect(resolved.percentiles).toBe(50)
     expect(resolved.patterns).toBe(250)
+    expect(resolved.dayOfWeek).toBe(200)
     expect(resolved.average).toBe(DEFAULT_STATISTICS_THRESHOLDS.average)
     expect(resolved.trends).toBe(DEFAULT_STATISTICS_THRESHOLDS.trends)
   })
@@ -307,11 +313,11 @@ describe('statistics thresholds (TIR-2366)', () => {
   })
 
   it('explains the gap in the numbers the traveler sees', () => {
-    expect(insufficientStatisticsMessage(0, 100)).toBe(
-      'Insufficient data for statistical analysis (0 reports, need 100)',
+    expect(insufficientStatisticsMessage(0, 50)).toBe(
+      'Insufficient data for statistical analysis (0 reports, need 50)',
     )
-    expect(insufficientStatisticsMessage(1, 30)).toBe(
-      'Insufficient data for statistical analysis (1 report, need 30)',
+    expect(insufficientStatisticsMessage(1, 10)).toBe(
+      'Insufficient data for statistical analysis (1 report, need 10)',
     )
     expect(insufficientStatisticsMessage(29, 30)).toBe(
       'Insufficient data for statistical analysis (29 reports, need 30)',

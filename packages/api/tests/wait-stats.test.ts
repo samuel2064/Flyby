@@ -150,9 +150,9 @@ describe("computeWaitStats", () => {
     expect(stats.byDayOfWeek[1].averageMinutes).toBeNull();
   });
 
-  it("publishes percentiles at 30 reports and suppresses them at 29", () => {
+  it("publishes percentiles at 10 reports and suppresses them at 9", () => {
     const at = new Date("2026-01-05T12:00:00.000Z");
-    const reports = Array.from({ length: 29 }, () => ({ minutes: 30, reportedAt: at }));
+    const reports = Array.from({ length: 9 }, () => ({ minutes: 30, reportedAt: at }));
     const below = computeWaitStats("UTC", reports);
     expect(below.overall.p50Minutes).toBeNull();
     expect(below.overall.p90Minutes).toBeNull();
@@ -167,22 +167,33 @@ describe("computeWaitStats", () => {
     expect(atThreshold.overall.p95Minutes).toBe(30);
   });
 
-  it("publishes hour and day patterns at 100 reports and suppresses them at 99", () => {
+  it("publishes hour patterns at 30 reports and suppresses them at 29", () => {
     const at = new Date("2026-01-05T12:00:00.000Z");
-    const reports = Array.from({ length: 99 }, () => ({ minutes: 30, reportedAt: at }));
+    const reports = Array.from({ length: 29 }, () => ({ minutes: 30, reportedAt: at }));
     const below = computeWaitStats("UTC", reports);
     expect(below.byHourOfDay[12].averageMinutes).toBeNull();
-    expect(below.byDayOfWeek[1].averageMinutes).toBeNull();
 
     const atThreshold = computeWaitStats("UTC", [
       ...reports,
       { minutes: 30, reportedAt: at },
     ]);
     expect(atThreshold.byHourOfDay[12].averageMinutes).toBe(30);
+  });
+
+  it("publishes day-of-week patterns at 50 reports and suppresses them at 49", () => {
+    const at = new Date("2026-01-05T12:00:00.000Z");
+    const reports = Array.from({ length: 49 }, () => ({ minutes: 30, reportedAt: at }));
+    const below = computeWaitStats("UTC", reports);
+    expect(below.byDayOfWeek[1].averageMinutes).toBeNull();
+
+    const atThreshold = computeWaitStats("UTC", [
+      ...reports,
+      { minutes: 30, reportedAt: at },
+    ]);
     expect(atThreshold.byDayOfWeek[1].averageMinutes).toBe(30);
   });
 
-  it("suppresses an hour pattern built from fewer than 100 samples (TIR-2366)", () => {
+  it("suppresses an hour pattern built from fewer than 30 samples (TIR-2366)", () => {
     const stats = computeWaitStats("UTC", [10, 20, 30, 40, 50, 60].map((minutes, index) => ({
       minutes,
       reportedAt: new Date(Date.UTC(2026, 0, 5, 1 + index, 0, 0)),
@@ -320,8 +331,8 @@ describe("GET /api/airports/:code/wait-stats (route)", () => {
     expect(body.overall.p50Minutes).toBeNull();
     expect(body.overall.p90Minutes).toBeNull();
     expect(body.overall.p95Minutes).toBeNull();
-    expect(body.thresholds.percentiles).toBe(30);
-    expect(body.thresholds.patterns).toBe(100);
+    expect(body.thresholds.percentiles).toBe(10);
+    expect(body.thresholds.patterns).toBe(30);
     expect(body.byHourOfDay).toHaveLength(24);
     expect(body.byDayOfWeek).toHaveLength(7);
     expect(body.byHourOfDay.every((b: { averageMinutes: number | null }) => b.averageMinutes === null)).toBe(true);
@@ -392,8 +403,8 @@ describe("GET /api/wait-times/summary (route)", () => {
     const body = res.body;
     expect(body.airportCount).toBeGreaterThanOrEqual(52); // seed airports + our two
     expect(body.airportsWithData).toBeGreaterThanOrEqual(1);
-    expect(body.thresholds.percentiles).toBe(30);
-    expect(body.thresholds.patterns).toBe(100);
+    expect(body.thresholds.percentiles).toBe(10);
+    expect(body.thresholds.patterns).toBe(30);
     expect(typeof body.generatedAt).toBe("string");
     const wst = body.airports.find((a: { airport: string }) => a.airport === WS_CODE);
     expect(wst).toBeDefined();

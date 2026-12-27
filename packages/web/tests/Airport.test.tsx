@@ -617,7 +617,7 @@ describe("Airport page — best-time-today forecast chips", () => {
     expect(screen.getByText("No forecast yet")).toBeDefined();
     expect(
       screen.getByText(
-        /Insufficient data for statistical analysis \(0 reports, need 100\)/,
+        /Insufficient data for statistical analysis \(0 reports, need 30\)/,
       ),
     ).toBeDefined();
   });

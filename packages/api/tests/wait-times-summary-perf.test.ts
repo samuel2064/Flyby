@@ -28,6 +28,11 @@ function perfCodes(): string[] {
   );
 }
 
+const REPORTS_PER_AIRPORT = 1000;
+// ~1 report every 43 minutes spread across 30 days; only ~8 land in the 6h
+// trend window, so the bounded recent-window query is exercised, not a full scan.
+const MINUTE_SPREAD = 43;
+
 beforeAll(async () => {
   const now = Date.now();
   for (let index = 0; index < PERF_AIRPORTS; index++) {
@@ -46,32 +51,40 @@ beforeAll(async () => {
     });
     const checkpointId = airport.checkpoints[0].id;
     if (index < LIVE_AIRPORTS) {
+      // Live: one recent report (ensures "live" category).
       await prisma.waitTime.create({
         data: {
           checkpointId,
-          minutes: 10 + index,
+          minutes: 10,
           source: "crowd",
           reportedAt: new Date(now - 5 * 60 * 1000),
         },
       });
-      await prisma.waitTime.create({
-        data: {
+      // 999 reports spread from -1 hour to -30 days.
+      const reports = [];
+      for (let i = 1; i < REPORTS_PER_AIRPORT; i++) {
+        reports.push({
           checkpointId,
-          minutes: 12 + index,
+          minutes: 5 + (i % 50),
           source: "crowd",
-          reportedAt: new Date(now - 20 * 60 * 1000),
-        },
-      });
+          reportedAt: new Date(now - (60 + i * MINUTE_SPREAD) * 60 * 1000),
+        });
+      }
+      await prisma.waitTime.createMany({ data: reports });
     } else if (index < LIVE_AIRPORTS + HISTORICAL_AIRPORTS) {
-      await prisma.waitTime.create({
-        data: {
+      // Historical: all reports older than 30 min.
+      const reports = [];
+      for (let i = 0; i < REPORTS_PER_AIRPORT; i++) {
+        reports.push({
           checkpointId,
-          minutes: 10 + index,
+          minutes: 5 + (i % 50),
           source: "crowd",
-          reportedAt: new Date(now - 3 * 60 * 60 * 1000),
-        },
-      });
+          reportedAt: new Date(now - (60 + i * MINUTE_SPREAD) * 60 * 1000),
+        });
+      }
+      await prisma.waitTime.createMany({ data: reports });
     }
+    // Waiting airports: no reports.
   }
 });
 

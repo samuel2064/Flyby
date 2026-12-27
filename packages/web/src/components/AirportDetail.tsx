@@ -318,11 +318,11 @@ export function AirportDetail({ code, summary, onBack, onSearchAgain, onBrowsePo
               label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.day] ?? String(d.day),
               bucket: d,
             }))}
-            suppressed={!hasEnoughReports(stats.sampleSize, statisticsThresholds.patterns)}
+            suppressed={!hasEnoughReports(stats.sampleSize, statisticsThresholds.dayOfWeek)}
             emptyHeadline="Need 5+ reports on the same day"
             emptyDescription="This chart compares average waits by day of the week. Each day needs at least 5 reports before its average wait means anything."
-            suppressedHeadline={insufficientStatisticsMessage(stats.sampleSize, statisticsThresholds.patterns)}
-            suppressedDescription={`Day-of-week patterns need at least ${statisticsThresholds.patterns} reports before they can be shown.`}
+            suppressedHeadline={insufficientStatisticsMessage(stats.sampleSize, statisticsThresholds.dayOfWeek)}
+            suppressedDescription={`Day-of-week patterns need at least ${statisticsThresholds.dayOfWeek} reports before they can be shown.`}
           />
         </>
       )}
