@@ -28,11 +28,24 @@ test.describe("Airport detail stats page", () => {
     // Sample-size provenance line (no reporter identity exposed).
     await expect(page.getByText(/Based on \d+ crowd report/)).toBeVisible();
 
+    // The seeded JFK sample (10 reports) clears the percentile gate (10) so the
+    // Avg/Median/P90 strip renders, but stays below the busiest-hour (30) and
+    // day-of-week (50) pattern gates, so both charts explain what they need.
+    await expect(page.getByText("Average", { exact: true })).toBeVisible();
+
+    // Scope the threshold copy to its chart: each per-checkpoint card carries
+    // its own "need 30" headline, so a bare page-level text match is ambiguous.
+    const busiestHours = page.locator("figure").filter({ hasText: "Busiest hours" });
     await expect(
-      page.getByText(/Insufficient data for statistical analysis \(\d+ reports, need 30\)/),
+      busiestHours.getByText(/Insufficient data for statistical analysis \(\d+ reports, need 30\)/),
     ).toBeVisible();
-    await expect(page.getByText(/Percentile statistics need at least 30 reports/)).toBeVisible();
-    await expect(page.getByText("Average")).toHaveCount(0);
+    await expect(busiestHours.getByText(/Busiest-hour patterns need at least 30 reports/)).toBeVisible();
+
+    const byDayOfWeek = page.locator("figure").filter({ hasText: "By day of week" });
+    await expect(
+      byDayOfWeek.getByText(/Insufficient data for statistical analysis \(\d+ reports, need 50\)/),
+    ).toBeVisible();
+    await expect(byDayOfWeek.getByText(/Day-of-week patterns need at least 50 reports/)).toBeVisible();
 
     // Both CSS bar charts render with their titles (figcaption only — the
     // sr-only summary paragraph repeats the title text).
