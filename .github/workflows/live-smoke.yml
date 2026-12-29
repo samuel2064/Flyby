@@ -75,7 +75,8 @@ jobs:
               fi
               echo "RETRY $path -> HTTP $code (attempt $attempt)"
               attempt=$((attempt+1))
-              sleep 45
+              # Exponential backoff per AGENTS.md Render 503 resilience pattern: 2s, 4s, 8s
+              sleep $((2 ** (attempt - 1)))
             done
             echo "Response body on final failure:"
             head -c 500 /tmp/body.json || true
@@ -204,7 +205,8 @@ jobs:
               fi
               echo "RETRY $path -> HTTP $code (attempt $attempt)"
               attempt=$((attempt+1))
-              sleep 45
+              # Exponential backoff per AGENTS.md Render 503 resilience pattern: 2s, 4s, 8s
+              sleep $((2 ** (attempt - 1)))
             done
             echo "Response body on final failure:"
             head -c 2000 /tmp/web.html || true
